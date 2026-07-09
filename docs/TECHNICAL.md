@@ -1,0 +1,619 @@
+# Technical Documentation - MetisBot AI Connector
+
+**Languages:** English | فارسی | Français  
+**Audience:** Developers, maintainers, integrators, WordPress/WooCommerce engineers.
+
+---
+
+## English
+
+### 1. Purpose
+
+MetisBot AI Connector connects a WordPress/WooCommerce store to the MetisBot platform. Its main responsibilities are:
+
+- Load the MetisBot storefront chat widget.
+- Pair the WordPress store with a MetisBot bot/integration.
+- Push selected WooCommerce product changes from WordPress to the MetisBot backend.
+- Keep webhook delivery reliable with a local queue, retry handling, event cursor, duplicate reduction, and logs.
+- Send connector health data to MetisBot so support and administrators can see the store connection status.
+
+The current production direction is **WordPress to .NET push** for product webhook delivery. The .NET backend should not pull the same product back from WordPress during the normal webhook path.
+
+### 2. Repository structure
+
+```text
+assets/
+  banner-772x250.png
+  banner-1544x500.png
+  icon-128x128.png
+  icon-256x256.png
+  screenshot-*.png
+
+trunk/
+  metisbot-ai.php
+  cron-runner.php
+  uninstall.php
+  readme.txt
+  license.txt
+  .htaccess
+  index.php
+  includes/
+    class-metisbot-ai-webhook-store.php
+    index.php
+  languages/
+    metisbot-ai.pot
+    metisbot-ai-fa_IR.po
+    metisbot-ai-fa_IR.mo
+    metisbot-ai-fr_FR.po
+    metisbot-ai-fr_FR.mo
+    index.php
+
+docs/
+  TECHNICAL.md
+  PLUGIN-FLOW.md
+  FAQ-DEVELOPER.md
+  FAQ-SITE-ADMIN.md
+```
+
+### 3. Main plugin files
+
+#### `trunk/metisbot-ai.php`
+
+Main plugin bootstrap file. It contains:
+
+- Plugin headers for WordPress and WooCommerce.
+- Constants.
+- Activation/deactivation hooks.
+- Admin settings screen.
+- REST route registration.
+- WooCommerce hook registration.
+- Widget loader output.
+- Health reporting.
+- Cron/self runner wiring.
+- Webhook event detection and enqueueing.
+
+#### `trunk/includes/class-metisbot-ai-webhook-store.php`
+
+Responsible for the local webhook queue and log tables:
+
+- Installing/upgrading queue tables.
+- Enqueueing webhook events.
+- Replacing pending events for the same object.
+- Reserving jobs for delivery.
+- Marking events as sent or failed.
+- Cleaning old logs and sent queue rows.
+- Returning queue status for diagnostics.
+
+#### `trunk/cron-runner.php`
+
+A CLI-only runner for strict hosting environments. It should be executed by server cron and must not be exposed as a public URL.
+
+### 4. WordPress tables created by the plugin
+
+The plugin creates two custom tables.
+
+#### Queue table
+
+```text
+wp_metisbot_ai_webhook_queue
+```
+
+Purpose: persistent local delivery queue for product webhook events.
+
+Important columns:
+
+- `id`: local queue row id.
+- `event_cursor`: monotonic event cursor.
+- `dedupe_key`: unique key used to replace older pending events for the same object.
+- `event_name`: normalized event name, such as `product.updated`.
+- `object_type`: usually `product` or `variation`.
+- `object_id`: WooCommerce object id.
+- `parent_id`: parent product id for variations when available.
+- `status`: `pending`, `locked`, `sent`, `failed`, or similar internal status.
+- `attempts`: delivery attempts count.
+- `available_at_gmt`: next retry time.
+- `locked_until_gmt`: temporary lock timeout.
+- `payload`: full JSON payload to push to MetisBot.
+
+#### Log table
+
+```text
+wp_metisbot_ai_webhook_logs
+```
+
+Purpose: operational logs for webhook delivery and queue behavior.
+
+Important columns:
+
+- `queue_id`
+- `event_cursor`
+- `event_name`
+- `object_id`
+- `level`
+- `message`
+- `http_status`
+- `attempt`
+- `context`
+- `created_at_gmt`
+
+Logs older than the configured retention period are cleaned automatically. Default retention is 30 days.
+
+### 5. Product webhook model
+
+The plugin does not rely on WooCommerce native webhooks as the primary path. Instead, it listens to WooCommerce and WordPress hooks, normalizes product changes, and pushes a signed payload to MetisBot.
+
+Typical source hooks include:
+
+```text
+woocommerce_new_product
+woocommerce_update_product
+woocommerce_new_product_variation
+woocommerce_update_product_variation
+before_delete_post
+wp_trash_post
+untrashed_post
+added_post_meta
+updated_post_meta
+deleted_post_meta
+set_object_terms
+```
+
+The plugin maps raw changes into event groups that can be enabled or disabled by the site manager:
+
+- New products
+- Product details
+- Deleted or restored products
+- Price changes
+- Stock changes
+- Variation changes
+- Categories, tags, brands, and attributes
+- Related, upsell, and cross-sell products
+
+### 6. Webhook payload direction
+
+Normal product webhook flow:
+
+```text
+WooCommerce product changes
+  -> MetisBot plugin maps the product
+  -> MetisBot plugin stores event in local queue
+  -> MetisBot plugin pushes full payload to .NET backend
+  -> .NET backend verifies signature
+  -> .NET backend identifies IntegrationAccount and Bot
+  -> .NET backend upserts/deletes the local product data
+```
+
+The normal path is not:
+
+```text
+.NET backend receives webhook
+  -> .NET backend calls WordPress to fetch the product again
+```
+
+Product pull endpoints remain only for initial sync, recovery, diagnostics, or future delta sync.
+
+### 7. Dedupe and replacement strategy
+
+The queue uses a `dedupe_key` based on the object being changed, for example:
+
+```text
+product:125
+variation:884
+```
+
+If a product is updated multiple times before the pending event is delivered, the previous pending row is replaced with the newest payload and a newer cursor. This prevents unnecessary duplicate traffic and keeps MetisBot aligned with the latest product state.
+
+### 8. Cursor and resume behavior
+
+Every event gets an `event_cursor`. The cursor is included in:
+
+- Local queue row.
+- Webhook payload.
+- Delivery headers.
+- Log records.
+
+The backend can use the cursor to detect repeated delivery attempts and keep webhook handling idempotent.
+
+The plugin can resume delivery because events are stored locally before delivery. Failed delivery attempts stay in the queue until they are retried or marked failed after the configured attempt limit.
+
+### 9. Security model
+
+#### Token handling
+
+Connector tokens must not be sent in query strings or public URLs.
+
+Allowed authentication patterns:
+
+```http
+X-MetisBot-Key: CONNECTOR_TOKEN
+```
+
+or:
+
+```http
+Authorization: Bearer CONNECTOR_TOKEN
+```
+
+For webhook delivery to MetisBot, the plugin signs requests instead of placing the raw token in the payload.
+
+#### Signed webhook headers
+
+Typical headers:
+
+```http
+X-MetisBot-Timestamp: 2026-07-09T10:00:00Z
+X-MetisBot-Signature: sha256=...
+X-MetisBot-Site: https://example.com
+X-MetisBot-Plugin: 1.5.0
+X-MetisBot-Webhook-Cursor: 123
+```
+
+The backend should verify:
+
+- Timestamp freshness.
+- HMAC signature.
+- Integration token ownership.
+- Integration status.
+- Bot mapping.
+- Optional quota/plan limits.
+
+#### Private REST endpoints
+
+Private endpoints should require `X-MetisBot-Key` or `Authorization: Bearer`.
+
+Examples:
+
+```text
+/wp-json/metisbot/v1/status
+/wp-json/metisbot/v1/health
+/wp-json/metisbot/v1/diagnostic
+/wp-json/metisbot/v1/products
+/wp-json/metisbot/v1/products/{id}
+/wp-json/metisbot/v1/worker/run
+/wp-json/metisbot/v1/webhooks/status
+```
+
+Tokens should not be accepted as `?token=...` or `?api_key=...`.
+
+### 10. Cron and self runner
+
+The plugin supports three execution paths:
+
+1. Normal WP-Cron.
+2. Self-runner kickout through local WordPress REST call.
+3. Strict hosting CLI runner through `cron-runner.php`.
+
+Recommended production cron:
+
+```bash
+*/5 * * * * php -q /path/to/wp-content/plugins/metisbot-ai-connector/cron-runner.php >/dev/null 2>&1
+```
+
+`cron-runner.php` is CLI-only. If opened through the browser, it returns `403 Forbidden`.
+
+### 11. WooCommerce compatibility
+
+The plugin uses WooCommerce product APIs such as `wc_get_product()` and product object methods. It should not directly query WooCommerce order storage tables.
+
+The plugin declares HPOS compatibility for custom order tables. Since this connector currently focuses on products and not order sync, HPOS should not affect the normal product webhook path.
+
+If WooCommerce introduces stable custom product tables in the future, the plugin should remain safer than direct SQL implementations because product data is read through WooCommerce APIs. Still, explicit compatibility testing should be done once that feature becomes generally available.
+
+### 12. Internationalization
+
+Text domain:
+
+```text
+metisbot-ai
+```
+
+Translation files:
+
+```text
+languages/metisbot-ai.pot
+languages/metisbot-ai-fa_IR.po
+languages/metisbot-ai-fa_IR.mo
+languages/metisbot-ai-fr_FR.po
+languages/metisbot-ai-fr_FR.mo
+```
+
+When adding new admin strings, wrap them with WordPress i18n functions such as:
+
+```php
+esc_html__( 'Text', 'metisbot-ai' );
+esc_attr__( 'Text', 'metisbot-ai' );
+```
+
+### 13. Developer release checklist
+
+Before release:
+
+- Run PHP syntax checks.
+- Confirm all `add_action` and `add_filter` callbacks exist.
+- Confirm private endpoints reject requests without a token/header.
+- Confirm `cron-runner.php` is CLI-only.
+- Confirm queue tables install without reserved SQL keywords.
+- Confirm no token is visible in URLs, logs, screenshots, or readme examples.
+- Confirm `.pot`, `.po`, and `.mo` files are updated.
+- Confirm `readme.txt` stable tag matches the plugin version.
+- Confirm WordPress.org assets are not inside `trunk`.
+
+---
+
+## فارسی
+
+### 1. هدف افزونه
+
+MetisBot AI Connector فروشگاه وردپرس و ووکامرس را به پلتفرم MetisBot وصل می کند. وظیفه های اصلی افزونه این موارد هستند:
+
+- نمایش ویجت چت MetisBot در سایت.
+- اتصال فروشگاه به ربات یا integration داخل MetisBot.
+- ارسال تغییرات انتخاب شده محصولات ووکامرس از وردپرس به backend متیس بات.
+- نگهداری وب هوک ها در صف داخلی، تلاش مجدد، cursor، جلوگیری از ارسال تکراری و ثبت لاگ.
+- ارسال وضعیت سلامت افزونه برای اینکه مدیر یا تیم پشتیبانی بتواند وضعیت اتصال را ببیند.
+
+مسیر اصلی فعلی برای محصول ها این است:
+
+```text
+WordPress -> .NET
+```
+
+یعنی وقتی محصول تغییر می کند، خود وردپرس payload محصول را به .NET ارسال می کند. در مسیر عادی، .NET نباید دوباره همان محصول را از وردپرس دریافت کند.
+
+### 2. ساختار اصلی فایل ها
+
+```text
+trunk/metisbot-ai.php
+```
+
+فایل اصلی افزونه است و این بخش ها را دارد:
+
+- اطلاعات افزونه.
+- hookهای فعال سازی و غیر فعال سازی.
+- تنظیمات ادمین.
+- REST endpointها.
+- hookهای ووکامرس.
+- لود ویجت.
+- health report.
+- cron و self runner.
+- تشخیص تغییرات محصول و قرار دادن event در صف.
+
+```text
+trunk/includes/class-metisbot-ai-webhook-store.php
+```
+
+مسئول صف وب هوک و لاگ ها است:
+
+- ساخت جدول ها.
+- ذخیره eventها.
+- جایگزین کردن event قبلی برای همان محصول.
+- قفل کردن event هنگام ارسال.
+- ثبت موفقیت یا شکست.
+- پاک سازی لاگ های قدیمی.
+
+```text
+trunk/cron-runner.php
+```
+
+برای هاست های سخت گیرانه است و فقط از طریق CLI اجرا می شود.
+
+### 3. جدول های افزونه
+
+افزونه دو جدول می سازد:
+
+```text
+wp_metisbot_ai_webhook_queue
+wp_metisbot_ai_webhook_logs
+```
+
+جدول queue برای نگهداری eventهایی است که باید به MetisBot ارسال شوند. جدول logs برای ثبت وضعیت ارسال، خطاها، کد HTTP و اطلاعات عیب یابی است.
+
+نام ستون cursor به صورت `event_cursor` استفاده شده تا با کلمات حساس MySQL تداخل نداشته باشد.
+
+### 4. مدل وب هوک اختصاصی
+
+افزونه از Webhook داخلی ووکامرس به عنوان مسیر اصلی استفاده نمی کند. خودش روی تغییرات محصول گوش می دهد، payload را می سازد و به backend ارسال می کند.
+
+گروه های event قابل انتخاب هستند:
+
+- محصول جدید
+- اطلاعات محصول
+- حذف یا بازیابی محصول
+- تغییر قیمت
+- تغییر موجودی
+- تغییر variation
+- دسته، برچسب، برند و ویژگی ها
+- محصولات مرتبط، upsell و cross sell
+
+مدیر سایت می تواند هر کدام را روشن یا خاموش کند.
+
+### 5. جلوگیری از ارسال تکراری
+
+اگر محصولی در صف باشد و قبل از ارسال دوباره تغییر کند، event قبلی جایگزین می شود. مثلا اگر محصول 125 سه بار پشت سر هم تغییر کند، فقط آخرین وضعیت آن ارسال می شود.
+
+این کار باعث می شود:
+
+- درخواست های اضافی کم شود.
+- فشار روی سایت مشتری کمتر شود.
+- backend فقط آخرین وضعیت محصول را بگیرد.
+
+### 6. امنیت
+
+توکن نباید در URL باشد. این مدل ممنوع است:
+
+```text
+/wp-json/metisbot/v1/products?token=...
+```
+
+روش درست:
+
+```http
+X-MetisBot-Key: TOKEN
+```
+
+یا:
+
+```http
+Authorization: Bearer TOKEN
+```
+
+برای وب هوک های ارسالی هم افزونه request را امضا می کند و توکن خام را داخل payload نمی فرستد.
+
+### 7. Cron
+
+افزونه با WP-Cron کار می کند، اما برای سایت های واقعی بهتر است server cron تنظیم شود:
+
+```bash
+*/5 * * * * php -q /path/to/wp-content/plugins/metisbot-ai-connector/cron-runner.php >/dev/null 2>&1
+```
+
+فایل `cron-runner.php` فقط از خط فرمان اجرا می شود. اگر از مرورگر باز شود، 403 برمی گرداند.
+
+### 8. سازگاری با ووکامرس
+
+افزونه برای محصول ها از API خود ووکامرس استفاده می کند، نه query مستقیم به جدول ها. این برای سازگاری آینده بهتر است.
+
+برای HPOS هم اعلام سازگاری شده است. چون افزونه فعلا سفارش ها را sync نمی کند و تمرکز آن روی محصول است، HPOS نباید مسیر اصلی افزونه را خراب کند.
+
+### 9. چند زبانه
+
+افزونه این زبان ها را پشتیبانی می کند:
+
+- انگلیسی
+- فارسی
+- فرانسه
+
+فایل های ترجمه در پوشه `languages` هستند و text domain افزونه این است:
+
+```text
+metisbot-ai
+```
+
+### 10. چک لیست توسعه دهنده قبل از انتشار
+
+- تست syntax همه فایل های PHP.
+- بررسی اینکه همه callbackهای `add_action` و `add_filter` واقعا وجود دارند.
+- بررسی اینکه endpointهای private بدون token جواب ندهند.
+- بررسی اینکه token در URL یا screenshot دیده نشود.
+- بررسی ساخت جدول ها روی MySQL/MariaDB.
+- بررسی اجرای cron-runner فقط از CLI.
+- بررسی به روز بودن فایل های ترجمه.
+- بررسی هماهنگی نسخه افزونه با `Stable tag`.
+
+---
+
+## Français
+
+### 1. Objectif
+
+MetisBot AI Connector connecte une boutique WordPress/WooCommerce à la plateforme MetisBot. Le plugin permet de charger le widget de chat, de connecter la boutique à un bot MetisBot, et d’envoyer les changements de produits WooCommerce vers le backend MetisBot.
+
+Le flux principal pour les produits est:
+
+```text
+WordPress -> .NET
+```
+
+Dans le flux normal, le backend .NET ne doit pas relire le même produit depuis WordPress après la réception du webhook. Le payload produit est envoyé directement par le plugin.
+
+### 2. Fichiers principaux
+
+```text
+trunk/metisbot-ai.php
+```
+
+Fichier principal du plugin. Il contient les hooks WordPress, les routes REST, les réglages admin, le chargement du widget, les hooks WooCommerce, le health report et la logique de queue.
+
+```text
+trunk/includes/class-metisbot-ai-webhook-store.php
+```
+
+Gestion de la queue locale et des logs webhook.
+
+```text
+trunk/cron-runner.php
+```
+
+Runner CLI pour les hébergements stricts.
+
+### 3. Tables créées
+
+```text
+wp_metisbot_ai_webhook_queue
+wp_metisbot_ai_webhook_logs
+```
+
+La première table stocke les webhooks en attente. La seconde conserve les logs de livraison et de diagnostic.
+
+### 4. Webhooks personnalisés
+
+Le plugin n’utilise pas les webhooks natifs WooCommerce comme mécanisme principal. Il écoute les hooks WooCommerce/WordPress, normalise les changements, puis envoie un payload signé à MetisBot.
+
+Groupes d’événements configurables:
+
+- Nouveaux produits
+- Détails produit
+- Produits supprimés ou restaurés
+- Prix
+- Stock
+- Variations
+- Catégories, tags, marques et attributs
+- Produits liés, upsell et cross-sell
+
+### 5. Réduction des doublons
+
+Si un produit est modifié plusieurs fois avant la livraison de l’événement en file d’attente, l’ancien événement en attente est remplacé par le plus récent. Cela réduit le trafic inutile et garde MetisBot aligné sur le dernier état du produit.
+
+### 6. Sécurité
+
+Les tokens ne doivent pas être placés dans les URLs. Les endpoints privés utilisent:
+
+```http
+X-MetisBot-Key: TOKEN
+```
+
+ou:
+
+```http
+Authorization: Bearer TOKEN
+```
+
+Les webhooks sortants sont signés avec HMAC.
+
+### 7. Cron
+
+Le plugin fonctionne avec WP-Cron. Pour les boutiques de production, un cron serveur est recommandé:
+
+```bash
+*/5 * * * * php -q /path/to/wp-content/plugins/metisbot-ai-connector/cron-runner.php >/dev/null 2>&1
+```
+
+`cron-runner.php` est uniquement CLI et retourne 403 s’il est appelé depuis le web.
+
+### 8. Compatibilité WooCommerce
+
+Le plugin utilise les APIs produit WooCommerce, comme `wc_get_product()`. Il ne dépend pas directement des tables de commandes. La compatibilité HPOS est déclarée.
+
+### 9. Internationalisation
+
+Langues actuelles:
+
+- English
+- فارسی
+- Français
+
+Text domain:
+
+```text
+metisbot-ai
+```
+
+### 10. Checklist développeur
+
+- Vérifier la syntaxe PHP.
+- Vérifier les callbacks WordPress.
+- Vérifier les endpoints privés.
+- Vérifier la création des tables.
+- Vérifier le cron CLI.
+- Mettre à jour les fichiers de traduction.
+- Vérifier la version et le stable tag.

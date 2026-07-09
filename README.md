@@ -428,3 +428,14 @@ The connector token is kept private and is not sent in URLs.
 ## License
 
 GPLv2 or later. See `trunk/license.txt`.
+---
+
+## Documentation / مستندات / Documentation
+
+Extended documentation is available in the `docs/` folder:
+
+- [Technical Documentation](docs/TECHNICAL.md)
+- [Plugin Flow](docs/PLUGIN-FLOW.md)
+- [Developer FAQ](docs/FAQ-DEVELOPER.md)
+- [Site Manager FAQ](docs/FAQ-SITE-ADMIN.md)
+
