@@ -1,0 +1,21 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs / temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+
+# Local build/package outputs
+*.zip
+build/
+dist/
+release/
+
+# Keep WordPress.org assets and plugin source tracked
+!assets/
+!trunk/
