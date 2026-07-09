@@ -1,0 +1,476 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: MetisBot AI Connector 1.5.0\n"
+"Language: fr_FR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "MetisBot"
+msgstr "MetisBot"
+
+msgid "MetisBot Connector"
+msgstr "Connecteur MetisBot"
+
+msgid "Connect this store to MetisBot, show the chat widget, and send selected product updates securely."
+msgstr "Connectez cette boutique à MetisBot, affichez le widget de chat et envoyez les mises à jour produit sélectionnées en toute sécurité."
+
+msgid "MetisBot settings saved."
+msgstr "Paramètres MetisBot enregistrés."
+
+msgid "Health check completed."
+msgstr "Vérification de santé terminée."
+
+msgid "Diagnostic logs cleared."
+msgstr "Journaux de diagnostic supprimés."
+
+msgid "Test diagnostic log was created."
+msgstr "Journal de test créé."
+
+msgid "You do not have permission to change these settings."
+msgstr "Vous n’avez pas l’autorisation de modifier ces paramètres."
+
+msgid "Setup Wizard"
+msgstr "Assistant de configuration"
+
+msgid "Widget"
+msgstr "Widget"
+
+msgid "WooCommerce"
+msgstr "WooCommerce"
+
+msgid "Webhooks & Logs"
+msgstr "Webhooks et journaux"
+
+msgid "Health Check"
+msgstr "Santé"
+
+msgid "Cron Help"
+msgstr "Aide Cron"
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "Save settings"
+msgstr "Enregistrer"
+
+msgid "Chatbot Widget"
+msgstr "Widget de chat"
+
+msgid "Enable widget"
+msgstr "Activer le widget"
+
+msgid "Load chatbot on the public website."
+msgstr "Afficher le chat sur le site public."
+
+msgid "MetisBot server URL"
+msgstr "URL du serveur MetisBot"
+
+msgid "Enter the MetisBot platform address. Example: https://app.example.com"
+msgstr "Entrez l’adresse de la plateforme MetisBot. Exemple : https://app.example.com"
+
+msgid "Bot key"
+msgstr "Clé du bot"
+
+msgid "Load mode"
+msgstr "Mode d’affichage"
+
+msgid "All public pages"
+msgstr "Toutes les pages publiques"
+
+msgid "Only where shortcode is used"
+msgstr "Uniquement avec le shortcode"
+
+msgid "Shortcode: [metisbot_widget]"
+msgstr "Shortcode : [metisbot_widget]"
+
+msgid "Cache/security plugin compatibility"
+msgstr "Compatibilité avec les extensions de cache et de sécurité"
+
+msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
+msgstr "Aide le widget de chat à se charger correctement lorsque des extensions de cache, d’optimisation ou de sécurité sont actives."
+
+msgid "WooCommerce page exclusions"
+msgstr "Pages WooCommerce à exclure"
+
+msgid "Do not load on checkout"
+msgstr "Ne pas charger sur la page de paiement"
+
+msgid "Do not load on cart"
+msgstr "Ne pas charger sur le panier"
+
+msgid "Do not load on My Account"
+msgstr "Ne pas charger sur Mon compte"
+
+msgid "Excluded paths"
+msgstr "Chemins exclus"
+
+msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
+msgstr "Un chemin par ligne. Le widget ne se chargera pas si l’URL commence par l’un de ces chemins."
+
+msgid "Generated script"
+msgstr "Script généré"
+
+msgid "This is the widget script that will be added to your site automatically."
+msgstr "Ce script sera ajouté automatiquement au site."
+
+msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
+msgstr "WooCommerce n’est pas actif. Le widget peut fonctionner, mais les fonctions produit seront indisponibles."
+
+msgid "WooCommerce connection"
+msgstr "Connexion WooCommerce"
+
+msgid "Enable product endpoint"
+msgstr "Activer l’accès aux produits"
+
+msgid "Only enable this when MetisBot needs to read products for setup or recovery."
+msgstr "À activer seulement si MetisBot doit lire les produits pour la configuration ou la récupération."
+
+msgid "Integration token"
+msgstr "Jeton de connexion"
+
+msgid "Regenerate token when saving settings"
+msgstr "Générer un nouveau jeton à l’enregistrement"
+
+msgid "Keep this token private. MetisBot uses it to identify this store securely."
+msgstr "Gardez ce jeton privé. MetisBot l’utilise pour identifier cette boutique en toute sécurité."
+
+msgid "Connector key for MetisBot panel"
+msgstr "Clé de connexion pour le panneau MetisBot"
+
+msgid "Copy this value into the MetisBot panel when you create or edit the WordPress connection."
+msgstr "Copiez cette valeur dans le panneau MetisBot lors de la création ou modification de la connexion WordPress."
+
+msgid "Product visibility"
+msgstr "Produits à inclure"
+
+msgid "Include draft/private/pending products in the API response."
+msgstr "Inclure les produits brouillons, privés ou en attente."
+
+msgid "Leave disabled unless the AI platform must index products that are not publicly published."
+msgstr "Laissez désactivé sauf si MetisBot doit indexer des produits non publiés."
+
+msgid "Products endpoint"
+msgstr "Endpoint produits"
+
+msgid "Used by MetisBot for setup, recovery, and product checks. It is protected by your connector token."
+msgstr "Utilisé par MetisBot pour la configuration, la récupération et les vérifications produit. Protégé par le jeton."
+
+msgid "Single product endpoint"
+msgstr "Endpoint d’un produit"
+
+msgid "Status endpoint"
+msgstr "Endpoint d’état"
+
+msgid "Health endpoint"
+msgstr "Endpoint de santé"
+
+msgid "Secure access examples"
+msgstr "Exemples d’accès sécurisé"
+
+msgid "Product update webhooks"
+msgstr "Webhooks de mise à jour produit"
+
+msgid "Enable webhooks"
+msgstr "Activer les webhooks"
+
+msgid "Send selected product changes to MetisBot."
+msgstr "Envoyer les changements produit sélectionnés à MetisBot."
+
+msgid "Webhook URL"
+msgstr "URL du webhook"
+
+msgid "MetisBot verifies each request automatically. Do not share your connector token."
+msgstr "MetisBot vérifie chaque requête automatiquement. Ne partagez pas le jeton de connexion."
+
+msgid "Diagnostic logs"
+msgstr "Journaux de diagnostic"
+
+msgid "Local logging"
+msgstr "Journaux locaux"
+
+msgid "Keep recent connector messages in WordPress for troubleshooting."
+msgstr "Conserver les messages récents du connecteur dans WordPress pour le dépannage."
+
+msgid "Remote diagnostic logs"
+msgstr "Journaux envoyés à MetisBot"
+
+msgid "Send important connector messages to MetisBot support when enabled."
+msgstr "Envoyer les messages importants au support MetisBot lorsque cette option est activée."
+
+msgid "Remote log URL"
+msgstr "URL de réception des journaux"
+
+msgid "Log level"
+msgstr "Niveau de journal"
+
+msgid "Errors only"
+msgstr "Erreurs uniquement"
+
+msgid "Info and errors"
+msgstr "Informations et erreurs"
+
+msgid "Debug, info, and errors"
+msgstr "Debug, informations et erreurs"
+
+msgid "Clear logs"
+msgstr "Effacer les journaux"
+
+msgid "Create test log"
+msgstr "Créer un journal de test"
+
+msgid "Recent logs"
+msgstr "Journaux récents"
+
+msgid "No logs yet."
+msgstr "Aucun journal pour le moment."
+
+msgid "Health Check"
+msgstr "Vérification de santé"
+
+msgid "Run health check"
+msgstr "Lancer la vérification"
+
+msgid "Check"
+msgstr "Vérification"
+
+msgid "Status"
+msgstr "État"
+
+msgid "Message"
+msgstr "Message"
+
+msgid "Pass"
+msgstr "OK"
+
+msgid "Warning"
+msgstr "Avertissement"
+
+msgid "Fail"
+msgstr "Échec"
+
+msgid "No health check has been run in this session."
+msgstr "Aucune vérification n’a encore été lancée dans cette session."
+
+msgid "Cron Job Help"
+msgstr "Aide Cron"
+
+msgid "MetisBot uses scheduled tasks to send product updates and health reports. If your hosting disables WP-Cron, add one server cron job."
+msgstr "MetisBot utilise des tâches planifiées pour envoyer les mises à jour produit et les rapports de santé. Si votre hébergeur désactive WP-Cron, ajoutez une tâche cron serveur."
+
+msgid "cPanel / DirectAdmin when only PHP scripts are allowed"
+msgstr "cPanel / DirectAdmin lorsque seuls les scripts PHP sont autorisés"
+
+msgid "cPanel / DirectAdmin with URL commands allowed"
+msgstr "cPanel / DirectAdmin avec commandes URL autorisées"
+
+msgid "VPS / Linux server"
+msgstr "VPS / serveur Linux"
+
+msgid "After adding a real cron job, you may set DISABLE_WP_CRON to true in wp-config.php. Do this only after the server cron works."
+msgstr "Après avoir ajouté une vraie tâche cron, vous pouvez définir DISABLE_WP_CRON sur true dans wp-config.php. Faites-le seulement après avoir vérifié que la tâche cron fonctionne."
+
+msgid "Replace the path with the real public_html or WordPress installation path."
+msgstr "Remplacez le chemin par le chemin réel de public_html ou de votre installation WordPress."
+
+msgid "PHP-only hosting runner file"
+msgstr "Fichier runner pour hébergements PHP uniquement"
+
+msgid "If the hosting panel asks only for a PHP script path and rejects commands, use this file path. This runner is CLI-only and returns 403 when requested over HTTP."
+msgstr "Si votre hébergement accepte seulement un chemin de fichier PHP, utilisez ce fichier. Il fonctionne uniquement en CLI et renvoie 403 via HTTP."
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "Plugin admin language"
+msgstr "Langue de l’administration du plugin"
+
+msgid "Auto based on WordPress locale"
+msgstr "Automatique selon la langue WordPress"
+
+msgid "English"
+msgstr "Anglais"
+
+msgid "Persian"
+msgstr "Persan"
+
+msgid "WordPress"
+msgstr "WordPress"
+
+msgid "PHP"
+msgstr "PHP"
+
+msgid "REST API"
+msgstr "API REST"
+
+msgid "Widget configuration"
+msgstr "Configuration du widget"
+
+msgid "Widget script reachability"
+msgstr "Accès au script du widget"
+
+msgid "WooCommerce"
+msgstr "WooCommerce"
+
+msgid "Product endpoint"
+msgstr "Accès aux produits"
+
+msgid "Integration token"
+msgstr "Jeton de connexion"
+
+msgid "WP-Cron"
+msgstr "WP-Cron"
+
+msgid "Webhooks"
+msgstr "Webhooks"
+
+msgid "Logging"
+msgstr "Journaux"
+
+msgid "Compatibility risks"
+msgstr "Risques de compatibilité"
+
+msgid "Automatic health reports"
+msgstr "Rapports de santé automatiques"
+
+msgid "Platform plan status"
+msgstr "État du plan sur la plateforme"
+
+msgid "Setup Wizard"
+msgstr "Assistant de configuration"
+
+msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
+msgstr "Connectez ce site WordPress à MetisBot avec un code de jumelage ou une configuration manuelle."
+
+msgid "Connection"
+msgstr "Connexion"
+
+msgid "Widget"
+msgstr "Widget"
+
+msgid "WooCommerce"
+msgstr "WooCommerce"
+
+msgid "Health Check"
+msgstr "Santé"
+
+msgid "Pairing code"
+msgstr "Code de jumelage"
+
+msgid "Connect with pairing code"
+msgstr "Connecter avec un code"
+
+msgid "Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here."
+msgstr "Créez une connexion WordPress dans le panneau MetisBot, copiez le code de jumelage et saisissez-le ici."
+
+msgid "Pairing completed and settings were applied."
+msgstr "Connexion terminée et paramètres appliqués."
+
+msgid "Pairing failed. Check the server URL and pairing code."
+msgstr "La connexion a échoué. Vérifiez l’URL du serveur et le code de jumelage."
+
+msgid "Diagnostic Report"
+msgstr "Rapport de diagnostic"
+
+msgid "Download diagnostic report"
+msgstr "Télécharger le rapport"
+
+msgid "Downloads a support report. Private tokens and keys are removed."
+msgstr "Télécharge un rapport pour le support. Les jetons et clés privées sont supprimés."
+
+msgid "Delta sync"
+msgstr "Synchronisation de récupération"
+
+msgid "MetisBot can check only products changed after a specific time when recovery is needed."
+msgstr "MetisBot peut vérifier seulement les produits modifiés après une date précise si une récupération est nécessaire."
+
+msgid "Queue / retry"
+msgstr "File d’attente et nouvelle tentative"
+
+msgid "HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff."
+msgstr "Si un envoi échoue, MetisBot réessaie automatiquement."
+
+msgid "Enable queue/retry for outbound HTTP jobs"
+msgstr "Activer la file d’attente et les nouvelles tentatives"
+
+msgid "French"
+msgstr "Français"
+
+msgid "Product changes to send"
+msgstr "Changements produit à envoyer"
+
+msgid "New products"
+msgstr "Nouveaux produits"
+
+msgid "Product details"
+msgstr "Détails du produit"
+
+msgid "Deleted or restored products"
+msgstr "Produits supprimés ou restaurés"
+
+msgid "Price changes"
+msgstr "Changements de prix"
+
+msgid "Stock changes"
+msgstr "Changements de stock"
+
+msgid "Variation changes"
+msgstr "Changements de variations"
+
+msgid "Categories, tags, brands and attributes"
+msgstr "Catégories, étiquettes, marques et attributs"
+
+msgid "Related, upsell and cross-sell products"
+msgstr "Produits liés, upsell et cross-sell"
+
+msgid "Webhook sender"
+msgstr "Envoyeur de webhooks"
+
+msgid "Send queued updates automatically"
+msgstr "Envoyer automatiquement les mises à jour en attente"
+
+msgid "Keeps product updates moving even before the next WordPress cron run. WordPress cron is still used as a backup."
+msgstr "Garde les mises à jour produit en mouvement avant le prochain cron WordPress. WP-Cron reste utilisé en secours."
+
+msgid "Delay before sending updates"
+msgstr "Délai avant l’envoi"
+
+msgid "If the same product changes again during this delay, only the latest update is sent."
+msgstr "Si le même produit change encore pendant ce délai, seule la dernière mise à jour est envoyée."
+
+msgid "Keep webhook logs for"
+msgstr "Conserver les journaux webhook pendant"
+
+msgid "days"
+msgstr "jours"
+
+msgid "Time (GMT)"
+msgstr "Heure (GMT)"
+
+msgid "Level"
+msgstr "Niveau"
+
+msgid "Details"
+msgstr "Détails"
+
+msgid "Last health report"
+msgstr "Dernier rapport de santé"
+
+msgid "Next"
+msgstr "Suivant"
+
+msgid "Webhook queue"
+msgstr "File des webhooks"
+
+msgid "Health"
+msgstr "Santé"
+
+msgid "Products"
+msgstr "Produits"
+
+msgid "These choices are reported to MetisBot so your WordPress webhook plan can be applied correctly."
+msgstr "Ces choix sont envoyés à MetisBot afin que votre plan de webhooks WordPress soit appliqué correctement."
+
+msgid "Copy"
+msgstr "Copier"

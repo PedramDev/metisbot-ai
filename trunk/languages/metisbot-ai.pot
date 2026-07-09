@@ -1,0 +1,632 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: MetisBot AI Connector 1.5.0\n"
+"Report-Msgid-Bugs-To: https://metisbot.ai/\n"
+"POT-Creation-Date: 2026-07-09 07:33+0000\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: metisbot-ai.php:menu_title
+msgid "MetisBot"
+msgstr ""
+
+#: metisbot-ai.php:page_title
+msgid "MetisBot Connector"
+msgstr ""
+
+#: metisbot-ai.php:intro
+msgid "Connect this store to MetisBot, show the chat widget, and send selected product updates securely."
+msgstr ""
+
+#: metisbot-ai.php:saved
+msgid "MetisBot settings saved."
+msgstr ""
+
+#: metisbot-ai.php:health_done
+msgid "Health check completed."
+msgstr ""
+
+#: metisbot-ai.php:logs_cleared
+msgid "Diagnostic logs cleared."
+msgstr ""
+
+#: metisbot-ai.php:test_log_sent
+msgid "Test diagnostic log was created."
+msgstr ""
+
+#: metisbot-ai.php:no_permission
+msgid "You do not have permission to change these settings."
+msgstr ""
+
+#: metisbot-ai.php:tab_setup
+msgid "Setup Wizard"
+msgstr ""
+
+#: metisbot-ai.php:tab_widget
+msgid "Widget"
+msgstr ""
+
+#: metisbot-ai.php:tab_woocommerce
+msgid "WooCommerce"
+msgstr ""
+
+#: metisbot-ai.php:tab_webhooks
+msgid "Webhooks & Logs"
+msgstr ""
+
+#: metisbot-ai.php:tab_health
+msgid "Health Check"
+msgstr ""
+
+#: metisbot-ai.php:tab_cron
+msgid "Cron Help"
+msgstr ""
+
+#: metisbot-ai.php:tab_language
+msgid "Language"
+msgstr ""
+
+#: metisbot-ai.php:save_settings
+msgid "Save settings"
+msgstr ""
+
+#: metisbot-ai.php:widget_heading
+msgid "Chatbot Widget"
+msgstr ""
+
+#: metisbot-ai.php:enable_widget
+msgid "Enable widget"
+msgstr ""
+
+#: metisbot-ai.php:enable_widget_desc
+msgid "Load chatbot on the public website."
+msgstr ""
+
+#: metisbot-ai.php:server_url
+msgid "MetisBot server URL"
+msgstr ""
+
+#: metisbot-ai.php:server_url_desc
+msgid "Enter the MetisBot platform address. Example: https://app.example.com"
+msgstr ""
+
+#: metisbot-ai.php:api_key
+msgid "Bot key"
+msgstr ""
+
+#: metisbot-ai.php:load_mode
+msgid "Load mode"
+msgstr ""
+
+#: metisbot-ai.php:load_global
+msgid "All public pages"
+msgstr ""
+
+#: metisbot-ai.php:load_shortcode
+msgid "Only where shortcode is used"
+msgstr ""
+
+#: metisbot-ai.php:shortcode_desc
+msgid "Shortcode: [metisbot_widget]"
+msgstr ""
+
+#: metisbot-ai.php:compat
+msgid "Cache/security plugin compatibility"
+msgstr ""
+
+#: metisbot-ai.php:compat_desc
+msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
+msgstr ""
+
+#: metisbot-ai.php:wc_exclusions
+msgid "WooCommerce page exclusions"
+msgstr ""
+
+#: metisbot-ai.php:exclude_checkout
+msgid "Do not load on checkout"
+msgstr ""
+
+#: metisbot-ai.php:exclude_cart
+msgid "Do not load on cart"
+msgstr ""
+
+#: metisbot-ai.php:exclude_account
+msgid "Do not load on My Account"
+msgstr ""
+
+#: metisbot-ai.php:excluded_paths
+msgid "Excluded paths"
+msgstr ""
+
+#: metisbot-ai.php:excluded_paths_desc
+msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
+msgstr ""
+
+#: metisbot-ai.php:generated_script
+msgid "Generated script"
+msgstr ""
+
+#: metisbot-ai.php:generated_script_desc
+msgid "This is the widget script that will be added to your site automatically."
+msgstr ""
+
+#: metisbot-ai.php:woo_warning
+msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
+msgstr ""
+
+#: metisbot-ai.php:woo_heading
+msgid "WooCommerce connection"
+msgstr ""
+
+#: metisbot-ai.php:enable_product_endpoint
+msgid "Enable product endpoint"
+msgstr ""
+
+#: metisbot-ai.php:endpoint_desc
+msgid "Only enable this when MetisBot needs to read products for setup or recovery."
+msgstr ""
+
+#: metisbot-ai.php:integration_token
+msgid "Integration token"
+msgstr ""
+
+#: metisbot-ai.php:regenerate_token
+msgid "Regenerate token when saving settings"
+msgstr ""
+
+#: metisbot-ai.php:token_desc
+msgid "Keep this token private. MetisBot uses it to identify this store securely."
+msgstr ""
+
+#: metisbot-ai.php:dotnet_key
+msgid "Connector key for MetisBot panel"
+msgstr ""
+
+#: metisbot-ai.php:dotnet_key_desc
+msgid "Copy this value into the MetisBot panel when you create or edit the WordPress connection."
+msgstr ""
+
+#: metisbot-ai.php:product_visibility
+msgid "Product visibility"
+msgstr ""
+
+#: metisbot-ai.php:include_unpublished
+msgid "Include draft/private/pending products in the API response."
+msgstr ""
+
+#: metisbot-ai.php:include_unpublished_desc
+msgid "Leave disabled unless the AI platform must index products that are not publicly published."
+msgstr ""
+
+#: metisbot-ai.php:products_endpoint
+msgid "Products endpoint"
+msgstr ""
+
+#: metisbot-ai.php:products_endpoint_desc
+msgid "Used by MetisBot for setup, recovery, and product checks. It is protected by your connector token."
+msgstr ""
+
+#: metisbot-ai.php:single_product_endpoint
+msgid "Single product endpoint"
+msgstr ""
+
+#: metisbot-ai.php:status_endpoint
+msgid "Status endpoint"
+msgstr ""
+
+#: metisbot-ai.php:health_endpoint
+msgid "Health endpoint"
+msgstr ""
+
+#: metisbot-ai.php:auth_examples
+msgid "Secure access examples"
+msgstr ""
+
+#: metisbot-ai.php:webhooks_heading
+msgid "Product update webhooks"
+msgstr ""
+
+#: metisbot-ai.php:enable_webhooks
+msgid "Enable webhooks"
+msgstr ""
+
+#: metisbot-ai.php:enable_webhooks_desc
+msgid "Send selected product changes to MetisBot."
+msgstr ""
+
+#: metisbot-ai.php:webhook_url
+msgid "Webhook URL"
+msgstr ""
+
+#: metisbot-ai.php:webhook_desc
+msgid "MetisBot verifies each request automatically. Do not share your connector token."
+msgstr ""
+
+#: metisbot-ai.php:logs_heading
+msgid "Diagnostic logs"
+msgstr ""
+
+#: metisbot-ai.php:local_logs
+msgid "Local logging"
+msgstr ""
+
+#: metisbot-ai.php:local_logs_desc
+msgid "Keep recent connector messages in WordPress for troubleshooting."
+msgstr ""
+
+#: metisbot-ai.php:remote_logs
+msgid "Remote diagnostic logs"
+msgstr ""
+
+#: metisbot-ai.php:remote_logs_desc
+msgid "Send important connector messages to MetisBot support when enabled."
+msgstr ""
+
+#: metisbot-ai.php:remote_log_url
+msgid "Remote log URL"
+msgstr ""
+
+#: metisbot-ai.php:log_level
+msgid "Log level"
+msgstr ""
+
+#: metisbot-ai.php:log_error
+msgid "Errors only"
+msgstr ""
+
+#: metisbot-ai.php:log_info
+msgid "Info and errors"
+msgstr ""
+
+#: metisbot-ai.php:log_debug
+msgid "Debug, info, and errors"
+msgstr ""
+
+#: metisbot-ai.php:clear_logs
+msgid "Clear logs"
+msgstr ""
+
+#: metisbot-ai.php:send_test_log
+msgid "Create test log"
+msgstr ""
+
+#: metisbot-ai.php:recent_logs
+msgid "Recent logs"
+msgstr ""
+
+#: metisbot-ai.php:no_logs
+msgid "No logs yet."
+msgstr ""
+
+#: metisbot-ai.php:health_heading
+msgid "Health Check"
+msgstr ""
+
+#: metisbot-ai.php:run_health
+msgid "Run health check"
+msgstr ""
+
+#: metisbot-ai.php:check
+msgid "Check"
+msgstr ""
+
+#: metisbot-ai.php:status
+msgid "Status"
+msgstr ""
+
+#: metisbot-ai.php:message
+msgid "Message"
+msgstr ""
+
+#: metisbot-ai.php:pass
+msgid "Pass"
+msgstr ""
+
+#: metisbot-ai.php:warn
+msgid "Warning"
+msgstr ""
+
+#: metisbot-ai.php:fail
+msgid "Fail"
+msgstr ""
+
+#: metisbot-ai.php:not_run
+msgid "No health check has been run in this session."
+msgstr ""
+
+#: metisbot-ai.php:cron_heading
+msgid "Cron Job Help"
+msgstr ""
+
+#: metisbot-ai.php:cron_intro
+msgid "MetisBot uses scheduled tasks to send product updates and health reports. If your hosting disables WP-Cron, add one server cron job."
+msgstr ""
+
+#: metisbot-ai.php:cron_cpanel_php
+msgid "cPanel / DirectAdmin when only PHP scripts are allowed"
+msgstr ""
+
+#: metisbot-ai.php:cron_cpanel_url
+msgid "cPanel / DirectAdmin with URL commands allowed"
+msgstr ""
+
+#: metisbot-ai.php:cron_vps
+msgid "VPS / Linux server"
+msgstr ""
+
+#: metisbot-ai.php:cron_note
+msgid "After adding a real cron job, you may set DISABLE_WP_CRON to true in wp-config.php. Do this only after the server cron works."
+msgstr ""
+
+#: metisbot-ai.php:cron_path_note
+msgid "Replace the path with the real public_html or WordPress installation path."
+msgstr ""
+
+#: metisbot-ai.php:cron_php_only_runner
+msgid "PHP-only hosting runner file"
+msgstr ""
+
+#: metisbot-ai.php:cron_php_only_runner_desc
+msgid "If the hosting panel asks only for a PHP script path and rejects commands, use this file path. This runner is CLI-only and returns 403 when requested over HTTP."
+msgstr ""
+
+#: metisbot-ai.php:language_heading
+msgid "Language"
+msgstr ""
+
+#: metisbot-ai.php:ui_language
+msgid "Plugin admin language"
+msgstr ""
+
+#: metisbot-ai.php:lang_auto
+msgid "Auto based on WordPress locale"
+msgstr ""
+
+#: metisbot-ai.php:lang_en
+msgid "English"
+msgstr ""
+
+#: metisbot-ai.php:lang_fa
+msgid "Persian"
+msgstr ""
+
+#: metisbot-ai.php:health_wordpress
+msgid "WordPress"
+msgstr ""
+
+#: metisbot-ai.php:health_php
+msgid "PHP"
+msgstr ""
+
+#: metisbot-ai.php:health_rest
+msgid "REST API"
+msgstr ""
+
+#: metisbot-ai.php:health_widget_config
+msgid "Widget configuration"
+msgstr ""
+
+#: metisbot-ai.php:health_widget_script
+msgid "Widget script reachability"
+msgstr ""
+
+#: metisbot-ai.php:health_woocommerce
+msgid "WooCommerce"
+msgstr ""
+
+#: metisbot-ai.php:health_product_endpoint
+msgid "Product endpoint"
+msgstr ""
+
+#: metisbot-ai.php:health_token
+msgid "Integration token"
+msgstr ""
+
+#: metisbot-ai.php:health_cron
+msgid "WP-Cron"
+msgstr ""
+
+#: metisbot-ai.php:health_webhook
+msgid "Webhooks"
+msgstr ""
+
+#: metisbot-ai.php:health_logging
+msgid "Logging"
+msgstr ""
+
+#: metisbot-ai.php:health_compatibility
+msgid "Compatibility risks"
+msgstr ""
+
+#: metisbot-ai.php:health_report_status
+msgid "Automatic health reports"
+msgstr ""
+
+#: metisbot-ai.php:platform_status
+msgid "Platform plan status"
+msgstr ""
+
+#: metisbot-ai.php:setup_heading
+msgid "Setup Wizard"
+msgstr ""
+
+#: metisbot-ai.php:setup_intro
+msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
+msgstr ""
+
+#: metisbot-ai.php:setup_step_connection
+msgid "Connection"
+msgstr ""
+
+#: metisbot-ai.php:setup_step_widget
+msgid "Widget"
+msgstr ""
+
+#: metisbot-ai.php:setup_step_woocommerce
+msgid "WooCommerce"
+msgstr ""
+
+#: metisbot-ai.php:setup_step_health
+msgid "Health Check"
+msgstr ""
+
+#: metisbot-ai.php:pairing_code
+msgid "Pairing code"
+msgstr ""
+
+#: metisbot-ai.php:connect_pairing
+msgid "Connect with pairing code"
+msgstr ""
+
+#: metisbot-ai.php:pairing_desc
+msgid "Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here."
+msgstr ""
+
+#: metisbot-ai.php:pairing_success
+msgid "Pairing completed and settings were applied."
+msgstr ""
+
+#: metisbot-ai.php:pairing_failed
+msgid "Pairing failed. Check the server URL and pairing code."
+msgstr ""
+
+#: metisbot-ai.php:diagnostic_report
+msgid "Diagnostic Report"
+msgstr ""
+
+#: metisbot-ai.php:download_diagnostic
+msgid "Download diagnostic report"
+msgstr ""
+
+#: metisbot-ai.php:diagnostic_desc
+msgid "Downloads a support report. Private tokens and keys are removed."
+msgstr ""
+
+#: metisbot-ai.php:delta_sync
+msgid "Delta sync"
+msgstr ""
+
+#: metisbot-ai.php:delta_sync_desc
+msgid "MetisBot can check only products changed after a specific time when recovery is needed."
+msgstr ""
+
+#: metisbot-ai.php:queue_status
+msgid "Queue / retry"
+msgstr ""
+
+#: metisbot-ai.php:queue_desc
+msgid "HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff."
+msgstr ""
+
+#: metisbot-ai.php:queue_enabled
+msgid "Enable queue/retry for outbound HTTP jobs"
+msgstr ""
+
+#: metisbot-ai.php:lang_fr
+msgid "French"
+msgstr ""
+
+#: metisbot-ai.php:webhook_events_to_send
+msgid "Product changes to send"
+msgstr ""
+
+#: metisbot-ai.php:event_product_created
+msgid "New products"
+msgstr ""
+
+#: metisbot-ai.php:event_product_updated
+msgid "Product details"
+msgstr ""
+
+#: metisbot-ai.php:event_product_deleted
+msgid "Deleted or restored products"
+msgstr ""
+
+#: metisbot-ai.php:event_price_changed
+msgid "Price changes"
+msgstr ""
+
+#: metisbot-ai.php:event_stock_changed
+msgid "Stock changes"
+msgstr ""
+
+#: metisbot-ai.php:event_variation_changed
+msgid "Variation changes"
+msgstr ""
+
+#: metisbot-ai.php:event_taxonomy_changed
+msgid "Categories, tags, brands and attributes"
+msgstr ""
+
+#: metisbot-ai.php:event_related_changed
+msgid "Related, upsell and cross-sell products"
+msgstr ""
+
+#: metisbot-ai.php:dedicated_worker
+msgid "Webhook sender"
+msgstr ""
+
+#: metisbot-ai.php:self_runner_enabled_label
+msgid "Send queued updates automatically"
+msgstr ""
+
+#: metisbot-ai.php:self_runner_desc
+msgid "Keeps product updates moving even before the next WordPress cron run. WordPress cron is still used as a backup."
+msgstr ""
+
+#: metisbot-ai.php:debounce_seconds
+msgid "Delay before sending updates"
+msgstr ""
+
+#: metisbot-ai.php:debounce_desc
+msgid "If the same product changes again during this delay, only the latest update is sent."
+msgstr ""
+
+#: metisbot-ai.php:log_retention_days
+msgid "Keep webhook logs for"
+msgstr ""
+
+#: metisbot-ai.php:days
+msgid "days"
+msgstr ""
+
+#: metisbot-ai.php:time_gmt
+msgid "Time (GMT)"
+msgstr ""
+
+#: metisbot-ai.php:level
+msgid "Level"
+msgstr ""
+
+#: metisbot-ai.php:context
+msgid "Details"
+msgstr ""
+
+#: metisbot-ai.php:last_health_report
+msgid "Last health report"
+msgstr ""
+
+#: metisbot-ai.php:next
+msgid "Next"
+msgstr ""
+
+#: metisbot-ai.php:webhook_queue_title
+msgid "Webhook queue"
+msgstr ""
+
+#: metisbot-ai.php:health_endpoint_short
+msgid "Health"
+msgstr ""
+
+#: metisbot-ai.php:products_endpoint_short
+msgid "Products"
+msgstr ""
+
+#: metisbot-ai.php:webhook_plan_note
+msgid "These choices are reported to MetisBot so your WordPress webhook plan can be applied correctly."
+msgstr ""
+
+#: metisbot-ai.php:copy
+msgid "Copy"
+msgstr ""
