@@ -1,29 +1,28 @@
 === MetisBot AI Connector ===
 Contributors: metisbot
-Tags: chatbot, woocommerce, ai, support, products
-Requires at least: 5.8
+Tags: chatbot, ai, support, woocommerce, products
+Requires at least: 6.2
 Tested up to: 7.0
 Requires PHP: 7.4
-Requires Plugins: woocommerce
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 1.5.0
+Stable tag: 1.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Connect WooCommerce to MetisBot, show the chat widget, and send selected product changes securely.
+Load the MetisBot chat widget on WordPress and optionally connect WooCommerce product data when WooCommerce is active.
 
 == Description ==
 
-MetisBot AI Connector connects a WooCommerce store to the MetisBot platform. It can load the MetisBot chat widget on the storefront and send selected product changes to MetisBot by secure signed webhooks.
+MetisBot AI Connector connects a WordPress site to the MetisBot platform. It can load the MetisBot chat widget on public pages. When WooCommerce is active, it can also send selected product changes to MetisBot by secure signed webhooks.
 
-The plugin is designed for store managers. Setup can be completed with a pairing code from the MetisBot panel or by entering the connection details manually.
+The plugin is designed for WordPress site managers and WooCommerce store managers. Setup can be completed with a pairing code from the MetisBot panel or by entering the connection details manually.
 
 Main features:
 
 * Chat widget loader for public pages.
-* Setup wizard for connecting the store to MetisBot.
-* WooCommerce product update webhooks.
+* Setup wizard for connecting the site to MetisBot.
+* Optional WooCommerce product update webhooks when WooCommerce is active.
 * Manager-controlled event selection: new products, product details, price, stock, variations, categories/tags/brands/attributes, related products, and deleted/restored products.
 * Local queue with retry, so product updates are not lost when a temporary connection issue occurs.
 * Self-runner and WP-Cron fallback for sending queued updates.
@@ -31,21 +30,21 @@ Main features:
 * Health check and diagnostic report for support.
 * Cron help for cPanel, DirectAdmin, VPS, and PHP-only hosting panels.
 * Admin interface in English, Persian, and French.
-* WooCommerce HPOS compatibility declaration.
+* WooCommerce HPOS compatibility declaration when WooCommerce is installed.
 
 == Installation ==
 
 1. In WordPress Admin, go to Plugins > Add New > Upload Plugin.
-2. Upload the plugin ZIP file and activate it.
+2. Upload the plugin ZIP file and activate it. WooCommerce is optional unless you need product sync features.
 3. Go to Settings > MetisBot.
 4. Use the Setup Wizard and enter the pairing code from the MetisBot panel.
-5. Review Widget, WooCommerce, Webhooks, Health Check, Cron Help, and Language tabs.
+5. Review Widget, WooCommerce, Webhooks, Health Check, Cron Help, and Language tabs. The WooCommerce tab can be ignored on non-store sites.
 
 == Frequently Asked Questions ==
 
 = Do I need WooCommerce? =
 
-WooCommerce is required for product sync features. The chat widget can still be loaded on a WordPress site, but product features require WooCommerce.
+No. WooCommerce is optional. The chat widget and basic WordPress connection can work without WooCommerce. WooCommerce is required only for product sync, variation sync, inventory/price sync, and order-related store features.
 
 = Does the plugin put tokens in URLs? =
 
@@ -73,11 +72,11 @@ English, Persian, and French are available. The language can be set to automatic
 
 == Privacy ==
 
-When enabled, the plugin sends selected WooCommerce product information and connector health information to the MetisBot platform. The connector token is kept private and is not sent in URLs. Diagnostic reports remove private tokens and keys before export.
+When enabled, the plugin sends connector health information to the MetisBot platform. If WooCommerce sync is enabled and WooCommerce is active, selected product information can also be sent. The connector token is kept private and is not sent in URLs. Diagnostic reports remove private tokens and keys before export.
 
 == Screenshots ==
 
-1. Setup wizard for connecting a WooCommerce store to MetisBot.
+1. Setup wizard for connecting a WordPress site or WooCommerce store to MetisBot.
 2. Widget settings for controlling the chat widget on the storefront.
 3. WooCommerce connection settings and product sync status.
 4. Webhook event selection for choosing which product changes are sent.
@@ -86,6 +85,18 @@ When enabled, the plugin sends selected WooCommerce product information and conn
 7. Language selector for English, Persian, and French admin text.
 
 == Changelog ==
+
+= 1.5.2 =
+* Kept nonce verification and posted settings parsing in the same admin request handler for stricter static analysis.
+* Documented intentional no-cache behavior for real-time queue, webhook log, cleanup, and uninstall database operations.
+* Cleared the remaining WordPress Plugin Check warnings reported after version 1.5.1.
+
+= 1.5.1 =
+* Hardened admin actions with nonce-first request handling and field-level sanitization.
+* Reworked custom-table SQL to use identifier placeholders available in WordPress 6.2 and later.
+* Removed files not permitted in WordPress.org plugin packages.
+* Updated the CLI cron runner with direct-access protection and prefixed runtime variables.
+* Added explicit widget loader versioning and removed the inline script example from the settings source.
 
 = 1.5.0 =
 * Prepared plugin for WordPress.org submission.
@@ -117,5 +128,8 @@ When enabled, the plugin sends selected WooCommerce product information and conn
 
 == Upgrade Notice ==
 
-= 1.5.0 =
-Recommended before WordPress.org submission. Adds French admin text and cleaner manager-facing wording.
+= 1.5.2 =
+Final Plugin Check cleanup for admin request verification and real-time queue database operations.
+
+= 1.5.1 =
+Security and WordPress.org packaging hardening. WordPress 6.2 or later is required.

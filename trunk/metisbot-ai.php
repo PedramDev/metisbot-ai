@@ -2,13 +2,12 @@
 /**
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ai/
- * Description: Connects WooCommerce to MetisBot, loads the chat widget, and sends selected product changes securely.
- * Version: 1.5.0
+ * Description: Loads the MetisBot chat widget on WordPress and optionally connects WooCommerce product data when WooCommerce is active.
+ * Version: 1.5.2
  * Author: MetisBot
- * Requires at least: 5.8
+ * Requires at least: 6.2
  * Tested up to: 7.0
  * Requires PHP: 7.4
- * Requires Plugins: woocommerce
  * WC requires at least: 7.4
  * WC tested up to: 10.9.3
  * License: GPLv2 or later
@@ -24,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '1.5.0');
+    define('METISBOT_AI_CONNECTOR_VERSION', '1.5.2');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -40,7 +39,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '1.5.0';
+    const VERSION = '1.5.2';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const LOG_OPTION = 'metisbot_ai_connector_logs';
     const HANDLE = 'metisbot-ai-widget-loader';
@@ -54,7 +53,6 @@ final class MetisBot_AI_Connector
     const HEALTH_TRANSIENT_PREFIX = 'metisbot_ai_health_';
 
     private static $instance = null;
-    private $script_printed = false;
     private $remote_log_guard = false;
 
     public static function instance()
@@ -68,7 +66,6 @@ final class MetisBot_AI_Connector
 
     private function __construct()
     {
-        add_action('plugins_loaded', array($this, 'load_textdomain'));
         add_action('admin_menu', array($this, 'register_admin_menu'));
         add_action('admin_init', array($this, 'maybe_redirect_to_setup_wizard'), 1);
         add_action('admin_init', array($this, 'handle_admin_actions'));
@@ -100,11 +97,6 @@ final class MetisBot_AI_Connector
         add_action(self::HEALTH_REPORT_HOOK, array($this, 'send_periodic_health_report'));
         add_action(self::WEBHOOK_WORKER_HOOK, array($this, 'run_webhook_worker'));
         add_action(self::WEBHOOK_CLEANUP_HOOK, array($this, 'cleanup_webhook_logs'));
-    }
-
-    public function load_textdomain()
-    {
-        load_plugin_textdomain('metisbot-ai', false, dirname(plugin_basename(__FILE__)) . '/languages');
     }
 
     public function register_cron_schedules($schedules)
@@ -345,8 +337,8 @@ final class MetisBot_AI_Connector
                 'exclude_account' => 'Do not load on My Account',
                 'excluded_paths' => 'Excluded paths',
                 'excluded_paths_desc' => 'One path per line. The widget will not load when the current URL path starts with one of these values.',
-                'generated_script' => 'Generated script',
-                'generated_script_desc' => 'This is the widget script that will be added to your site automatically.',
+                'generated_script' => 'Widget loader URL',
+                'generated_script_desc' => 'WordPress loads this URL automatically through the script enqueue system.',
                 'woo_warning' => 'WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled.',
                 'woo_heading' => 'WooCommerce connection',
                 'enable_product_endpoint' => 'Enable product endpoint',
@@ -504,8 +496,8 @@ final class MetisBot_AI_Connector
                 'exclude_account' => 'در صفحه حساب کاربری لود نشود',
                 'excluded_paths' => 'مسیرهای مستثنی',
                 'excluded_paths_desc' => 'هر مسیر در یک خط. اگر مسیر URL فعلی با یکی از این مقدارها شروع شود، ویجت لود نمی شود.',
-                'generated_script' => 'اسکریپت خروجی',
-                'generated_script_desc' => 'پلاگین این اسکریپت را از طریق hook های وردپرس خروجی می دهد، نه به صورت hardcode داخل قالب.',
+                'generated_script' => 'آدرس بارگذار ابزارک',
+                'generated_script_desc' => 'وردپرس این آدرس را به صورت خودکار از طریق سیستم استاندارد enqueue بارگذاری می کند.',
                 'woo_warning' => 'ووکامرس فعال نیست. لودر چت بات همچنان می تواند کار کند، اما endpoint محصولات تا زمان فعال شدن ووکامرس خطا می دهد.',
                 'woo_heading' => 'پل ووکامرس',
                 'enable_product_endpoint' => 'فعال سازی endpoint محصولات',
@@ -664,8 +656,8 @@ final class MetisBot_AI_Connector
                 'exclude_account' => 'Ne pas charger sur Mon compte',
                 'excluded_paths' => 'Chemins exclus',
                 'excluded_paths_desc' => 'Un chemin par ligne. Le widget ne se chargera pas si l’URL commence par l’un de ces chemins.',
-                'generated_script' => 'Script généré',
-                'generated_script_desc' => 'Ce script sera ajouté automatiquement au site.',
+                'generated_script' => 'URL du chargeur du widget',
+                'generated_script_desc' => 'WordPress charge automatiquement cette URL via le système standard d’enqueue.',
                 'woo_warning' => 'WooCommerce n’est pas actif. Le widget peut fonctionner, mais les fonctions produit seront indisponibles.',
                 'woo_heading' => 'Connexion WooCommerce',
                 'enable_product_endpoint' => 'Activer l’accès aux produits',
@@ -903,7 +895,10 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        if (!empty($_POST['metisbot_ai_action'])) {
+        $request_method = isset($_SERVER['REQUEST_METHOD'])
+            ? strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))
+            : '';
+        if ('POST' === $request_method) {
             return;
         }
 
@@ -914,7 +909,28 @@ final class MetisBot_AI_Connector
 
     public function handle_admin_actions()
     {
-        if (!is_admin() || empty($_POST['metisbot_ai_action'])) {
+        if (!is_admin()) {
+            return;
+        }
+
+        $request_method = isset($_SERVER['REQUEST_METHOD'])
+            ? strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))
+            : '';
+        if ('POST' !== $request_method) {
+            return;
+        }
+
+        $nonce = isset($_POST['metisbot_ai_nonce'])
+            ? sanitize_text_field(wp_unslash($_POST['metisbot_ai_nonce']))
+            : '';
+        if ('' === $nonce || !wp_verify_nonce($nonce, 'metisbot_ai_admin_action')) {
+            return;
+        }
+
+        $action = isset($_POST['metisbot_ai_action'])
+            ? sanitize_key(wp_unslash($_POST['metisbot_ai_action']))
+            : '';
+        if ('' === $action) {
             return;
         }
 
@@ -922,22 +938,31 @@ final class MetisBot_AI_Connector
             wp_die(esc_html($this->t('no_permission')));
         }
 
-        check_admin_referer('metisbot_ai_admin_action', 'metisbot_ai_nonce');
-
-        $action = sanitize_key(wp_unslash($_POST['metisbot_ai_action']));
-        $tab = $this->sanitize_tab(isset($_POST['metisbot_ai_tab']) ? wp_unslash($_POST['metisbot_ai_tab']) : 'widget');
+        $posted_tab = isset($_POST['metisbot_ai_tab'])
+            ? sanitize_text_field(wp_unslash($_POST['metisbot_ai_tab']))
+            : 'widget';
+        $tab = $this->sanitize_tab($posted_tab);
         $redirect_args = array('page' => 'metisbot-ai', 'tab' => $tab);
+
+        $posted_settings = array();
+        // The request nonce has already been verified above. Each setting is
+        // sanitized according to its field type by sanitize_options_for_tab().
+        // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        if (isset($_POST['metisbot_ai']) && is_array($_POST['metisbot_ai'])) {
+            $posted_settings = wp_unslash($_POST['metisbot_ai']);
+        }
+        // phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
         if ($action === 'save_settings') {
             $current = $this->get_options();
-            $input = isset($_POST['metisbot_ai']) && is_array($_POST['metisbot_ai']) ? wp_unslash($_POST['metisbot_ai']) : array();
+            $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, $tab);
             update_option(self::OPTION_NAME, $options, false);
             $this->log('info', 'Settings saved.', array('tab' => $tab));
             $redirect_args['updated'] = '1';
         } elseif ($action === 'connect_pairing_code') {
             $current = $this->get_options();
-            $input = isset($_POST['metisbot_ai']) && is_array($_POST['metisbot_ai']) ? wp_unslash($_POST['metisbot_ai']) : array();
+            $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, 'setup');
             update_option(self::OPTION_NAME, $options, false);
             $result = $this->resolve_pairing_code($options);
@@ -977,28 +1002,38 @@ final class MetisBot_AI_Connector
         exit;
     }
 
+    private function get_admin_query_arg($key)
+    {
+        $value = filter_input(INPUT_GET, (string) $key, FILTER_UNSAFE_RAW);
+        if (!is_string($value)) {
+            return '';
+        }
+
+        return sanitize_text_field(wp_unslash($value));
+    }
+
     public function admin_notices()
     {
-        if (!is_admin() || empty($_GET['page']) || $_GET['page'] !== 'metisbot-ai') {
+        if (!is_admin() || 'metisbot-ai' !== $this->get_admin_query_arg('page')) {
             return;
         }
 
-        if (!empty($_GET['updated'])) {
+        if ('1' === $this->get_admin_query_arg('updated')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('saved')) . '</p></div>';
         }
-        if (!empty($_GET['health'])) {
+        if ('1' === $this->get_admin_query_arg('health')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('health_done')) . '</p></div>';
         }
-        if (!empty($_GET['logs_cleared'])) {
+        if ('1' === $this->get_admin_query_arg('logs_cleared')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('logs_cleared')) . '</p></div>';
         }
-        if (!empty($_GET['test_log'])) {
+        if ('1' === $this->get_admin_query_arg('test_log')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('test_log_sent')) . '</p></div>';
         }
-        if (!empty($_GET['pairing_success'])) {
+        if ('1' === $this->get_admin_query_arg('pairing_success')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . '</p></div>';
         }
-        if (!empty($_GET['pairing_failed'])) {
+        if ('1' === $this->get_admin_query_arg('pairing_failed')) {
             echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('pairing_failed')) . '</p></div>';
         }
     }
@@ -1010,11 +1045,12 @@ final class MetisBot_AI_Connector
         }
 
         $options = $this->get_options();
-        $tab = $this->sanitize_tab(isset($_GET['tab']) ? wp_unslash($_GET['tab']) : ($options['setup_completed'] === '1' ? 'widget' : 'setup'));
+        $requested_tab = $this->get_admin_query_arg('tab');
+        $tab = $this->sanitize_tab($requested_tab !== '' ? $requested_tab : ($options['setup_completed'] === '1' ? 'widget' : 'setup'));
         $is_rtl = $this->current_language($options) === 'fa';
         $woo_active = $this->is_woocommerce_active();
         ?>
-        <div class="wrap metisbot-ai-admin" dir="<?php echo $is_rtl ? 'rtl' : 'ltr'; ?>">
+        <div class="wrap metisbot-ai-admin" dir="<?php echo esc_attr($is_rtl ? 'rtl' : 'ltr'); ?>">
             <h1><?php echo esc_html($this->t('page_title')); ?></h1>
             <p><?php echo esc_html($this->t('intro')); ?></p>
             <style>
@@ -1136,7 +1172,7 @@ final class MetisBot_AI_Connector
     private function render_widget_tab($options)
     {
         $script_src = $this->get_widget_script_src($options);
-        $script_example = $script_src ? '<script src="' . esc_url($script_src) . '" async defer></script>' : '';
+        $script_example = $script_src ? esc_url_raw($script_src) : '';
         $this->open_form('widget');
         ?>
         <h2><?php echo esc_html($this->t('widget_heading')); ?></h2>
@@ -1471,7 +1507,7 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
             return;
         }
 
-        wp_register_script(self::HANDLE, $src, array(), null, true);
+        wp_register_script(self::HANDLE, $src, array(), self::VERSION, true);
         wp_enqueue_script(self::HANDLE);
     }
 
@@ -1497,26 +1533,22 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
             $attrs['data-litespeed-no-optimize'] = '1';
         }
 
-        return $this->build_script_tag($attrs);
-    }
-
-    private function build_script_tag($attrs)
-    {
-        $parts = array();
+        $attribute_string = '';
         foreach ($attrs as $name => $value) {
-            if ($value === true) {
-                $parts[] = esc_attr($name);
+            if ('src' === $name || 'id' === $name) {
                 continue;
             }
-
-            if ($value === false || $value === null || $value === '') {
+            if (true === $value) {
+                $attribute_string .= ' ' . esc_attr($name);
                 continue;
             }
-
-            $parts[] = esc_attr($name) . '="' . esc_attr($value) . '"';
+            if (false === $value || null === $value || '' === $value) {
+                continue;
+            }
+            $attribute_string .= ' ' . esc_attr($name) . '="' . esc_attr($value) . '"';
         }
 
-        return '<script ' . implode(' ', $parts) . '></script>';
+        return str_replace(' src=', $attribute_string . ' src=', $tag);
     }
 
     private function should_load_widget_globally()
@@ -1605,7 +1637,7 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
             return '';
         }
 
-        if ($this->script_printed || wp_script_is(self::HANDLE, 'enqueued') || wp_script_is(self::HANDLE, 'done')) {
+        if (wp_script_is(self::HANDLE, 'enqueued') || wp_script_is(self::HANDLE, 'done')) {
             return '';
         }
 
@@ -1614,18 +1646,12 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
             return '';
         }
 
-        $this->script_printed = true;
-        $attrs = array('src' => $src, 'async' => true, 'defer' => true);
-
-        if ($options['anti_optimization_attrs'] === '1') {
-            $attrs['data-cfasync'] = 'false';
-            $attrs['data-no-optimize'] = '1';
-            $attrs['data-no-defer'] = '1';
-            $attrs['data-no-minify'] = '1';
-            $attrs['data-litespeed-no-optimize'] = '1';
+        if (!wp_script_is(self::HANDLE, 'registered')) {
+            wp_register_script(self::HANDLE, $src, array(), self::VERSION, true);
         }
+        wp_enqueue_script(self::HANDLE);
 
-        return $this->build_script_tag($attrs);
+        return '';
     }
 
     public function register_rest_routes()
@@ -1650,6 +1676,14 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
                 ),
             ));
             register_rest_route($namespace, '/products/(?P<id>\d+)', array('methods' => 'GET', 'callback' => array($this, 'rest_product'), 'permission_callback' => array($this, 'rest_product_permission_check')));
+            register_rest_route($namespace, '/orders/(?P<id>\d+)', array(
+                'methods' => 'GET',
+                'callback' => array($this, 'rest_order'),
+                'permission_callback' => array($this, 'rest_product_permission_check'),
+                'args' => array(
+                    'customer' => array('required' => true, 'sanitize_callback' => 'sanitize_text_field'),
+                ),
+            ));
             register_rest_route($namespace, '/worker/run', array('methods' => 'POST', 'callback' => array($this, 'rest_webhook_worker'), 'permission_callback' => array($this, 'rest_token_permission_check')));
             register_rest_route($namespace, '/webhooks/status', array('methods' => 'GET', 'callback' => array($this, 'rest_webhook_queue_status'), 'permission_callback' => array($this, 'rest_token_permission_check')));
         }
@@ -1887,17 +1921,131 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
         }
     }
 
+
+    public function rest_order($request)
+    {
+        if (!function_exists('wc_get_order')) {
+            return new WP_Error('metisbot_ai_woocommerce_missing', 'WooCommerce is not active.', array('status' => 503));
+        }
+
+        $order_id = absint($request['id']);
+        $customer = sanitize_text_field((string) $request->get_param('customer'));
+
+        if (!$order_id || $customer === '') {
+            return new WP_Error('metisbot_ai_order_bad_request', 'Order id and customer verifier are required.', array('status' => 400));
+        }
+
+        $order = wc_get_order($order_id);
+        if (!$order) {
+            return new WP_Error('metisbot_ai_order_not_found', 'Order not found.', array('status' => 404));
+        }
+
+        if (!$this->is_order_tracking_customer_authorized($order, $customer)) {
+            return new WP_Error('metisbot_ai_order_forbidden', 'Order verification failed.', array('status' => 403));
+        }
+
+        $response = rest_ensure_response($this->map_order_for_ai($order));
+        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        return $response;
+    }
+
+    private function is_order_tracking_customer_authorized($order, $customer)
+    {
+        $customer = trim((string) $customer);
+        if ($customer === '') {
+            return false;
+        }
+
+        $normalized = strtolower($customer);
+        $digits = preg_replace('/\D+/', '', $customer);
+        $billing_email = strtolower((string) $order->get_billing_email());
+        $billing_phone = preg_replace('/\D+/', '', (string) $order->get_billing_phone());
+        $order_key = (string) $order->get_order_key();
+
+        if ($billing_email !== '' && hash_equals($billing_email, $normalized)) {
+            return true;
+        }
+
+        if ($billing_phone !== '' && $digits !== '' && hash_equals($billing_phone, $digits)) {
+            return true;
+        }
+
+        if ($order_key !== '' && hash_equals($order_key, $customer)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    private function map_order_for_ai($order)
+    {
+        $items = array();
+        foreach ($order->get_items() as $item) {
+            $product = $item->get_product();
+            $items[] = array(
+                'name'     => $item->get_name(),
+                'sku'      => $product ? $product->get_sku() : '',
+                'quantity' => (int) $item->get_quantity(),
+                'total'    => (float) $item->get_total(),
+            );
+        }
+
+        $tracking_number = (string) $order->get_meta('_tracking_number', true);
+        $tracking_url = (string) $order->get_meta('_tracking_url', true);
+        $shipment_items = $order->get_meta('_wc_shipment_tracking_items', true);
+        if (is_array($shipment_items) && !empty($shipment_items)) {
+            $first = reset($shipment_items);
+            if (is_array($first)) {
+                if ($tracking_number === '' && !empty($first['tracking_number'])) {
+                    $tracking_number = (string) $first['tracking_number'];
+                }
+                if ($tracking_url === '' && !empty($first['tracking_url'])) {
+                    $tracking_url = (string) $first['tracking_url'];
+                }
+            }
+        }
+
+        $created = $order->get_date_created();
+
+        return array(
+            'found'          => true,
+            'authorized'     => true,
+            'order_id'       => (int) $order->get_id(),
+            'order_number'   => (string) $order->get_order_number(),
+            'status'         => (string) $order->get_status(),
+            'created_at_utc' => $created ? $created->date('c') : null,
+            'total'          => (float) $order->get_total(),
+            'currency'       => (string) $order->get_currency(),
+            'payment_method' => (string) $order->get_payment_method_title(),
+            'customer_name'  => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
+            'tracking_number'=> $tracking_number,
+            'tracking_url'   => $tracking_url,
+            'items'          => $items,
+        );
+    }
+
     private function map_product_for_ai($product)
     {
         $product_id = $product->get_id();
+        $is_variation = $product instanceof WC_Product_Variation;
+        $parent_id = $is_variation ? (int) $product->get_parent_id() : 0;
+        $parent_product = $parent_id ? wc_get_product($parent_id) : null;
+        $taxonomy_source_id = $parent_id ?: $product_id;
+
         $image_ids = array();
 
         $featured_id = $product->get_image_id();
+        if (!$featured_id && $parent_product) {
+            $featured_id = $parent_product->get_image_id();
+        }
         if ($featured_id) {
             $image_ids[] = $featured_id;
         }
 
         $gallery_ids = $product->get_gallery_image_ids();
+        if (empty($gallery_ids) && $parent_product) {
+            $gallery_ids = $parent_product->get_gallery_image_ids();
+        }
         if (is_array($gallery_ids)) {
             $image_ids = array_merge($image_ids, $gallery_ids);
         }
@@ -1921,39 +2069,79 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
         }
 
         $attributes = array();
-        foreach ($product->get_attributes() as $attribute) {
-            $name = wc_attribute_label($attribute->get_name());
-            $attr_options = array();
+        if ($is_variation) {
+            foreach ($product->get_variation_attributes() as $raw_name => $raw_value) {
+                $taxonomy = str_replace('attribute_', '', (string) $raw_name);
+                $value = (string) $raw_value;
+                $label = wc_attribute_label($taxonomy);
 
-            if ($attribute->is_taxonomy()) {
-                $terms = wc_get_product_terms($product_id, $attribute->get_name(), array('fields' => 'names'));
-                if (is_array($terms)) {
-                    $attr_options = array_values($terms);
+                if (taxonomy_exists($taxonomy)) {
+                    $term = get_term_by('slug', $raw_value, $taxonomy);
+                    if ($term && !is_wp_error($term)) {
+                        $value = $term->name;
+                    }
                 }
-            } else {
-                $raw_options = $attribute->get_options();
-                if (is_array($raw_options)) {
-                    $attr_options = array_map('strval', $raw_options);
-                }
+
+                $attributes[] = array(
+                    'id'      => 0,
+                    'name'    => $label ?: $taxonomy,
+                    'slug'    => $taxonomy,
+                    'options' => array_values(array_filter(array($value), 'strlen')),
+                );
             }
+        } else {
+            foreach ($product->get_attributes() as $attribute) {
+                if (!is_object($attribute) || !method_exists($attribute, 'get_name')) {
+                    continue;
+                }
 
-            $attributes[] = array(
-                'id'      => (int) $attribute->get_id(),
-                'name'    => $name,
-                'options' => array_values(array_filter($attr_options, 'strlen')),
-            );
+                $attribute_slug = $attribute->get_name();
+                $name = wc_attribute_label($attribute_slug);
+                $attr_options = array();
+
+                if (method_exists($attribute, 'is_taxonomy') && $attribute->is_taxonomy()) {
+                    $terms = wc_get_product_terms($product_id, $attribute_slug, array('fields' => 'names'));
+                    if (is_array($terms)) {
+                        $attr_options = array_values($terms);
+                    }
+                } elseif (method_exists($attribute, 'get_options')) {
+                    $raw_options = $attribute->get_options();
+                    if (is_array($raw_options)) {
+                        $attr_options = array_map('strval', $raw_options);
+                    }
+                }
+
+                $attributes[] = array(
+                    'id'      => method_exists($attribute, 'get_id') ? (int) $attribute->get_id() : 0,
+                    'name'    => $name,
+                    'slug'    => $attribute_slug,
+                    'options' => array_values(array_filter($attr_options, 'strlen')),
+                );
+            }
         }
 
         $categories = array();
-        $terms = wp_get_post_terms($product_id, 'product_cat');
+        $terms = wp_get_post_terms($taxonomy_source_id, 'product_cat');
         if (!is_wp_error($terms)) {
             foreach ($terms as $term) {
                 $categories[] = array('id' => (int) $term->term_id, 'name' => $term->name, 'menu_order' => 0);
             }
         }
 
+        $tags = array();
+        $tag_terms = wp_get_post_terms($taxonomy_source_id, 'product_tag');
+        if (!is_wp_error($tag_terms)) {
+            foreach ($tag_terms as $term) {
+                $tags[] = array('id' => (int) $term->term_id, 'name' => $term->name, 'menu_order' => 0);
+            }
+        }
+
+        $related_source_id = $parent_id ?: $product_id;
+
         return array(
             'id'                => (int) $product_id,
+            'parent_id'         => $parent_id ?: null,
+            'parent_name'       => $parent_product ? $parent_product->get_name() : '',
             'name'              => $product->get_name(),
             'slug'              => $product->get_slug(),
             'permalink'         => get_permalink($product_id),
@@ -1970,12 +2158,13 @@ Authorization: Bearer <?php echo esc_html($options['integration_token']); ?></pr
             'on_sale'           => (bool) $product->is_on_sale(),
             'stock_status'      => $product->get_stock_status(),
             'stock_quantity'    => $product->managing_stock() ? $product->get_stock_quantity() : null,
-            'related_ids'       => array_map('intval', wc_get_related_products($product_id, 10)),
-            'upsell_ids'        => array_map('intval', $product->get_upsell_ids()),
-            'cross_sell_ids'    => array_map('intval', $product->get_cross_sell_ids()),
+            'related_ids'       => array_map('intval', wc_get_related_products($related_source_id, 10)),
+            'upsell_ids'        => $parent_product ? array_map('intval', $parent_product->get_upsell_ids()) : array_map('intval', $product->get_upsell_ids()),
+            'cross_sell_ids'    => $parent_product ? array_map('intval', $parent_product->get_cross_sell_ids()) : array_map('intval', $product->get_cross_sell_ids()),
             'images'            => $images,
             'attributes'        => $attributes,
             'categories'        => $categories,
+            'tags'              => $tags,
         );
     }
 
