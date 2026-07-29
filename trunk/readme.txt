@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 1.8.0
+Stable tag: 1.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,12 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 
 == Changelog ==
 
+= 1.8.1 =
+* Kept the public chatbot loader and shortcode fully independent from WooCommerce.
+* Registered product, variation, product-meta, and WooCommerce permalink listeners only when WooCommerce is actually active.
+* Added runtime guards so direct or stale product callbacks stop safely when WooCommerce is unavailable.
+* Prevented WooCommerce synchronization from becoming effective solely from plan and panel settings on a WordPress-only site.
+
 = 1.8.0 =
 * Added a store-manager dashboard with connection, plan, pending queue, unsynchronized-item, and last-contact summaries.
 * Rebuilt the admin layout with responsive cards, clearer hierarchy, RTL support, mobile layouts, and accessible status badges.
@@ -166,6 +172,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
 
 == Upgrade Notice ==
+
+= 1.8.1 =
+Recommended for WordPress-only sites and mixed deployments. The chatbot remains available without WooCommerce while product listeners stay dormant until WooCommerce is active.
 
 = 1.8.0 =
 Recommended for all users. Replaces the technical administration screens with a multilingual store-manager dashboard while preserving the same plan-gated backend behavior.

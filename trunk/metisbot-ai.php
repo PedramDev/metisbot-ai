@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ai/
  * Description: Connects WordPress content and WooCommerce catalog data to MetisBot according to capabilities issued by the active TopShippingAI price plan.
- * Version: 1.8.0
+ * Version: 1.8.1
  * Author: MetisBot
  * Requires at least: 6.2
  * Tested up to: 7.0
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '1.8.0');
+    define('METISBOT_AI_CONNECTOR_VERSION', '1.8.1');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -40,7 +40,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '1.8.0';
+    const VERSION = '1.8.1';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const LOG_OPTION = 'metisbot_ai_connector_logs';
     const HANDLE = 'metisbot-ai-widget-loader';
@@ -57,6 +57,7 @@ final class MetisBot_AI_Connector
 
     private static $instance = null;
     private $remote_log_guard = false;
+    private $woocommerce_hooks_registered = false;
 
     public static function instance()
     {
@@ -70,6 +71,7 @@ final class MetisBot_AI_Connector
     private function __construct()
     {
         add_action('plugins_loaded', array($this, 'load_textdomain'));
+        add_action('plugins_loaded', array($this, 'register_woocommerce_hooks'), 20);
         add_action('admin_menu', array($this, 'register_admin_menu'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue_admin_assets'));
         add_action('admin_init', array($this, 'maybe_redirect_to_setup_wizard'), 1);
@@ -97,6 +99,37 @@ final class MetisBot_AI_Connector
         add_action(self::INITIAL_SYNC_HOOK, array($this, 'run_initial_sync_slice'));
         add_action(self::TAXONOMY_FANOUT_HOOK, array($this, 'run_taxonomy_fanout_slice'), 10, 3);
 
+        // This hook handles both normal WordPress taxonomies and WooCommerce taxonomies.
+        // The WooCommerce branch is hard-gated by the runtime availability check.
+        add_action('set_object_terms', array($this, 'schedule_product_terms_webhook'), 20, 6);
+        add_action('update_option_permalink_structure', array($this, 'handle_url_configuration_changed'), 20, 3);
+        add_action('update_option_home', array($this, 'handle_url_configuration_changed'), 20, 3);
+        add_action('update_option_siteurl', array($this, 'handle_url_configuration_changed'), 20, 3);
+        add_action(self::QUEUE_HOOK, array($this, 'process_queued_http_job'), 10, 1);
+        add_action(self::HEALTH_REPORT_HOOK, array($this, 'send_periodic_health_report'));
+        add_action(self::WEBHOOK_WORKER_HOOK, array($this, 'run_webhook_worker'));
+        add_action(self::WEBHOOK_CLEANUP_HOOK, array($this, 'cleanup_webhook_logs'));
+    }
+
+    public function load_textdomain()
+    {
+        load_plugin_textdomain('metisbot-ai', false, dirname(plugin_basename(__FILE__)) . '/languages');
+    }
+
+    /**
+     * Register product listeners only when WooCommerce is actually available.
+     *
+     * The chatbot loader, shortcode, WordPress content synchronization, REST
+     * status routes, and administration screens are intentionally registered
+     * independently in the constructor so a normal WordPress site can use the
+     * chatbot without loading any WooCommerce product listeners.
+     */
+    public function register_woocommerce_hooks()
+    {
+        if ($this->woocommerce_hooks_registered || !$this->is_woocommerce_active()) {
+            return;
+        }
+
         add_action('woocommerce_new_product', array($this, 'schedule_product_created_webhook'), 20, 1);
         add_action('woocommerce_update_product', array($this, 'schedule_product_updated_webhook'), 30, 1);
         add_action('post_updated', array($this, 'schedule_product_content_webhook'), 20, 3);
@@ -108,21 +141,10 @@ final class MetisBot_AI_Connector
         add_action('added_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
         add_action('updated_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
         add_action('deleted_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
-        add_action('set_object_terms', array($this, 'schedule_product_terms_webhook'), 20, 6);
-        add_action('update_option_permalink_structure', array($this, 'handle_url_configuration_changed'), 20, 3);
         add_action('update_option_woocommerce_permalinks', array($this, 'handle_url_configuration_changed'), 20, 3);
-        add_action('update_option_home', array($this, 'handle_url_configuration_changed'), 20, 3);
-        add_action('update_option_siteurl', array($this, 'handle_url_configuration_changed'), 20, 3);
         add_action(self::CRON_HOOK, array($this, 'send_scheduled_product_webhook'), 10, 2);
-        add_action(self::QUEUE_HOOK, array($this, 'process_queued_http_job'), 10, 1);
-        add_action(self::HEALTH_REPORT_HOOK, array($this, 'send_periodic_health_report'));
-        add_action(self::WEBHOOK_WORKER_HOOK, array($this, 'run_webhook_worker'));
-        add_action(self::WEBHOOK_CLEANUP_HOOK, array($this, 'cleanup_webhook_logs'));
-    }
 
-    public function load_textdomain()
-    {
-        load_plugin_textdomain('metisbot-ai', false, dirname(plugin_basename(__FILE__)) . '/languages');
+        $this->woocommerce_hooks_registered = true;
     }
 
     public function enqueue_admin_assets($hook_suffix)
@@ -506,7 +528,8 @@ final class MetisBot_AI_Connector
     private function effective_woocommerce_enabled($options = null)
     {
         $options = $options ? $options : $this->get_options();
-        return $this->capability_enabled('woocommerce_basic', $options)
+        return $this->is_woocommerce_active()
+            && $this->capability_enabled('woocommerce_basic', $options)
             && $this->remote_policy_enabled('woocommerce_products_enabled', $options)
             && isset($options['woo_endpoint_enabled']) && $options['woo_endpoint_enabled'] === '1'
             && isset($options['webhook_enabled']) && $options['webhook_enabled'] === '1'
@@ -4063,6 +4086,10 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_created_webhook($product_id)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         $product_id = absint($product_id);
         if (!$product_id || !in_array(get_post_type($product_id), array('product', 'product_variation'), true)) {
             return;
@@ -4081,6 +4108,10 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_updated_webhook($product_id)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         $product_id = absint($product_id);
         if (!$product_id || !in_array(get_post_type($product_id), array('product', 'product_variation'), true)) {
             return;
@@ -4100,6 +4131,10 @@ final class MetisBot_AI_Connector
 
     public function schedule_variation_updated_webhook($product_id)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         $product_id = absint($product_id);
         if (!$product_id || get_post_type($product_id) !== 'product_variation') {
             return;
@@ -4114,6 +4149,10 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_content_webhook($post_id, $post_after, $post_before)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         $post_id = absint($post_id);
         if (!$post_id || !in_array(get_post_type($post_id), array('product', 'product_variation'), true)) {
             return;
@@ -4143,6 +4182,10 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_meta_webhook($meta_id, $object_id, $meta_key, $meta_value)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         $object_id = absint($object_id);
         if (!$object_id || !in_array(get_post_type($object_id), array('product', 'product_variation'), true)) {
             return;
@@ -4197,6 +4240,9 @@ final class MetisBot_AI_Connector
         $taxonomy = sanitize_key((string) $taxonomy);
         $post_type = get_post_type($object_id);
         if (in_array($post_type, array('product', 'product_variation'), true)) {
+            if (!$this->is_woocommerce_active()) {
+                return;
+            }
             if (strpos($taxonomy, 'product_') !== 0 && strpos($taxonomy, 'pa_') !== 0) {
                 return;
             }
@@ -4225,6 +4271,10 @@ final class MetisBot_AI_Connector
 
     public function send_product_trashed_webhook($post_id)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         $this->send_product_deleted_webhook($post_id);
     }
 
@@ -4268,6 +4318,10 @@ final class MetisBot_AI_Connector
 
     public function send_scheduled_product_webhook($event_name, $product_id)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         if (!$this->capability_enabled('woocommerce_basic')) {
             return;
         }
@@ -4291,6 +4345,10 @@ final class MetisBot_AI_Connector
 
     public function send_product_deleted_webhook($post_id)
     {
+        if (!$this->is_woocommerce_active()) {
+            return;
+        }
+
         if (!$this->capability_enabled('woocommerce_basic')) {
             return;
         }

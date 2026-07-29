@@ -1104,7 +1104,12 @@ final class MetisBot_AI_Webhook_Store
 
     private static function effective_woocommerce_enabled($options)
     {
-        return self::capability_enabled($options, 'woocommerce_basic') && self::policy_enabled($options, 'woocommerce_products_enabled') && !empty($options['woo_endpoint_enabled']) && $options['woo_endpoint_enabled'] === '1' && !empty($options['webhook_enabled']) && $options['webhook_enabled'] === '1' && self::delivery_is_configured($options);
+        return self::is_woocommerce_active() && self::capability_enabled($options, 'woocommerce_basic') && self::policy_enabled($options, 'woocommerce_products_enabled') && !empty($options['woo_endpoint_enabled']) && $options['woo_endpoint_enabled'] === '1' && !empty($options['webhook_enabled']) && $options['webhook_enabled'] === '1' && self::delivery_is_configured($options);
+    }
+
+    private static function is_woocommerce_active()
+    {
+        return class_exists('WooCommerce') && function_exists('wc_get_product');
     }
 
     private static function effective_wordpress_content_enabled($options)

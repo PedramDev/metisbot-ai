@@ -8,3 +8,6 @@ metisbot-ai/languages/metisbot-ai-fa_IR.po
 metisbot-ai/languages/metisbot-ai-fa_IR.mo
 metisbot-ai/languages/metisbot-ai-fr_FR.po
 metisbot-ai/languages/metisbot-ai-fr_FR.mo
+metisbot-ai/includes/class-metisbot-ai-webhook-store.php
+metisbot-ai/docs/WORDPRESS-WITHOUT-WOOCOMMERCE-v1.8.1-fa.md
+metisbot-ai/docs/QA-REPORT-v1.8.1-WORDPRESS-NO-WOO-fa.md
