@@ -1,12 +1,13 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 1.8.1\n"
-"Language: fr_FR\n"
+"Project-Id-Version: MetisBot AI Connector 1.8.2\n"
+"POT-Creation-Date: 2026-07-29 00:00+0000\n"
+"PO-Revision-Date: 2026-07-29 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Generator: MetisBot build script\n"
+"Language: fr_FR\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 msgid "%d of %d plan capabilities are available"
 msgstr "%d fonctions du plan disponibles sur %d"
@@ -464,6 +465,9 @@ msgstr "Non ajouté"
 msgid "Not reported yet"
 msgstr "Aucun rapport pour le moment"
 
+msgid "Not required"
+msgstr "Non requis"
+
 msgid "Not running"
 msgstr "Inactive"
 
@@ -755,6 +759,9 @@ msgstr "Cette fonction est indisponible. La raison exacte est affichée ci-desso
 msgid "This page shows what is active, what is waiting, and what requires action."
 msgstr "Cette page indique les fonctions actives, les éléments en attente et les actions requises."
 
+msgid "This site does not use WooCommerce. WordPress posts, pages, categories, and taxonomies are controlled from the WordPress Content tab."
+msgstr "Ce site n’utilise pas WooCommerce. Les articles, pages, catégories et taxonomies sont gérés dans l’onglet Contenu WordPress."
+
 msgid "Time (GMT)"
 msgstr "Heure (GMT)"
 
@@ -836,8 +843,17 @@ msgstr "Connexion WooCommerce"
 msgid "WooCommerce is not active on this website."
 msgstr "WooCommerce n’est pas actif sur ce site."
 
+msgid "WooCommerce is not active on this website. The chat widget and WordPress content synchronization remain available."
+msgstr "WooCommerce n’est pas actif sur ce site. Le widget de chat et la synchronisation du contenu WordPress restent disponibles."
+
 msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
 msgstr "WooCommerce n’est pas actif. Le widget peut fonctionner, mais les fonctions produit seront indisponibles."
+
+msgid "WooCommerce is not installed, so only the capabilities relevant to this WordPress site are shown."
+msgstr "WooCommerce n’est pas installé ; seules les fonctionnalités pertinentes pour ce site WordPress sont affichées."
+
+msgid "WooCommerce is not installed. The chat widget still works normally; only store-specific exclusions and product synchronization are hidden."
+msgstr "WooCommerce n’est pas installé. Le widget de chat fonctionne normalement ; seuls les réglages propres à la boutique et la synchronisation des produits sont masqués."
 
 msgid "WooCommerce page exclusions"
 msgstr "Pages WooCommerce à exclure"
@@ -871,6 +887,12 @@ msgstr "WordPress charge automatiquement cette URL via le système standard d’
 
 msgid "WordPress setting"
 msgstr "Réglage WordPress"
+
+msgid "WordPress synchronization"
+msgstr "Synchronisation WordPress"
+
+msgid "WordPress-only site"
+msgstr "Site WordPress sans WooCommerce"
 
 msgid "WP-Cron"
 msgstr "WP-Cron"

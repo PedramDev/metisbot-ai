@@ -7,14 +7,38 @@
         }
         var selector = button.getAttribute('data-metisbot-copy');
         var target = selector ? document.querySelector(selector) : null;
-        if (!target || !navigator.clipboard) {
+        if (!target) {
             return;
         }
-        navigator.clipboard.writeText(target.value || target.textContent || '').then(function () {
-            var previous = button.textContent;
+
+        var value = target.value || target.textContent || '';
+        var previous = button.textContent;
+        var showCopied = function () {
             button.textContent = button.getAttribute('data-copied-label') || 'Copied';
             window.setTimeout(function () { button.textContent = previous; }, 1500);
-        });
+        };
+        var fallbackCopy = function () {
+            if (typeof target.select === 'function') {
+                target.focus();
+                target.select();
+                if (typeof target.setSelectionRange === 'function') {
+                    target.setSelectionRange(0, value.length);
+                }
+                try {
+                    if (document.execCommand('copy')) {
+                        showCopied();
+                    }
+                } catch (ignore) {
+                    // The browser does not support programmatic clipboard access.
+                }
+            }
+        };
+
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(value).then(showCopied).catch(fallbackCopy);
+        } else {
+            fallbackCopy();
+        }
     });
 
     document.addEventListener('change', function (event) {

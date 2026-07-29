@@ -151,6 +151,7 @@
 .metisbot-ai-admin .mb-object code { width:max-content; font-size:11px; color:var(--mb-muted); }
 .metisbot-ai-admin .mb-status-summary { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 18px; }
 .metisbot-ai-admin .mb-inline-notice { padding:12px 14px; margin:0 0 16px; border-radius:9px; border-inline-start:4px solid currentColor; }
+.metisbot-ai-admin .mb-inline-notice.info { color:var(--mb-primary-strong); background:#eef4ff; }
 .metisbot-ai-admin .mb-inline-notice.warning { color:var(--mb-warning); background:var(--mb-warning-bg); }
 .metisbot-ai-admin .mb-inline-notice.danger { color:var(--mb-danger); background:var(--mb-danger-bg); }
 .metisbot-ai-admin .mb-inline-notice.success { color:var(--mb-success); background:var(--mb-success-bg); }

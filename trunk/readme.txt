@@ -1,4 +1,4 @@
-=== MetisBot AI Connector ===
+﻿=== MetisBot AI Connector ===
 Contributors: metisbot
 Tags: chatbot, ai, support, woocommerce, products
 Requires at least: 6.2
@@ -6,7 +6,7 @@ Tested up to: 7.0
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 1.8.1
+Stable tag: 1.8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -92,6 +92,13 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 
 == Changelog ==
 
+= 1.8.2 =
+* Kept the chat widget fully available on WordPress-only websites.
+* Hid WooCommerce-only controls when WooCommerce is not active.
+* Improved built-in translation fallback and administrator guidance.
+* Added a resilient copy-to-clipboard fallback for older browsers.
+
+
 = 1.8.1 =
 * Kept the public chatbot loader and shortcode fully independent from WooCommerce.
 * Registered product, variation, product-meta, and WooCommerce permalink listeners only when WooCommerce is actually active.
@@ -173,8 +180,11 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 
 == Upgrade Notice ==
 
+= 1.8.2 =
+Recommended for WordPress-only and mixed deployments. WooCommerce-only controls are hidden when unavailable, multilingual guidance is complete, and the chatbot remains independent from WooCommerce.
+
 = 1.8.1 =
-Recommended for WordPress-only sites and mixed deployments. The chatbot remains available without WooCommerce while product listeners stay dormant until WooCommerce is active.
+The chatbot remains available without WooCommerce while product listeners stay dormant until WooCommerce is active.
 
 = 1.8.0 =
 Recommended for all users. Replaces the technical administration screens with a multilingual store-manager dashboard while preserving the same plan-gated backend behavior.

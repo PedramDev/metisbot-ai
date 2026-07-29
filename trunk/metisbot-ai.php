@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ai/
  * Description: Connects WordPress content and WooCommerce catalog data to MetisBot according to capabilities issued by the active TopShippingAI price plan.
- * Version: 1.8.1
+ * Version: 1.8.2
  * Author: MetisBot
  * Requires at least: 6.2
  * Tested up to: 7.0
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '1.8.1');
+    define('METISBOT_AI_CONNECTOR_VERSION', '1.8.2');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -40,7 +40,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '1.8.1';
+    const VERSION = '1.8.2';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const LOG_OPTION = 'metisbot_ai_connector_logs';
     const HANDLE = 'metisbot-ai-widget-loader';
@@ -689,7 +689,12 @@ final class MetisBot_AI_Connector
         $options = $this->get_options();
         $requested_language = isset($options['ui_language']) ? (string) $options['ui_language'] : 'auto';
         if ($requested_language === 'auto' && isset($strings['en'][$key])) {
-            $text = translate($strings['en'][$key], 'metisbot-ai');
+            $translated = translate($strings['en'][$key], 'metisbot-ai');
+            // Keep the complete built-in language pack when a compiled catalog is
+            // missing or older than this plugin version.
+            if ($lang === 'en' || $translated !== $strings['en'][$key]) {
+                $text = $translated;
+            }
         }
         $text = apply_filters('metisbot_ai_translation', $text, $key, $lang);
 
@@ -1402,6 +1407,13 @@ final class MetisBot_AI_Connector
                 'language_help' => 'The selected language affects every plugin administration page, status, event label and help text.',
                 'pairing_desc' => 'Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here.',
                 'capability_locked' => 'This feature is unavailable. The exact reason is shown below.',
+                'setup_step_wordpress_only' => 'WordPress-only site',
+                'not_required' => 'Not required',
+                'wordpress_only_widget_note' => 'WooCommerce is not installed. The chat widget still works normally; only store-specific exclusions and product synchronization are hidden.',
+                'woocommerce_optional_note' => 'WooCommerce is not installed, so only the capabilities relevant to this WordPress site are shown.',
+                'wordpress_sync_delivery' => 'WordPress synchronization',
+                'wordpress_only_sync_note' => 'This site does not use WooCommerce. WordPress posts, pages, categories, and taxonomies are controlled from the WordPress Content tab.',
+                'woocommerce_not_available' => 'WooCommerce is not active on this website. The chat widget and WordPress content synchronization remain available.',
                 'save_settings' => 'Save changes',
             ),
             'fa' => array(
@@ -1537,6 +1549,13 @@ final class MetisBot_AI_Connector
                 'setup_step_health' => 'بررسی سیستم',
                 'pairing_desc' => 'در پنل MetisBot یک اتصال WordPress بسازید، کد Pairing را کپی کنید و در این بخش وارد کنید.',
                 'capability_locked' => 'این قابلیت در دسترس نیست. دلیل دقیق در همین صفحه نمایش داده شده است.',
+                'setup_step_wordpress_only' => 'سایت وردپرسی بدون ووکامرس',
+                'not_required' => 'نیاز نیست',
+                'wordpress_only_widget_note' => 'ووکامرس نصب نیست. چت‌بات به‌صورت عادی نمایش داده می‌شود و فقط تنظیمات مخصوص فروشگاه و همگام‌سازی محصول مخفی هستند.',
+                'woocommerce_optional_note' => 'ووکامرس نصب نیست؛ بنابراین فقط قابلیت‌های مرتبط با همین سایت وردپرسی نمایش داده می‌شوند.',
+                'wordpress_sync_delivery' => 'همگام‌سازی وردپرس',
+                'wordpress_only_sync_note' => 'این سایت از ووکامرس استفاده نمی‌کند. ارسال نوشته‌ها، برگه‌ها، دسته‌ها و طبقه‌بندی‌ها از تب «محتوای وردپرس» مدیریت می‌شود.',
+                'woocommerce_not_available' => 'ووکامرس روی این سایت فعال نیست. ویجت گفتگو و همگام‌سازی محتوای وردپرس همچنان قابل استفاده هستند.',
                 'save_settings' => 'ذخیره تغییرات',
             ),
             'fr' => array(
@@ -1667,6 +1686,13 @@ final class MetisBot_AI_Connector
                 'language_help' => 'La langue choisie s’applique à toutes les pages d’administration, états, événements et aides du plugin.',
                 'pairing_desc' => 'Créez une connexion WordPress dans le panneau MetisBot, copiez le code de jumelage et saisissez-le ici.',
                 'capability_locked' => 'Cette fonction est indisponible. La raison exacte est affichée ci-dessous.',
+                'setup_step_wordpress_only' => 'Site WordPress sans WooCommerce',
+                'not_required' => 'Non requis',
+                'wordpress_only_widget_note' => 'WooCommerce n’est pas installé. Le widget de chat fonctionne normalement ; seuls les réglages propres à la boutique et la synchronisation des produits sont masqués.',
+                'woocommerce_optional_note' => 'WooCommerce n’est pas installé ; seules les fonctionnalités pertinentes pour ce site WordPress sont affichées.',
+                'wordpress_sync_delivery' => 'Synchronisation WordPress',
+                'wordpress_only_sync_note' => 'Ce site n’utilise pas WooCommerce. Les articles, pages, catégories et taxonomies sont gérés dans l’onglet Contenu WordPress.',
+                'woocommerce_not_available' => 'WooCommerce n’est pas actif sur ce site. Le widget de chat et la synchronisation du contenu WordPress restent disponibles.',
                 'save_settings' => 'Enregistrer les modifications',
             ),
         );
@@ -1727,9 +1753,11 @@ final class MetisBot_AI_Connector
             $output['api_key']                 = sanitize_text_field(isset($input['api_key']) ? $input['api_key'] : '');
             $output['load_mode']               = (isset($input['load_mode']) && $input['load_mode'] === 'shortcode') ? 'shortcode' : 'global';
             $output['anti_optimization_attrs'] = !empty($input['anti_optimization_attrs']) ? '1' : '0';
-            $output['exclude_cart']            = !empty($input['exclude_cart']) ? '1' : '0';
-            $output['exclude_checkout']        = !empty($input['exclude_checkout']) ? '1' : '0';
-            $output['exclude_my_account']      = !empty($input['exclude_my_account']) ? '1' : '0';
+            if ($this->is_woocommerce_active()) {
+                $output['exclude_cart']       = !empty($input['exclude_cart']) ? '1' : '0';
+                $output['exclude_checkout']   = !empty($input['exclude_checkout']) ? '1' : '0';
+                $output['exclude_my_account'] = !empty($input['exclude_my_account']) ? '1' : '0';
+            }
             $output['excluded_paths']          = sanitize_textarea_field(isset($input['excluded_paths']) ? $input['excluded_paths'] : '');
         }
 
@@ -1743,7 +1771,8 @@ final class MetisBot_AI_Connector
         }
 
         if ($tab === 'woocommerce') {
-            $woo_allowed = $this->capability_enabled('woocommerce_basic', $output)
+            $woo_allowed = $this->is_woocommerce_active()
+                && $this->capability_enabled('woocommerce_basic', $output)
                 && $this->remote_policy_enabled('woocommerce_products_enabled', $output);
             $output['woo_endpoint_enabled']    = $woo_allowed && !empty($input['woo_endpoint_enabled']) ? '1' : '0';
             $output['woo_include_unpublished'] = $woo_allowed && !empty($input['woo_include_unpublished']) ? '1' : '0';
@@ -1773,7 +1802,9 @@ final class MetisBot_AI_Connector
             $output['webhook_worker_batch_size'] = isset($input['webhook_worker_batch_size']) ? (string) min(50, max(1, absint($input['webhook_worker_batch_size']))) : (string) $output['webhook_worker_batch_size'];
             $output['webhook_max_attempts'] = isset($input['webhook_max_attempts']) ? (string) min(20, max(1, absint($input['webhook_max_attempts']))) : (string) $output['webhook_max_attempts'];
             $output['webhook_http_timeout_seconds'] = isset($input['webhook_http_timeout_seconds']) ? (string) min(30, max(1, absint($input['webhook_http_timeout_seconds']))) : (string) $output['webhook_http_timeout_seconds'];
-            $woo_allowed = $this->capability_enabled('woocommerce_basic', $output) && $this->remote_policy_enabled('woocommerce_products_enabled', $output);
+            $woo_allowed = $this->is_woocommerce_active()
+                && $this->capability_enabled('woocommerce_basic', $output)
+                && $this->remote_policy_enabled('woocommerce_products_enabled', $output);
             foreach (self::webhook_event_option_keys() as $event_option) {
                 $output[$event_option] = $woo_allowed && !empty($input[$event_option]) ? '1' : '0';
             }
@@ -2339,13 +2370,17 @@ final class MetisBot_AI_Connector
             'dashboard' => $this->t('tab_dashboard'),
             'setup' => $this->t('tab_setup'),
             'wordpress' => $this->t('tab_wordpress'),
-            'woocommerce' => $this->t('tab_woocommerce'),
             'widget' => $this->t('tab_widget'),
             'webhooks' => $this->t('tab_webhooks'),
             'health' => $this->t('tab_health'),
             'cron' => $this->t('tab_cron'),
             'language' => $this->t('tab_language'),
         );
+        if ($this->is_woocommerce_active()) {
+            $tabs = array_slice($tabs, 0, 3, true)
+                + array('woocommerce' => $this->t('tab_woocommerce'))
+                + array_slice($tabs, 3, null, true);
+        }
 
         echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr($this->t('page_title')) . '">';
         foreach ($tabs as $tab => $label) {
@@ -2416,7 +2451,18 @@ final class MetisBot_AI_Connector
         <div class="mb-card">
             <div class="mb-card-header"><div><h3><?php echo esc_html($this->t('feature_status_heading')); ?></h3><p><?php echo esc_html($this->t('feature_status_desc')); ?></p></div></div>
             <div class="mb-feature-list">
-                <?php foreach (array_keys($this->feature_definitions()) as $feature) $this->render_feature_gate($feature, $options, false); ?>
+                <?php
+                $dashboard_features = array_keys($this->feature_definitions());
+                if (!$this->is_woocommerce_active()) {
+                    $dashboard_features = array_values(array_diff($dashboard_features, array(
+                        'woocommerce_products', 'price_changed', 'stock_changed',
+                        'product_url_changed', 'variation_changed', 'related_changed',
+                    )));
+                }
+                foreach ($dashboard_features as $feature) {
+                    $this->render_feature_gate($feature, $options, false);
+                }
+                ?>
             </div>
         </div>
         <div class="mb-card">
@@ -2439,7 +2485,8 @@ final class MetisBot_AI_Connector
         $connection = $this->get_connection_ui_state($options);
         $widget_ok = $options['widget_enabled'] !== '1' || (!empty($options['server_url']) && !empty($options['api_key']));
         $wordpress_ok = $this->effective_wordpress_content_enabled($options) || $this->effective_wordpress_taxonomy_enabled($options);
-        $woo_ok = !$this->is_woocommerce_active() || $this->effective_woocommerce_enabled($options);
+        $woo_active = $this->is_woocommerce_active();
+        $woo_ok = $woo_active && $this->effective_woocommerce_enabled($options);
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('setup_heading')); ?></h2><p><?php echo esc_html($this->t('setup_intro')); ?></p></div><span class="mb-badge <?php echo esc_attr($connection['class']); ?>"><?php echo esc_html($connection['label']); ?></span></div>
@@ -2447,7 +2494,11 @@ final class MetisBot_AI_Connector
                 <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_connection')); ?></strong><span class="mb-badge <?php echo esc_attr($connection['class']); ?>"><?php echo esc_html($connection['label']); ?></span></div>
                 <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_widget')); ?></strong><span class="mb-badge <?php echo $widget_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($widget_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
                 <div class="tsai-step"><strong><?php echo esc_html($this->t('capability_wordpress')); ?></strong><span class="mb-badge <?php echo $wordpress_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($wordpress_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
-                <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_woocommerce')); ?></strong><span class="mb-badge <?php echo $woo_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($woo_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
+                <?php if ($woo_active): ?>
+                    <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_woocommerce')); ?></strong><span class="mb-badge <?php echo $woo_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($woo_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
+                <?php else: ?>
+                    <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_wordpress_only')); ?></strong><span class="mb-badge mb-neutral"><?php echo esc_html($this->t('not_required')); ?></span></div>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -2482,13 +2533,18 @@ final class MetisBot_AI_Connector
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('widget_heading')); ?></h2><p><?php echo esc_html($this->t('enable_widget_desc')); ?></p></div><span class="mb-badge <?php echo $options['widget_enabled'] === '1' ? 'mb-success' : 'mb-neutral'; ?>"><?php echo esc_html($options['widget_enabled'] === '1' ? $this->t('gate_enabled') : $this->t('gate_disabled')); ?></span></div>
+            <?php if (!$this->is_woocommerce_active()): ?>
+                <p class="mb-inline-notice info"><?php echo esc_html($this->t('wordpress_only_widget_note')); ?></p>
+            <?php endif; ?>
             <table class="form-table" role="presentation">
                 <tr><th scope="row"><?php echo esc_html($this->t('enable_widget')); ?></th><td><label><input type="checkbox" name="metisbot_ai[widget_enabled]" value="1" <?php checked($options['widget_enabled'], '1'); ?> /> <?php echo esc_html($this->t('enable_widget_desc')); ?></label></td></tr>
                 <tr><th scope="row"><label for="metisbot-ai-server-url"><?php echo esc_html($this->t('server_url')); ?></label></th><td><input type="url" class="regular-text code" id="metisbot-ai-server-url" name="metisbot_ai[server_url]" value="<?php echo esc_attr($options['server_url']); ?>" placeholder="https://domain.com" /><p class="description"><?php echo esc_html($this->t('server_url_desc')); ?></p></td></tr>
                 <tr><th scope="row"><label for="metisbot-ai-api-key"><?php echo esc_html($this->t('api_key')); ?></label></th><td><input type="text" class="regular-text code" id="metisbot-ai-api-key" name="metisbot_ai[api_key]" value="<?php echo esc_attr($options['api_key']); ?>" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" /></td></tr>
                 <tr><th scope="row"><?php echo esc_html($this->t('load_mode')); ?></th><td><select name="metisbot_ai[load_mode]"><option value="global" <?php selected($options['load_mode'], 'global'); ?>><?php echo esc_html($this->t('load_global')); ?></option><option value="shortcode" <?php selected($options['load_mode'], 'shortcode'); ?>><?php echo esc_html($this->t('load_shortcode')); ?></option></select><p class="description"><?php echo esc_html($this->t('shortcode_desc')); ?></p></td></tr>
                 <tr><th scope="row"><?php echo esc_html($this->t('compat')); ?></th><td><label><input type="checkbox" name="metisbot_ai[anti_optimization_attrs]" value="1" <?php checked($options['anti_optimization_attrs'], '1'); ?> /> <?php echo esc_html($this->t('compat_desc')); ?></label></td></tr>
-                <tr><th scope="row"><?php echo esc_html($this->t('wc_exclusions')); ?></th><td><label><input type="checkbox" name="metisbot_ai[exclude_checkout]" value="1" <?php checked($options['exclude_checkout'], '1'); ?> /> <?php echo esc_html($this->t('exclude_checkout')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_cart]" value="1" <?php checked($options['exclude_cart'], '1'); ?> /> <?php echo esc_html($this->t('exclude_cart')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_my_account]" value="1" <?php checked($options['exclude_my_account'], '1'); ?> /> <?php echo esc_html($this->t('exclude_account')); ?></label></td></tr>
+                <?php if ($this->is_woocommerce_active()): ?>
+                    <tr><th scope="row"><?php echo esc_html($this->t('wc_exclusions')); ?></th><td><label><input type="checkbox" name="metisbot_ai[exclude_checkout]" value="1" <?php checked($options['exclude_checkout'], '1'); ?> /> <?php echo esc_html($this->t('exclude_checkout')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_cart]" value="1" <?php checked($options['exclude_cart'], '1'); ?> /> <?php echo esc_html($this->t('exclude_cart')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_my_account]" value="1" <?php checked($options['exclude_my_account'], '1'); ?> /> <?php echo esc_html($this->t('exclude_account')); ?></label></td></tr>
+                <?php endif; ?>
                 <tr><th scope="row"><label for="metisbot-ai-excluded-paths"><?php echo esc_html($this->t('excluded_paths')); ?></label></th><td><textarea id="metisbot-ai-excluded-paths" name="metisbot_ai[excluded_paths]" rows="5" class="large-text code" placeholder="/checkout/&#10;/private-page/"><?php echo esc_textarea($options['excluded_paths']); ?></textarea><p class="description"><?php echo esc_html($this->t('excluded_paths_desc')); ?></p></td></tr>
             </table>
             <details class="mb-advanced"><summary><?php echo esc_html($this->t('technical_details')); ?></summary><p><?php echo esc_html($this->t('generated_script')); ?></p><textarea class="large-text code" rows="2" readonly><?php echo esc_textarea($script_example); ?></textarea></details>
@@ -2500,13 +2556,18 @@ final class MetisBot_AI_Connector
     {
         $items = array(
             'wordpress_content' => $this->t('capability_wordpress'),
-            'woocommerce_basic' => $this->t('capability_woo_basic'),
-            'woocommerce_pro' => $this->t('capability_woo_pro'),
-            'woocommerce_order_tracking' => $this->t('capability_order_tracking'),
         );
+        if ($this->is_woocommerce_active()) {
+            $items['woocommerce_basic'] = $this->t('capability_woo_basic');
+            $items['woocommerce_pro'] = $this->t('capability_woo_pro');
+            $items['woocommerce_order_tracking'] = $this->t('capability_order_tracking');
+        }
         ?>
         <div class="tsai-card">
             <h3><?php echo esc_html($this->t('capabilities_heading')); ?></h3>
+            <?php if (!$this->is_woocommerce_active()): ?>
+                <p class="mb-inline-notice info"><?php echo esc_html($this->t('woocommerce_optional_note')); ?></p>
+            <?php endif; ?>
             <?php if ($this->capability_lease_expired($options)): ?>
                 <p><span class="tsai-badge tsai-fail"><?php echo esc_html($this->t('capability_expired')); ?></span></p>
             <?php endif; ?>
@@ -2549,6 +2610,11 @@ final class MetisBot_AI_Connector
     }
     private function render_woocommerce_tab($options)
     {
+        if (!$this->is_woocommerce_active()) {
+            echo '<div class="mb-card"><p class="mb-inline-notice info">' . esc_html($this->t('woocommerce_not_available')) . '</p></div>';
+            return;
+        }
+
         $products_endpoint = rest_url('metisbot/v1/products');
         $single_endpoint = rest_url('metisbot/v1/products/{id}');
         $status_endpoint = rest_url('metisbot/v1/status');
@@ -2631,7 +2697,8 @@ final class MetisBot_AI_Connector
         if (!is_array($logs)) $logs = array();
         $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
         $has_push_capability = !empty($policy['master_enabled']) && ($this->capability_enabled('wordpress_content', $options) || $this->capability_enabled('woocommerce_basic', $options));
-        $woo_allowed = $this->capability_enabled('woocommerce_basic', $options) && $this->remote_policy_enabled('woocommerce_products_enabled', $options);
+        $woo_active = $this->is_woocommerce_active();
+        $woo_allowed = $woo_active && $this->capability_enabled('woocommerce_basic', $options) && $this->remote_policy_enabled('woocommerce_products_enabled', $options);
         $woo_pro_allowed = $this->capability_enabled('woocommerce_pro', $options) && $woo_allowed;
         $queue_status = class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::get_status() : array();
         $queued_items = isset($queue_status['queuedItems']) && is_array($queue_status['queuedItems']) ? $queue_status['queuedItems'] : array();
@@ -2643,6 +2710,7 @@ final class MetisBot_AI_Connector
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('webhooks_heading')); ?></h2><p><?php echo esc_html($this->t('sync_explanation')); ?></p></div></div>
             <table class="form-table" role="presentation">
                 <tr><th scope="row"><?php echo esc_html($this->t('enable_webhooks')); ?></th><td><label><input type="checkbox" name="metisbot_ai[webhook_enabled]" value="1" <?php checked($options['webhook_enabled'], '1'); ?> <?php disabled(!$has_push_capability); ?> /> <?php echo esc_html($this->t('enable_webhooks_desc')); ?></label></td></tr>
+                <?php if ($woo_active): ?>
                 <tr><th scope="row"><?php echo esc_html($this->t('webhook_events_to_send')); ?></th><td><div class="mb-feature-list">
                     <?php
                     $event_options = array(
@@ -2661,6 +2729,9 @@ final class MetisBot_AI_Connector
                         <label class="mb-feature"><span class="mb-feature-title"><input type="checkbox" name="metisbot_ai[<?php echo esc_attr($event_option[0]); ?>]" value="1" <?php checked($options[$event_option[0]], '1'); ?> <?php disabled(!$allowed); ?> /> <?php echo esc_html($this->t($event_option[1])); ?></span><span class="mb-badge <?php echo $allowed ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($allowed ? $this->t('gate_allowed') : $this->t('gate_blocked')); ?></span></label>
                     <?php endforeach; ?>
                 </div></td></tr>
+                <?php else: ?>
+                    <tr><th scope="row"><?php echo esc_html($this->t('wordpress_sync_delivery')); ?></th><td><p class="mb-inline-notice info"><?php echo esc_html($this->t('wordpress_only_sync_note')); ?></p></td></tr>
+                <?php endif; ?>
             </table>
             <details class="mb-advanced">
                 <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>

@@ -1,12 +1,13 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 1.8.1\n"
-"Language: fa_IR\n"
+"Project-Id-Version: MetisBot AI Connector 1.8.2\n"
+"POT-Creation-Date: 2026-07-29 00:00+0000\n"
+"PO-Revision-Date: 2026-07-29 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Generator: MetisBot build script\n"
+"Language: fa_IR\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
 msgid "%d of %d plan capabilities are available"
 msgstr "%d مورد از %d قابلیت پلن در دسترس است"
@@ -464,6 +465,9 @@ msgstr "وارد صف نشده"
 msgid "Not reported yet"
 msgstr "هنوز گزارشی ارسال نشده است"
 
+msgid "Not required"
+msgstr "نیاز نیست"
+
 msgid "Not running"
 msgstr "در حال اجرا نیست"
 
@@ -755,6 +759,9 @@ msgstr "این قابلیت در دسترس نیست. دلیل دقیق در ه�
 msgid "This page shows what is active, what is waiting, and what requires action."
 msgstr "در این صفحه مشخص است چه قابلیت‌هایی فعال‌اند، چه مواردی در صف هستند و کدام بخش نیاز به اقدام دارد."
 
+msgid "This site does not use WooCommerce. WordPress posts, pages, categories, and taxonomies are controlled from the WordPress Content tab."
+msgstr "این سایت از ووکامرس استفاده نمی‌کند. ارسال نوشته‌ها، برگه‌ها، دسته‌ها و طبقه‌بندی‌ها از تب «محتوای وردپرس» مدیریت می‌شود."
+
 msgid "Time (GMT)"
 msgstr "زمان (GMT)"
 
@@ -836,8 +843,17 @@ msgstr "پل ووکامرس"
 msgid "WooCommerce is not active on this website."
 msgstr "ووکامرس روی این سایت فعال نیست."
 
+msgid "WooCommerce is not active on this website. The chat widget and WordPress content synchronization remain available."
+msgstr "ووکامرس روی این سایت فعال نیست. ویجت گفتگو و همگام‌سازی محتوای وردپرس همچنان قابل استفاده هستند."
+
 msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
 msgstr "ووکامرس فعال نیست. لودر چت بات همچنان می تواند کار کند، اما endpoint محصولات تا زمان فعال شدن ووکامرس خطا می دهد."
+
+msgid "WooCommerce is not installed, so only the capabilities relevant to this WordPress site are shown."
+msgstr "ووکامرس نصب نیست؛ بنابراین فقط قابلیت‌های مرتبط با همین سایت وردپرسی نمایش داده می‌شوند."
+
+msgid "WooCommerce is not installed. The chat widget still works normally; only store-specific exclusions and product synchronization are hidden."
+msgstr "ووکامرس نصب نیست. چت‌بات به‌صورت عادی نمایش داده می‌شود و فقط تنظیمات مخصوص فروشگاه و همگام‌سازی محصول مخفی هستند."
 
 msgid "WooCommerce page exclusions"
 msgstr "مستثنی کردن صفحات ووکامرس"
@@ -871,6 +887,12 @@ msgstr "وردپرس این آدرس را به صورت خودکار از طری
 
 msgid "WordPress setting"
 msgstr "تنظیم وردپرس"
+
+msgid "WordPress synchronization"
+msgstr "همگام‌سازی وردپرس"
+
+msgid "WordPress-only site"
+msgstr "سایت وردپرسی بدون ووکامرس"
 
 msgid "WP-Cron"
 msgstr "WP-Cron"
