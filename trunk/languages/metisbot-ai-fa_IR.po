@@ -1,263 +1,147 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 1.5.2\n"
+"Project-Id-Version: MetisBot AI Connector 1.8.0\n"
 "Language: fa_IR\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+"X-Generator: MetisBot build script\n"
 
-msgid "MetisBot"
-msgstr "MetisBot"
+msgid "%d of %d plan capabilities are available"
+msgstr "%d مورد از %d قابلیت پلن در دسترس است"
 
-msgid "MetisBot Connector"
-msgstr "اتصال MetisBot"
+msgid "A feature works only when the plan, MetisBot panel, and this WordPress site all allow it."
+msgstr "هر قابلیت فقط وقتی کار می‌کند که پلن، تنظیم پنل MetisBot و تنظیم همین سایت هم‌زمان اجازه بدهند."
 
-msgid "Connect this store to MetisBot, show the chat widget, and send selected product updates securely."
-msgstr "لود کردن ویجت چت بات از سمت .NET و ساخت یک پل امن برای سینک محصولات ووکامرس."
+msgid "A newer change replaces an older waiting event for the same product, post, or taxonomy."
+msgstr "اگر همان محصول، نوشته یا دسته پیش از ارسال دوباره تغییر کند، آخرین وضعیت جایگزین رویداد قدیمی داخل صف می‌شود."
 
-msgid "MetisBot settings saved."
-msgstr "تنظیمات MetisBot ذخیره شد."
+msgid "Accepted"
+msgstr "پذیرفته‌شده"
 
-msgid "Health check completed."
-msgstr "بررسی سلامت انجام شد."
+msgid "Accepted means TopShippingAI received the request. Final AI processing can be reviewed in the MetisBot panel."
+msgstr "وضعیت «پذیرفته‌شده» یعنی TopShippingAI درخواست را دریافت کرده است. نتیجه پردازش نهایی AI در پنل MetisBot قابل مشاهده است."
 
-msgid "Diagnostic logs cleared."
-msgstr "لاگ های تشخیصی پاک شد."
+msgid "Active"
+msgstr "فعال"
 
-msgid "Test diagnostic log was created."
-msgstr "لاگ تست ساخته شد."
+msgid "Advanced"
+msgstr "پیشرفته"
 
-msgid "You do not have permission to change these settings."
-msgstr "شما دسترسی لازم برای تغییر این تنظیمات را ندارید."
+msgid "After adding a real cron job, you may set DISABLE_WP_CRON to true in wp-config.php. Do this only after the server cron works."
+msgstr "بعد از اضافه کردن cron واقعی، می توانید DISABLE_WP_CRON را در wp-config.php روی true بگذارید. فقط بعد از اطمینان از اجرای cron این کار را انجام دهید."
 
-msgid "Setup Wizard"
-msgstr "راه اندازی"
-
-msgid "Widget"
-msgstr "ویجت"
-
-msgid "WooCommerce"
-msgstr "ووکامرس"
-
-msgid "Webhooks & Logs"
-msgstr "وب هوک و لاگ"
-
-msgid "Health Check"
-msgstr "Health Check"
-
-msgid "Cron Help"
-msgstr "راهنمای Cron"
-
-msgid "Language"
-msgstr "زبان"
-
-msgid "Save settings"
-msgstr "ذخیره تنظیمات"
-
-msgid "Chatbot Widget"
-msgstr "ویجت چت بات"
-
-msgid "Enable widget"
-msgstr "فعال سازی ویجت"
-
-msgid "Load chatbot on the public website."
-msgstr "چت بات در سایت عمومی لود شود."
-
-msgid "MetisBot server URL"
-msgstr "آدرس سرور .NET"
-
-msgid "Enter the MetisBot platform address. Example: https://app.example.com"
-msgstr "آدرس پایه نرم افزار .NET بدون اسلش انتهایی."
-
-msgid "Bot key"
-msgstr "کلید API بات"
-
-msgid "Load mode"
-msgstr "حالت لود"
+msgid "All currently eligible items have been queued or synchronized."
+msgstr "تمام موارد واجد شرایط وارد صف شده یا همگام شده‌اند."
 
 msgid "All public pages"
 msgstr "همه صفحات عمومی"
 
-msgid "Only where shortcode is used"
-msgstr "فقط جایی که شورت کد استفاده شده"
+msgid "Allowed"
+msgstr "مجاز"
 
-msgid "Shortcode: [metisbot_widget]"
-msgstr "شورت کد: [metisbot_widget]"
+msgid "An event is sent only when the integration is active, the purchased plan includes it, the MetisBot panel policy allows it, and the corresponding WordPress switch is enabled."
+msgstr "رویداد فقط وقتی ارسال می‌شود که اتصال فعال باشد، پلن خریداری‌شده آن را داشته باشد، سیاست پنل MetisBot اجازه دهد و کلید متناظر در وردپرس نیز روشن باشد."
+
+msgid "Attempts"
+msgstr "تعداد تلاش"
+
+msgid "Auto based on WordPress locale"
+msgstr "خودکار بر اساس زبان وردپرس"
+
+msgid "Automatic data transfer"
+msgstr "ارسال خودکار اطلاعات"
+
+msgid "Automatic health reports"
+msgstr "ارسال خودکار Health"
+
+msgid "Blocked"
+msgstr "مسدود"
+
+msgid "Bot key"
+msgstr "کلید API بات"
 
 msgid "Cache/security plugin compatibility"
 msgstr "سازگاری با کش و افزونه های امنیتی"
 
-msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
-msgstr "اضافه کردن async/defer و attribute های no-optimize برای کاهش تداخل با کش، minify، Cloudflare Rocket Loader، LiteSpeed و ابزارهای مشابه."
+msgid "Capability lease expired; refresh health/pairing."
+msgstr "اعتبار قابلیت‌ها منقضی شده است؛ Health یا Pairing را تازه‌سازی کنید."
 
-msgid "WooCommerce page exclusions"
-msgstr "مستثنی کردن صفحات ووکامرس"
+msgid "Categories, tags and taxonomies"
+msgstr "دسته‌ها، برچسب‌ها و طبقه‌بندی‌ها"
 
-msgid "Do not load on checkout"
-msgstr "در صفحه تسویه حساب لود نشود"
+msgid "Categories, tags, brands and attributes"
+msgstr "دسته، برچسب، برند و ویژگی ها"
 
-msgid "Do not load on cart"
-msgstr "در صفحه سبد خرید لود نشود"
+msgid "Category or attribute changed"
+msgstr "تغییر دسته یا ویژگی"
 
-msgid "Do not load on My Account"
-msgstr "در صفحه حساب کاربری لود نشود"
+msgid "Category or taxonomy changed"
+msgstr "تغییر دسته یا طبقه‌بندی"
 
-msgid "Excluded paths"
-msgstr "مسیرهای مستثنی"
+msgid "Category or taxonomy removed"
+msgstr "حذف دسته یا طبقه‌بندی"
 
-msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
-msgstr "هر مسیر در یک خط. اگر مسیر URL فعلی با یکی از این مقدارها شروع شود، ویجت لود نمی شود."
+msgid "Changes are placed in a persistent queue and retried automatically after temporary failures."
+msgstr "تغییرات در صف پایدار قرار می‌گیرند و خطاهای موقت به‌صورت خودکار دوباره تلاش می‌شوند."
 
-msgid "Generated script"
-msgstr "اسکریپت خروجی"
+msgid "Chat Widget"
+msgstr "ویجت گفتگو"
 
-msgid "This is the widget script that will be added to your site automatically."
-msgstr "پلاگین این اسکریپت را از طریق hook های وردپرس خروجی می دهد، نه به صورت hardcode داخل قالب."
-
-msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
-msgstr "ووکامرس فعال نیست. لودر چت بات همچنان می تواند کار کند، اما endpoint محصولات تا زمان فعال شدن ووکامرس خطا می دهد."
-
-msgid "WooCommerce connection"
-msgstr "پل ووکامرس"
-
-msgid "Enable product endpoint"
-msgstr "فعال سازی endpoint محصولات"
-
-msgid "Only enable this when MetisBot needs to read products for setup or recovery."
-msgstr "یک endpoint فقط خواندنی و محافظت شده با token برای MetisBot منتشر می کند."
-
-msgid "Integration token"
-msgstr "توکن اتصال"
-
-msgid "Regenerate token when saving settings"
-msgstr "هنگام ذخیره تنظیمات، توکن جدید ساخته شود"
-
-msgid "Keep this token private. MetisBot uses it to identify this store securely."
-msgstr "این توکن را با X-MetisBot-Key یا Authorization: Bearer ارسال کنید. توکن را داخل URL قرار ندهید."
-
-msgid "Connector key for MetisBot panel"
-msgstr "مقدار ExternalStoreKey در .NET"
-
-msgid "Copy this value into the MetisBot panel when you create or edit the WordPress connection."
-msgstr "این مقدار را در فیلد ExternalStoreKey اتصال .NET بگذارید تا سرویس سینک .NET به جای WooCommerce REST API اصلی، از endpoint همین پلاگین استفاده کند."
-
-msgid "Product visibility"
-msgstr "نمایش محصولات"
-
-msgid "Include draft/private/pending products in the API response."
-msgstr "محصولات draft/private/pending هم در API برگردانده شوند."
-
-msgid "Leave disabled unless the AI platform must index products that are not publicly published."
-msgstr "فقط وقتی فعال کنید که پلتفرم AI باید محصولات منتشر نشده را هم index کند."
-
-msgid "Products endpoint"
-msgstr "Endpoint محصولات"
-
-msgid "Used by MetisBot for setup, recovery, and product checks. It is protected by your connector token."
-msgstr "صفحه بندی: ?page=1&per_page=50. حداکثر per_page برابر 100 است."
-
-msgid "Single product endpoint"
-msgstr "Endpoint یک محصول"
-
-msgid "Status endpoint"
-msgstr "Endpoint وضعیت"
-
-msgid "Health endpoint"
-msgstr "Endpoint سلامت"
-
-msgid "Secure access examples"
-msgstr "نمونه احراز هویت"
-
-msgid "Product update webhooks"
-msgstr "وب هوک خروجی محصولات"
-
-msgid "Enable webhooks"
-msgstr "فعال سازی وب هوک"
-
-msgid "Send selected product changes to MetisBot."
-msgstr "رویدادهای ساخت، ویرایش و حذف محصول به پلتفرم .NET ارسال شود."
-
-msgid "Webhook URL"
-msgstr "آدرس Webhook"
-
-msgid "MetisBot verifies each request automatically. Do not share your connector token."
-msgstr "درخواست ها با X-MetisBot-Signature امضا می شوند: HMAC-SHA256(timestamp.body, integration token)."
-
-msgid "Diagnostic logs"
-msgstr "لاگ های تشخیصی"
-
-msgid "Local logging"
-msgstr "لاگ محلی"
-
-msgid "Keep recent connector messages in WordPress for troubleshooting."
-msgstr "آخرین رویدادهای پلاگین داخل option های وردپرس نگهداری می شود. حداکثر 100 رکورد."
-
-msgid "Remote diagnostic logs"
-msgstr "ارسال لاگ تشخیصی به سیستم ما"
-
-msgid "Send important connector messages to MetisBot support when enabled."
-msgstr "در صورت فعال بودن، لاگ های تشخیصی به صورت امضا شده به پلتفرم MetisBot ارسال می شوند."
-
-msgid "Remote log URL"
-msgstr "آدرس دریافت لاگ"
-
-msgid "Log level"
-msgstr "سطح لاگ"
-
-msgid "Errors only"
-msgstr "فقط خطاها"
-
-msgid "Info and errors"
-msgstr "اطلاعات و خطاها"
-
-msgid "Debug, info, and errors"
-msgstr "دیباگ، اطلاعات و خطاها"
-
-msgid "Clear logs"
-msgstr "پاک کردن لاگ ها"
-
-msgid "Create test log"
-msgstr "ساخت لاگ تست"
-
-msgid "Recent logs"
-msgstr "لاگ های اخیر"
-
-msgid "No logs yet."
-msgstr "هنوز لاگی وجود ندارد."
-
-msgid "Health Check"
-msgstr "بررسی سلامت"
-
-msgid "Run health check"
-msgstr "اجرای بررسی سلامت"
+msgid "Chatbot Widget"
+msgstr "ویجت چت بات"
 
 msgid "Check"
 msgstr "بررسی"
 
-msgid "Status"
-msgstr "وضعیت"
+msgid "Choose content"
+msgstr "انتخاب محتوا"
 
-msgid "Message"
-msgstr "پیام"
+msgid "Choose which product information is available to MetisBot. Plan and panel restrictions cannot be bypassed here."
+msgstr "مشخص کنید چه اطلاعاتی از محصولات برای MetisBot قابل استفاده باشد. محدودیت پلن و پنل از اینجا قابل دورزدن نیست."
 
-msgid "Pass"
-msgstr "موفق"
+msgid "Choose which WordPress content is sent to MetisBot. Only published public content is sent unless explicitly configured otherwise."
+msgstr "مشخص کنید چه محتوایی از وردپرس برای MetisBot ارسال شود. به‌صورت پیش‌فرض فقط محتوای عمومی منتشرشده ارسال می‌شود."
 
-msgid "Warning"
-msgstr "هشدار"
+msgid "Clear logs"
+msgstr "پاک کردن لاگ ها"
 
-msgid "Fail"
-msgstr "خطا"
+msgid "Compatibility risks"
+msgstr "ریسک های سازگاری"
 
-msgid "No health check has been run in this session."
-msgstr "در این نشست هنوز health check اجرا نشده است."
+msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
+msgstr "این سایت وردپرسی را با pairing code یا تنظیم دستی به MetisBot وصل کنید."
 
-msgid "Cron Job Help"
-msgstr "راهنمای Cron Job"
+msgid "Connect with pairing code"
+msgstr "اتصال با pairing code"
 
-msgid "MetisBot uses scheduled tasks to send product updates and health reports. If your hosting disables WP-Cron, add one server cron job."
-msgstr "این کانکتور برای وب هوک های تاخیری محصول از WP-Cron استفاده می کند. اگر WP-Cron غیرفعال یا نامطمئن است، یک cron واقعی روی سرور اضافه کنید."
+msgid "Connect your website, choose what may be synchronized, and monitor every queued or failed item from one place."
+msgstr "اتصال سایت، انتخاب اطلاعات قابل همگام‌سازی و وضعیت صف و خطاها را از یک محیط مدیریت کنید."
+
+msgid "Connected"
+msgstr "متصل"
+
+msgid "Connection"
+msgstr "اتصال"
+
+msgid "Connection incomplete"
+msgstr "اتصال ناقص"
+
+msgid "Connection status"
+msgstr "وضعیت اتصال"
+
+msgid "Connector key for MetisBot panel"
+msgstr "مقدار ExternalStoreKey در .NET"
+
+msgid "Copied"
+msgstr "کپی شد"
+
+msgid "Copy"
+msgstr "کپی"
+
+msgid "Copy this value into the MetisBot panel when you create or edit the WordPress connection."
+msgstr "این مقدار را در فیلد ExternalStoreKey اتصال .NET بگذارید تا سرویس سینک .NET به جای WooCommerce REST API اصلی، از endpoint همین پلاگین استفاده کند."
 
 msgid "cPanel / DirectAdmin when only PHP scripts are allowed"
 msgstr "cPanel / DirectAdmin وقتی فقط اسکریپت PHP مجاز است"
@@ -265,113 +149,74 @@ msgstr "cPanel / DirectAdmin وقتی فقط اسکریپت PHP مجاز است"
 msgid "cPanel / DirectAdmin with URL commands allowed"
 msgstr "cPanel / DirectAdmin وقتی دستور URL مجاز است"
 
-msgid "VPS / Linux server"
-msgstr "VPS / سرور لینوکسی"
-
-msgid "After adding a real cron job, you may set DISABLE_WP_CRON to true in wp-config.php. Do this only after the server cron works."
-msgstr "بعد از اضافه کردن cron واقعی، می توانید DISABLE_WP_CRON را در wp-config.php روی true بگذارید. فقط بعد از اطمینان از اجرای cron این کار را انجام دهید."
-
-msgid "Replace the path with the real public_html or WordPress installation path."
-msgstr "مسیر را با مسیر واقعی public_html یا مسیر نصب وردپرس جایگزین کنید."
-
-msgid "PHP-only hosting runner file"
-msgstr "فایل اجرا کننده برای هاست های فقط PHP"
-
-msgid "If the hosting panel asks only for a PHP script path and rejects commands, use this file path. This runner is CLI-only and returns 403 when requested over HTTP."
-msgstr "اگر پنل هاست فقط مسیر فایل PHP قبول می کند و دستور cron را رد می کند، از این مسیر فایل استفاده کنید. این runner فقط در CLI اجرا می شود و در درخواست HTTP خطای 403 می دهد."
-
-msgid "Language"
-msgstr "زبان"
-
-msgid "Plugin admin language"
-msgstr "زبان ادمین پلاگین"
-
-msgid "Auto based on WordPress locale"
-msgstr "خودکار بر اساس زبان وردپرس"
-
-msgid "English"
-msgstr "انگلیسی"
-
-msgid "Persian"
-msgstr "فارسی"
-
-msgid "WordPress"
-msgstr "وردپرس"
-
-msgid "PHP"
-msgstr "PHP"
-
-msgid "REST API"
-msgstr "REST API"
-
-msgid "Widget configuration"
-msgstr "تنظیمات ویجت"
-
-msgid "Widget script reachability"
-msgstr "دسترسی به اسکریپت ویجت"
-
-msgid "WooCommerce"
-msgstr "ووکامرس"
-
-msgid "Product endpoint"
-msgstr "Endpoint محصولات"
-
-msgid "Integration token"
-msgstr "توکن اتصال"
-
-msgid "WP-Cron"
-msgstr "WP-Cron"
-
-msgid "Webhooks"
-msgstr "وب هوک"
-
-msgid "Logging"
-msgstr "لاگ"
-
-msgid "Compatibility risks"
-msgstr "ریسک های سازگاری"
-
-msgid "Automatic health reports"
-msgstr "ارسال خودکار Health"
-
-msgid "Platform plan status"
-msgstr "وضعیت پلن در پلتفرم"
-
-msgid "Setup Wizard"
-msgstr "ویزارد راه اندازی"
-
-msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
-msgstr "این سایت وردپرسی را با pairing code یا تنظیم دستی به MetisBot وصل کنید."
-
-msgid "Connection"
-msgstr "اتصال"
-
-msgid "Widget"
-msgstr "ویجت"
-
-msgid "WooCommerce"
-msgstr "ووکامرس"
-
-msgid "Health Check"
-msgstr "بررسی سلامت"
-
-msgid "Pairing code"
-msgstr "کد اتصال"
-
-msgid "Connect with pairing code"
-msgstr "اتصال با pairing code"
+msgid "Create a WordPress connection in the MetisBot panel and copy its pairing code."
+msgstr "در پنل MetisBot یک اتصال WordPress بسازید و کد Pairing آن را کپی کنید."
 
 msgid "Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here."
-msgstr "در پنل .NET یک integration بسازید و ExternalStoreKey را روی pairing:CODE بگذارید، سپس همان کد را اینجا وارد کنید."
+msgstr "در پنل MetisBot یک اتصال WordPress بسازید، کد Pairing را کپی کنید و در این بخش وارد کنید."
 
-msgid "Pairing completed and settings were applied."
-msgstr "اتصال انجام شد و تنظیمات اعمال شد."
+msgid "Create test log"
+msgstr "ساخت لاگ تست"
 
-msgid "Pairing failed. Check the server URL and pairing code."
-msgstr "اتصال ناموفق بود. آدرس سرور و pairing code را بررسی کنید."
+msgid "Cron Job Help"
+msgstr "راهنمای Cron Job"
+
+msgid "Cursor"
+msgstr "Cursor"
+
+msgid "Dashboard"
+msgstr "داشبورد"
+
+msgid "days"
+msgstr "روز"
+
+msgid "Debug, info, and errors"
+msgstr "دیباگ، اطلاعات و خطاها"
+
+msgid "Delay before sending updates"
+msgstr "تاخیر قبل از ارسال تغییرات"
+
+msgid "Deleted or restored products"
+msgstr "محصولات حذف یا بازیابی شده"
+
+msgid "Delta sync"
+msgstr "سینک افزایشی"
+
+msgid "Details"
+msgstr "جزئیات"
+
+msgid "Diagnostic logs"
+msgstr "لاگ های تشخیصی"
+
+msgid "Diagnostic logs cleared."
+msgstr "لاگ های تشخیصی پاک شد."
 
 msgid "Diagnostic Report"
 msgstr "گزارش تشخیصی"
+
+msgid "Diagnostics"
+msgstr "عیب‌یابی"
+
+msgid "Disabled"
+msgstr "غیرفعال"
+
+msgid "Disabled in panel"
+msgstr "در پنل غیرفعال"
+
+msgid "Disabled on site"
+msgstr "در وردپرس غیرفعال"
+
+msgid "Do not load on cart"
+msgstr "در صفحه سبد خرید لود نشود"
+
+msgid "Do not load on checkout"
+msgstr "در صفحه تسویه حساب لود نشود"
+
+msgid "Do not load on My Account"
+msgstr "در صفحه حساب کاربری لود نشود"
+
+msgid "Do not share the integration token. Regenerating it immediately invalidates the old token."
+msgstr "توکن اتصال را در اختیار دیگران قرار ندهید. تولید مجدد توکن، توکن قبلی را فوراً نامعتبر می‌کند."
 
 msgid "Download diagnostic report"
 msgstr "دانلود گزارش تشخیصی"
@@ -379,98 +224,656 @@ msgstr "دانلود گزارش تشخیصی"
 msgid "Downloads a support report. Private tokens and keys are removed."
 msgstr "یک گزارش JSON بدون token، API key و secret برای پشتیبانی خروجی می دهد."
 
-msgid "Delta sync"
-msgstr "سینک افزایشی"
+msgid "Effective synchronization gate"
+msgstr "قفل مؤثر همگام‌سازی"
 
-msgid "MetisBot can check only products changed after a specific time when recovery is needed."
-msgstr "Endpoint محصولات از پارامترهای modified_after، modified_before، status، include_variations، order و orderby پشتیبانی می کند."
-
-msgid "Queue / retry"
-msgstr "صف و retry"
-
-msgid "HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff."
-msgstr "وب هوک ها و لاگ های remote با Action Scheduler و در صورت نبود آن با WP-Cron صف می شوند و retry دارند."
+msgid "Enable automatic synchronization"
+msgstr "فعال‌سازی همگام‌سازی خودکار"
 
 msgid "Enable queue/retry for outbound HTTP jobs"
 msgstr "فعال سازی صف/retry برای درخواست های خروجی"
 
+msgid "Enable this feature in WordPress to start synchronization."
+msgstr "برای شروع همگام‌سازی، این قابلیت را در وردپرس فعال کنید."
+
+msgid "Enable widget"
+msgstr "فعال سازی ویجت"
+
+msgid "Enable WooCommerce product synchronization"
+msgstr "فعال‌سازی همگام‌سازی محصولات ووکامرس"
+
+msgid "Enable WordPress category and taxonomy sync"
+msgstr "فعال‌سازی همگام‌سازی دسته‌بندی و taxonomy وردپرس"
+
+msgid "Enable WordPress content sync"
+msgstr "فعال‌سازی ارسال محتوای وردپرس"
+
+msgid "Enabled"
+msgstr "فعال"
+
+msgid "English"
+msgstr "انگلیسی"
+
+msgid "Enter the MetisBot platform address. Example: https://app.example.com"
+msgstr "آدرس پایه نرم افزار .NET بدون اسلش انتهایی."
+
+msgid "Enter the platform address and pairing code here. Plan permissions and secure endpoints are filled automatically."
+msgstr "آدرس پلتفرم و کد را اینجا وارد کنید. دسترسی‌های پلن و آدرس‌های امن به‌صورت خودکار تنظیم می‌شوند."
+
+msgid "Error"
+msgstr "خطا"
+
+msgid "Errors only"
+msgstr "فقط خطاها"
+
+msgid "Event"
+msgstr "رویداد"
+
+msgid "Excluded paths"
+msgstr "مسیرهای مستثنی"
+
+msgid "Fail"
+msgstr "خطا"
+
+msgid "Failed"
+msgstr "ناموفق"
+
 msgid "French"
 msgstr "فرانسوی"
 
-msgid "Product changes to send"
-msgstr "تغییرات محصول که ارسال می شود"
-
-msgid "New products"
-msgstr "محصولات جدید"
-
-msgid "Product details"
-msgstr "جزئیات محصول"
-
-msgid "Deleted or restored products"
-msgstr "محصولات حذف یا بازیابی شده"
-
-msgid "Price changes"
-msgstr "تغییر قیمت"
-
-msgid "Stock changes"
-msgstr "تغییر موجودی"
-
-msgid "Variation changes"
-msgstr "تغییرات تنوع محصول"
-
-msgid "Categories, tags, brands and attributes"
-msgstr "دسته، برچسب، برند و ویژگی ها"
-
-msgid "Related, upsell and cross-sell products"
-msgstr "محصولات مرتبط، بیش فروشی و فروش مکمل"
-
-msgid "Webhook sender"
-msgstr "ارسال کننده وب هوک"
-
-msgid "Send queued updates automatically"
-msgstr "ارسال خودکار به روزرسانی های صف"
-
-msgid "Keeps product updates moving even before the next WordPress cron run. WordPress cron is still used as a backup."
-msgstr "کمک می کند تغییرات محصول بدون انتظار برای اجرای بعدی Cron وردپرس ارسال شوند. Cron وردپرس همچنان به عنوان پشتیبان استفاده می شود."
-
-msgid "Delay before sending updates"
-msgstr "تاخیر قبل از ارسال تغییرات"
-
-msgid "If the same product changes again during this delay, only the latest update is sent."
-msgstr "اگر همان محصول در این مدت دوباره تغییر کند، فقط آخرین تغییر ارسال می شود."
-
-msgid "Keep webhook logs for"
-msgstr "نگهداری لاگ وب هوک به مدت"
-
-msgid "days"
-msgstr "روز"
-
-msgid "Time (GMT)"
-msgstr "زمان (GMT)"
-
-msgid "Level"
-msgstr "سطح"
-
-msgid "Details"
-msgstr "جزئیات"
-
-msgid "Last health report"
-msgstr "آخرین گزارش سلامت"
-
-msgid "Next"
-msgstr "بعدی"
-
-msgid "Webhook queue"
-msgstr "صف وب هوک"
+msgid "Global mode loads the widget on public pages except the exclusions below."
+msgstr "حالت سراسری ویجت را در صفحات عمومی، به‌جز موارد مستثناشده، بارگذاری می‌کند."
 
 msgid "Health"
 msgstr "سلامت"
 
+msgid "Health Check"
+msgstr "بررسی سلامت"
+
+msgid "Health check completed."
+msgstr "بررسی سلامت انجام شد."
+
+msgid "Health endpoint"
+msgstr "Endpoint سلامت"
+
+msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
+msgstr "اضافه کردن async/defer و attribute های no-optimize برای کاهش تداخل با کش، minify، Cloudflare Rocket Loader، LiteSpeed و ابزارهای مشابه."
+
+msgid "How this section works"
+msgstr "این بخش چگونه کار می‌کند؟"
+
+msgid "HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff."
+msgstr "وب هوک ها و لاگ های remote با Action Scheduler و در صورت نبود آن با WP-Cron صف می شوند و retry دارند."
+
+msgid "If the hosting panel asks only for a PHP script path and rejects commands, use this file path. This runner is CLI-only and returns 403 when requested over HTTP."
+msgstr "اگر پنل هاست فقط مسیر فایل PHP قبول می کند و دستور cron را رد می کند، از این مسیر فایل استفاده کنید. این runner فقط در CLI اجرا می شود و در درخواست HTTP خطای 403 می دهد."
+
+msgid "If the same product changes again during this delay, only the latest update is sent."
+msgstr "اگر همان محصول در این مدت دوباره تغییر کند، فقط آخرین تغییر ارسال می شود."
+
+msgid "In progress"
+msgstr "در حال اجرا"
+
+msgid "Include draft/private/pending products in the API response."
+msgstr "محصولات draft/private/pending هم در API برگردانده شوند."
+
+msgid "Info and errors"
+msgstr "اطلاعات و خطاها"
+
+msgid "Initial synchronization"
+msgstr "همگام‌سازی اولیه"
+
+msgid "Initial synchronization was scheduled."
+msgstr "همگام‌سازی اولیه زمان‌بندی شد."
+
+msgid "Integration token"
+msgstr "توکن اتصال"
+
+msgid "Item"
+msgstr "عنوان"
+
+msgid "Items in the delivery queue"
+msgstr "آیتم‌های داخل صف ارسال"
+
+msgid "Items not synchronized"
+msgstr "آیتم‌های همگام‌نشده"
+
+msgid "Keep recent connector messages in WordPress for troubleshooting."
+msgstr "آخرین رویدادهای پلاگین داخل option های وردپرس نگهداری می شود. حداکثر 100 رکورد."
+
+msgid "Keep this token private. MetisBot uses it to identify this store securely."
+msgstr "این توکن را با X-MetisBot-Key یا Authorization: Bearer ارسال کنید. توکن را داخل URL قرار ندهید."
+
+msgid "Keep webhook logs for"
+msgstr "نگهداری لاگ وب هوک به مدت"
+
+msgid "Keeps product updates moving even before the next WordPress cron run. WordPress cron is still used as a backup."
+msgstr "کمک می کند تغییرات محصول بدون انتظار برای اجرای بعدی Cron وردپرس ارسال شوند. Cron وردپرس همچنان به عنوان پشتیبان استفاده می شود."
+
+msgid "Language"
+msgstr "زبان"
+
+msgid "Last health report"
+msgstr "آخرین گزارش سلامت"
+
+msgid "Last platform contact"
+msgstr "آخرین ارتباط با پلتفرم"
+
+msgid "Leave disabled unless the AI platform must index products that are not publicly published."
+msgstr "فقط وقتی فعال کنید که محتوای منتشرنشده نیز باید در دسترس هوش مصنوعی قرار بگیرد."
+
+msgid "Level"
+msgstr "سطح"
+
+msgid "Load chatbot on the public website."
+msgstr "چت بات در سایت عمومی لود شود."
+
+msgid "Load mode"
+msgstr "حالت لود"
+
+msgid "Local logging"
+msgstr "لاگ محلی"
+
+msgid "Local switches let the store manager disable a purchased feature for this site."
+msgstr "کلیدهای محلی به مدیر فروشگاه اجازه می‌دهند یک قابلیت خریداری‌شده را برای همین سایت خاموش کند."
+
+msgid "Log level"
+msgstr "سطح لاگ"
+
+msgid "Logging"
+msgstr "لاگ"
+
+msgid "Manage connection"
+msgstr "مدیریت اتصال"
+
+msgid "Master switch for sending permitted WordPress and WooCommerce changes to MetisBot."
+msgstr "کلید اصلی ارسال تغییرات مجاز وردپرس و ووکامرس به MetisBot."
+
+msgid "Message"
+msgstr "پیام"
+
+msgid "MetisBot"
+msgstr "MetisBot"
+
+msgid "MetisBot can check only products changed after a specific time when recovery is needed."
+msgstr "Endpoint محصولات از پارامترهای modified_after، modified_before، status، include_variations، order و orderby پشتیبانی می کند."
+
+msgid "MetisBot for WordPress"
+msgstr "MetisBot برای وردپرس"
+
+msgid "MetisBot panel"
+msgstr "پنل MetisBot"
+
+msgid "MetisBot server URL"
+msgstr "آدرس سرور .NET"
+
+msgid "MetisBot settings saved."
+msgstr "تنظیمات MetisBot ذخیره شد."
+
+msgid "MetisBot uses scheduled tasks to send product updates and health reports. If your hosting disables WP-Cron, add one server cron job."
+msgstr "این کانکتور برای وب هوک های تاخیری محصول از WP-Cron استفاده می کند. اگر WP-Cron غیرفعال یا نامطمئن است، یک cron واقعی روی سرور اضافه کنید."
+
+msgid "MetisBot verifies each request automatically. Do not share your connector token."
+msgstr "درخواست ها با X-MetisBot-Signature امضا می شوند: HMAC-SHA256(timestamp.body, integration token)."
+
+msgid "Missing"
+msgstr "ناقص"
+
+msgid "Needs attention"
+msgstr "نیازمند بررسی"
+
+msgid "New category or taxonomy"
+msgstr "دسته یا طبقه‌بندی جدید"
+
+msgid "New product"
+msgstr "محصول جدید"
+
+msgid "New products"
+msgstr "محصولات جدید"
+
+msgid "New WordPress content"
+msgstr "محتوای جدید وردپرس"
+
+msgid "Next"
+msgstr "بعدی"
+
+msgid "No health check has been run in this session."
+msgstr "در این نشست هنوز health check اجرا نشده است."
+
+msgid "No logs yet."
+msgstr "هنوز لاگی وجود ندارد."
+
+msgid "No matching items."
+msgstr "آیتمی در این وضعیت وجود ندارد."
+
+msgid "No successful contact yet"
+msgstr "هنوز ارتباط موفقی ثبت نشده است"
+
+msgid "Not connected"
+msgstr "متصل نیست"
+
+msgid "Not in plan"
+msgstr "در پلن نیست"
+
+msgid "Not included"
+msgstr "خریداری نشده"
+
+msgid "Not queued"
+msgstr "وارد صف نشده"
+
+msgid "Not reported yet"
+msgstr "هنوز گزارشی ارسال نشده است"
+
+msgid "Not running"
+msgstr "در حال اجرا نیست"
+
+msgid "Not synchronized"
+msgstr "همگام‌نشده"
+
+msgid "Object"
+msgstr "شیء"
+
+msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
+msgstr "هر مسیر در یک خط. اگر مسیر URL فعلی با یکی از این مقدارها شروع شود، ویجت لود نمی شود."
+
+msgid "Only where shortcode is used"
+msgstr "فقط جایی که شورت کد استفاده شده"
+
+msgid "Order tracking"
+msgstr "رهگیری سفارش"
+
+msgid "Pairing code"
+msgstr "کد اتصال"
+
+msgid "Pairing completed and settings were applied."
+msgstr "اتصال انجام شد و تنظیمات اعمال شد."
+
+msgid "Pairing failed. Check the server URL and pairing code."
+msgstr "اتصال ناموفق بود. آدرس سرور و pairing code را بررسی کنید."
+
+msgid "Pass"
+msgstr "موفق"
+
+msgid "Persian"
+msgstr "فارسی"
+
+msgid "PHP"
+msgstr "PHP"
+
+msgid "PHP-only hosting runner file"
+msgstr "فایل اجرا کننده برای هاست های فقط PHP"
+
+msgid "Plan"
+msgstr "پلن"
+
+msgid "Plan access"
+msgstr "دسترسی پلن"
+
+msgid "Plan access is controlled by MetisBot and cannot be enabled from WordPress when it is not purchased."
+msgstr "قابلیت خریداری‌نشده از داخل وردپرس قابل فعال‌سازی نیست و توسط MetisBot کنترل می‌شود."
+
+msgid "Plan capabilities"
+msgstr "قابلیت‌های پلن"
+
+msgid "Plan information is out of date. Run diagnostics or reconnect the site."
+msgstr "اطلاعات پلن به‌روز نیست. عیب‌یابی را اجرا کنید یا اتصال را دوباره انجام دهید."
+
+msgid "Platform plan status"
+msgstr "وضعیت پلن در پلتفرم"
+
+msgid "Plugin admin language"
+msgstr "زبان ادمین پلاگین"
+
+msgid "Posts, pages and public content"
+msgstr "نوشته‌ها، برگه‌ها و محتوای عمومی"
+
+msgid "Price changed"
+msgstr "تغییر قیمت"
+
+msgid "Price changes"
+msgstr "تغییر قیمت"
+
+msgid "Product changes to send"
+msgstr "تغییرات محصول که ارسال می شود"
+
+msgid "Product deleted or restored"
+msgstr "حذف یا بازیابی محصول"
+
+msgid "Product details"
+msgstr "جزئیات محصول"
+
+msgid "Product details changed"
+msgstr "تغییر مشخصات محصول"
+
+msgid "Product endpoint"
+msgstr "Endpoint محصولات"
+
+msgid "Product price changes"
+msgstr "تغییر قیمت محصول"
+
+msgid "Product stock changes"
+msgstr "تغییر موجودی محصول"
+
+msgid "Product URL changed"
+msgstr "تغییر آدرس محصول"
+
+msgid "Product URL changes"
+msgstr "تغییر آدرس محصول"
+
+msgid "Product URL or slug changes"
+msgstr "تغییر آدرس محصول"
+
+msgid "Product visibility"
+msgstr "نمایش محصولات"
+
 msgid "Products"
 msgstr "محصولات"
+
+msgid "Products endpoint"
+msgstr "Endpoint محصولات"
+
+msgid "Push categories, tags and public custom taxonomies, then refresh affected content."
+msgstr "دسته‌ها، برچسب‌ها و طبقه‌بندی‌های عمومی ارسال شوند و محتوای مرتبط دوباره به‌روزرسانی شود."
+
+msgid "Push published posts, pages and public custom post types when the purchased plan includes WordPress Content Sync."
+msgstr "نوشته‌ها، برگه‌ها و انواع محتوای عمومی منتشرشده برای MetisBot ارسال شوند."
+
+msgid "Queue / retry"
+msgstr "صف و retry"
+
+msgid "Queue summary"
+msgstr "خلاصه صف"
+
+msgid "Quick actions"
+msgstr "دسترسی سریع"
+
+msgid "Ready"
+msgstr "آماده"
+
+msgid "Recent logs"
+msgstr "لاگ های اخیر"
+
+msgid "Regenerate the integration token? The MetisBot panel must be updated if pairing does not refresh it automatically."
+msgstr "توکن اتصال دوباره تولید شود؟ اگر Pairing آن را خودکار به‌روز نکند، باید پنل MetisBot نیز به‌روزرسانی شود."
+
+msgid "Regenerate token when saving settings"
+msgstr "هنگام ذخیره تنظیمات، توکن جدید ساخته شود"
+
+msgid "Rejected by policy"
+msgstr "ردشده توسط سیاست"
+
+msgid "Related product links"
+msgstr "ارتباط محصولات مرتبط، بیش‌فروش و فروش مکمل"
+
+msgid "Related products changed"
+msgstr "تغییر محصولات مرتبط"
+
+msgid "Related, upsell and cross-sell products"
+msgstr "محصولات مرتبط، بیش فروشی و فروش مکمل"
+
+msgid "Remote diagnostic logs"
+msgstr "ارسال لاگ تشخیصی به سیستم ما"
+
+msgid "Remote log URL"
+msgstr "آدرس دریافت لاگ"
+
+msgid "Replace the path with the real public_html or WordPress installation path."
+msgstr "مسیر را با مسیر واقعی public_html یا مسیر نصب وردپرس جایگزین کنید."
+
+msgid "REST API"
+msgstr "REST API"
+
+msgid "Run a health check after pairing, server changes, or when synchronization stops."
+msgstr "پس از Pairing، تغییر سرور یا توقف همگام‌سازی، بررسی سلامت را اجرا کنید."
+
+msgid "Run diagnostics"
+msgstr "اجرای عیب‌یابی"
+
+msgid "Run health check"
+msgstr "اجرای بررسی سلامت"
+
+msgid "Save changes"
+msgstr "ذخیره تغییرات"
+
+msgid "Secure access examples"
+msgstr "نمونه احراز هویت"
+
+msgid "Secure delivery"
+msgstr "ارسال امن"
+
+msgid "Send eligible WordPress and WooCommerce changes securely to MetisBot."
+msgstr "تغییرات مجاز وردپرس و ووکامرس به‌صورت امن برای MetisBot ارسال شود."
+
+msgid "Send important connector messages to MetisBot support when enabled."
+msgstr "در صورت فعال بودن، لاگ های تشخیصی به صورت امضا شده به پلتفرم MetisBot ارسال می شوند."
+
+msgid "Send queued updates automatically"
+msgstr "ارسال خودکار به روزرسانی های صف"
+
+msgid "Send website changes to MetisBot"
+msgstr "ارسال تغییرات سایت به MetisBot"
+
+msgid "Sending"
+msgstr "در حال ارسال"
+
+msgid "Sends product details and enables secure recovery checks. This is the main WooCommerce synchronization switch."
+msgstr "جزئیات محصول را ارسال می‌کند و امکان بررسی بازیابی امن را فراهم می‌کند. این کلید اصلی همگام‌سازی ووکامرس است."
+
+msgid "Setup Wizard"
+msgstr "ویزارد راه اندازی"
+
+msgid "Shortcode mode loads it only where [metisbot_widget] is placed."
+msgstr "حالت شورت‌کد فقط در محل قرارگیری [metisbot_widget] ویجت را نمایش می‌دهد."
+
+msgid "Shortcode: [metisbot_widget]"
+msgstr "شورت کد: [metisbot_widget]"
+
+msgid "Show raw technical details"
+msgstr "نمایش جزئیات فنی خام"
+
+msgid "Single product endpoint"
+msgstr "Endpoint یک محصول"
+
+msgid "Start full synchronization"
+msgstr "شروع همگام‌سازی کامل"
+
+msgid "Status"
+msgstr "وضعیت"
+
+msgid "Status endpoint"
+msgstr "Endpoint وضعیت"
+
+msgid "Stock changed"
+msgstr "تغییر موجودی"
+
+msgid "Stock changes"
+msgstr "تغییر موجودی"
+
+msgid "Store connection overview"
+msgstr "نمای کلی اتصال فروشگاه"
+
+msgid "Synchronization"
+msgstr "همگام‌سازی"
+
+msgid "Synchronization and delivery"
+msgstr "وضعیت همگام‌سازی و ارسال"
+
+msgid "Synchronized"
+msgstr "همگام‌شده"
+
+msgid "System check"
+msgstr "بررسی سیستم"
+
+msgid "System summary"
+msgstr "خلاصه وضعیت سیستم"
+
+msgid "Technical details"
+msgstr "جزئیات فنی"
+
+msgid "Technical ID"
+msgstr "شناسه فنی"
+
+msgid "Technical settings"
+msgstr "تنظیمات فنی"
+
+msgid "Test diagnostic log was created."
+msgstr "لاگ تست ساخته شد."
+
+msgid "The connection is incomplete. Pair the site again or check the webhook address."
+msgstr "اطلاعات اتصال کامل نیست. سایت را دوباره Pair کنید یا آدرس دریافت اطلاعات را بررسی کنید."
+
+msgid "The downloadable diagnostic report removes tokens and private keys."
+msgstr "گزارش تشخیصی قابل دانلود، توکن‌ها و کلیدهای محرمانه را حذف می‌کند."
+
+msgid "The selected language affects every plugin administration page, status, event label and help text."
+msgstr "زبان انتخاب‌شده روی تمام صفحه‌های مدیریت، وضعیت‌ها، نام رویدادها و راهنماهای افزونه اعمال می‌شود."
+
+msgid "The WordPress connection is disabled in the MetisBot panel."
+msgstr "اتصال وردپرس در پنل MetisBot غیرفعال است."
+
+msgid "There are no items waiting or failed."
+msgstr "هیچ موردی در انتظار ارسال یا دارای خطا نیست."
 
 msgid "These choices are reported to MetisBot so your WordPress webhook plan can be applied correctly."
 msgstr "این انتخاب ها به MetisBot اعلام می شود تا پلن وب هوک وردپرس به درستی اعمال شود."
 
-msgid "Copy"
-msgstr "کپی"
+msgid "These values are normally managed by pairing. Change them only for troubleshooting or a custom deployment."
+msgstr "این مقادیر معمولاً هنگام Pairing به‌صورت خودکار تنظیم می‌شوند. فقط برای عیب‌یابی یا استقرار سفارشی تغییرشان دهید."
+
+msgid "This feature is active and changes are sent automatically."
+msgstr "این قابلیت فعال است و تغییرات به‌صورت خودکار ارسال می‌شوند."
+
+msgid "This feature is disabled in the MetisBot panel."
+msgstr "این قابلیت در پنل MetisBot غیرفعال شده است."
+
+msgid "This feature is not included in the current plan."
+msgstr "این قابلیت در پلن فعلی شما وجود ندارد."
+
+msgid "This feature is unavailable. The exact reason is shown below."
+msgstr "این قابلیت در دسترس نیست. دلیل دقیق در همین صفحه نمایش داده شده است."
+
+msgid "This page shows what is active, what is waiting, and what requires action."
+msgstr "در این صفحه مشخص است چه قابلیت‌هایی فعال‌اند، چه مواردی در صف هستند و کدام بخش نیاز به اقدام دارد."
+
+msgid "Time (GMT)"
+msgstr "زمان (GMT)"
+
+msgid "Updated GMT"
+msgstr "آخرین تغییر GMT"
+
+msgid "Used by MetisBot for setup, recovery, and product checks. It is protected by your connector token."
+msgstr "صفحه بندی: ?page=1&per_page=50. حداکثر per_page برابر 100 است."
+
+msgid "Variation changed"
+msgstr "تغییر تنوع محصول"
+
+msgid "Variation changes"
+msgstr "تغییرات تنوع محصول"
+
+msgid "Variations and advanced attributes"
+msgstr "تنوع‌ها و ویژگی‌های پیشرفته"
+
+msgid "View synchronization"
+msgstr "مشاهده همگام‌سازی"
+
+msgid "VPS / Linux server"
+msgstr "VPS / سرور لینوکسی"
+
+msgid "Waiting"
+msgstr "در انتظار"
+
+msgid "Waiting to send"
+msgstr "در انتظار ارسال"
+
+msgid "Warning"
+msgstr "هشدار"
+
+msgid "Webhook event subscriptions"
+msgstr "رویدادهای قابل ارسال"
+
+msgid "Webhook queue"
+msgstr "صف وب هوک"
+
+msgid "Webhook sender"
+msgstr "ارسال کننده وب هوک"
+
+msgid "Webhook URL"
+msgstr "آدرس Webhook"
+
+msgid "Webhooks"
+msgstr "وب هوک"
+
+msgid "What is currently synchronized"
+msgstr "چه اطلاعاتی اکنون همگام می‌شود؟"
+
+msgid "When enabled, only data permitted by your plan, MetisBot panel, and local selections will be sent."
+msgstr "با فعال‌کردن این گزینه فقط اطلاعاتی ارسال می‌شود که پلن، پنل MetisBot و انتخاب‌های محلی اجازه داده‌اند."
+
+msgid "When the same object changes again before delivery, the newest state replaces the older waiting event."
+msgstr "اگر همان شیء قبل از ارسال تغییر کند، آخرین وضعیت جایگزین رویداد قدیمی داخل صف می‌شود."
+
+msgid "Widget"
+msgstr "ویجت"
+
+msgid "Widget configuration"
+msgstr "تنظیمات ویجت"
+
+msgid "Widget loader URL"
+msgstr "آدرس بارگذار ابزارک"
+
+msgid "Widget script reachability"
+msgstr "دسترسی به اسکریپت ویجت"
+
+msgid "WooCommerce"
+msgstr "ووکامرس"
+
+msgid "WooCommerce Basic"
+msgstr "ووکامرس پایه"
+
+msgid "WooCommerce connection"
+msgstr "پل ووکامرس"
+
+msgid "WooCommerce is not active on this website."
+msgstr "ووکامرس روی این سایت فعال نیست."
+
+msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
+msgstr "ووکامرس فعال نیست. لودر چت بات همچنان می تواند کار کند، اما endpoint محصولات تا زمان فعال شدن ووکامرس خطا می دهد."
+
+msgid "WooCommerce page exclusions"
+msgstr "مستثنی کردن صفحات ووکامرس"
+
+msgid "WooCommerce Pro"
+msgstr "ووکامرس حرفه‌ای"
+
+msgid "WooCommerce products"
+msgstr "محصولات ووکامرس"
+
+msgid "WordPress"
+msgstr "وردپرس"
+
+msgid "WordPress Content"
+msgstr "محتوای وردپرس"
+
+msgid "WordPress content"
+msgstr "محتوای وردپرس"
+
+msgid "WordPress content changed"
+msgstr "تغییر محتوای وردپرس"
+
+msgid "WordPress content removed"
+msgstr "حذف محتوای وردپرس"
+
+msgid "WordPress content sync"
+msgstr "همگام‌سازی محتوای وردپرس"
+
+msgid "WordPress loads this URL automatically through the script enqueue system."
+msgstr "وردپرس این آدرس را به صورت خودکار از طریق سیستم استاندارد enqueue بارگذاری می کند."
+
+msgid "WordPress setting"
+msgstr "تنظیم وردپرس"
+
+msgid "WP-Cron"
+msgstr "WP-Cron"
+
+msgid "You do not have permission to change these settings."
+msgstr "شما دسترسی لازم برای تغییر این تنظیمات را ندارید."

@@ -6,15 +6,15 @@ Tested up to: 7.0
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 1.5.2
+Stable tag: 1.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Load the MetisBot chat widget on WordPress and optionally connect WooCommerce product data when WooCommerce is active.
+Load the MetisBot chat widget and synchronize WordPress content or WooCommerce catalog data only when the active MetisBot plan includes the corresponding capability.
 
 == Description ==
 
-MetisBot AI Connector connects a WordPress site to the MetisBot platform. It can load the MetisBot chat widget on public pages. When WooCommerce is active, it can also send selected product changes to MetisBot by secure signed webhooks.
+MetisBot AI Connector connects a WordPress site to the MetisBot platform. It can load the MetisBot chat widget on public pages and synchronize published WordPress content or WooCommerce catalog data through secure signed webhooks. Data synchronization is controlled by capabilities issued by the active MetisBot price plan; local WordPress settings cannot grant a capability that the platform has not issued.
 
 The plugin is designed for WordPress site managers and WooCommerce store managers. Setup can be completed with a pairing code from the MetisBot panel or by entering the connection details manually.
 
@@ -22,9 +22,15 @@ Main features:
 
 * Chat widget loader for public pages.
 * Setup wizard for connecting the site to MetisBot.
-* Optional WooCommerce product update webhooks when WooCommerce is active.
+* Triple-gated synchronization of published WordPress posts, pages, public custom post types, and public taxonomies: active plan, TopShippingAI panel policy, and local WordPress switches.
+* Optional WooCommerce product update webhooks when WooCommerce is active and the plan includes WooCommerce Basic.
+* WooCommerce Pro gating for variations, attributes, and product relations.
+* Server-issued capability lease with fail-closed behavior after expiry.
+* Resumable initial synchronization in small batches with token-based locking.
 * Manager-controlled event selection: new products, product details, price, stock, variations, categories/tags/brands/attributes, related products, and deleted/restored products.
-* Local queue with retry, so product updates are not lost when a temporary connection issue occurs.
+* Latest-state local queue with retry: repeated changes to the same product, post, or taxonomy replace the queued payload instead of creating an unbounded event backlog.
+* Queue and synchronization-state screens for queued, sending, failed, dropped, accepted, and never-queued objects.
+* Stable object identity based on WordPress/WooCommerce IDs; permalink changes send the new canonical URL without creating duplicate knowledge objects.
 * Self-runner and WP-Cron fallback for sending queued updates.
 * Signed requests using HMAC headers. Tokens are not accepted in URLs.
 * Health check and diagnostic report for support.
@@ -38,7 +44,7 @@ Main features:
 2. Upload the plugin ZIP file and activate it. WooCommerce is optional unless you need product sync features.
 3. Go to Settings > MetisBot.
 4. Use the Setup Wizard and enter the pairing code from the MetisBot panel.
-5. Review Widget, WooCommerce, Webhooks, Health Check, Cron Help, and Language tabs. The WooCommerce tab can be ignored on non-store sites.
+5. Review Dashboard, WordPress Content, Products, Chat Widget, Synchronization, Diagnostics, Advanced, and Language. Each locked feature shows whether the plan, MetisBot panel, WordPress setting, or secure delivery configuration is blocking it.
 
 == Frequently Asked Questions ==
 
@@ -52,7 +58,7 @@ No. Private endpoints accept tokens only through the X-MetisBot-Key header or Au
 
 = Can I choose which product changes are sent? =
 
-Yes. In the Webhooks tab, the store manager can choose which events are sent, including price changes, stock changes, new products, deleted products, variations, taxonomy changes, and related products.
+Yes. In the Synchronization tab, the store manager can choose which events are sent, including price, stock, new products, deleted products, URL changes, variations, taxonomy changes, and related products. Each unavailable option shows why it is locked.
 
 = What happens if the site cannot reach MetisBot for a short time? =
 
@@ -60,7 +66,7 @@ The plugin stores webhook events in a local queue and retries them. If the same 
 
 = What if WP-Cron is disabled? =
 
-Use the Cron Help tab. It shows server cron examples for cPanel, DirectAdmin, VPS, and PHP-only hosting panels.
+Use the Advanced tab. It shows server cron examples for cPanel, DirectAdmin, VPS, and PHP-only hosting panels.
 
 = Is the plugin compatible with WooCommerce HPOS? =
 
@@ -72,19 +78,52 @@ English, Persian, and French are available. The language can be set to automatic
 
 == Privacy ==
 
-When enabled, the plugin sends connector health information to the MetisBot platform. If WooCommerce sync is enabled and WooCommerce is active, selected product information can also be sent. The connector token is kept private and is not sent in URLs. Diagnostic reports remove private tokens and keys before export.
+When enabled, the plugin sends connector health information to the MetisBot platform. When the active plan grants WordPress Content Sync, published WordPress content can be sent. When it grants WooCommerce capabilities and WooCommerce is active, selected product information can also be sent. The connector token is kept private and is not sent in URLs. Diagnostic reports remove private tokens and keys before export.
 
 == Screenshots ==
 
-1. Setup wizard for connecting a WordPress site or WooCommerce store to MetisBot.
-2. Widget settings for controlling the chat widget on the storefront.
-3. WooCommerce connection settings and product sync status.
-4. Webhook event selection for choosing which product changes are sent.
-5. Health check and diagnostic report for support.
-6. Cron help with safe server cron examples.
-7. Language selector for English, Persian, and French admin text.
+1. Dashboard with connection, plan, queue, and unsynchronized-item summaries.
+2. Connection page with pairing status and purchased capabilities.
+3. WordPress and WooCommerce feature gates with exact lock reasons.
+4. Synchronization queue with human-readable object, event, and status labels.
+5. Chat widget settings with basic and advanced sections.
+6. Diagnostics and safe support report.
+7. Language selector for complete English, Persian, and French administration text.
 
 == Changelog ==
+
+= 1.8.0 =
+* Added a store-manager dashboard with connection, plan, pending queue, unsynchronized-item, and last-contact summaries.
+* Rebuilt the admin layout with responsive cards, clearer hierarchy, RTL support, mobile layouts, and accessible status badges.
+* Added exact four-stage feature explanations: purchased plan, MetisBot panel policy, local WordPress selection, and secure delivery readiness.
+* Renamed technical controls so WooCommerce and automatic data synchronization switches match their real backend behavior.
+* Moved tokens, endpoints, raw policy JSON, queue internals, and cron details into protected advanced or diagnostic sections.
+* Added human-readable product, post, taxonomy, event, and queue status labels while retaining technical IDs for support.
+* Added manager-facing help on pairing, content selection, queue replacement, retries, widget loading, and diagnostics.
+* Loaded the standard WordPress text domain and regenerated complete Persian and French PO/MO files while preserving the manual language selector.
+* Added confirmation before integration-token regeneration and copy controls for technical connection values.
+* Corrected the English WordPress tab label and translated health, log, status, and event output shown in the administration UI.
+
+= 1.7.0 =
+* Added authoritative connector panel policy in addition to price-plan entitlement and local WordPress settings.
+* Added separate product create, update, price, stock, URL, variation, taxonomy, relation, and delete gates.
+* Added WordPress and WooCommerce taxonomy create/update/delete webhooks with bounded affected-object fan-out.
+* Added object-level latest-wins queue replacement for products, variations, WordPress content, and taxonomy terms.
+* Made queue replacement atomic across concurrent WordPress requests and kept terminal failures out of automatic retry loops until a newer object state arrives.
+* Compacted worker and health snapshots to prevent recursive queue-status growth while preserving central diagnostics.
+* Added persistent synchronization-state tracking and lists for queued, sending, failed, dropped, accepted, and never-queued objects.
+* Added resumable initial taxonomy synchronization.
+* Added stable URL-change handling without using permalinks as object identity.
+* Added platform-side object cursor checks and distributed locks so stale Hangfire jobs cannot overwrite newer product or content state.
+
+= 1.6.0 =
+* Added authoritative price-plan capabilities for WordPress content, WooCommerce Basic, WooCommerce Pro, and order tracking.
+* Added plan-gated synchronization of published posts, pages, and public custom post types.
+* Added resumable initial synchronization for WordPress content and WooCommerce products in bounded batches.
+* Added fail-closed capability leases refreshed through pairing and health responses.
+* Added token-based worker and initial-sync locks.
+* Added platform drop handling for revoked or missing plan capabilities without retry storms.
+* Fixed dotted event names such as product.updated being altered during sanitization.
 
 = 1.5.2 =
 * Kept nonce verification and posted settings parsing in the same admin request handler for stricter static analysis.
@@ -127,6 +166,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
 
 == Upgrade Notice ==
+
+= 1.8.0 =
+Recommended for all users. Replaces the technical administration screens with a multilingual store-manager dashboard while preserving the same plan-gated backend behavior.
 
 = 1.5.2 =
 Final Plugin Check cleanup for admin request verification and real-time queue database operations.

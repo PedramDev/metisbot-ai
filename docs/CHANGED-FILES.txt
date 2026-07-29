@@ -1,0 +1,10 @@
+metisbot-ai/metisbot-ai.php
+metisbot-ai/readme.txt
+metisbot-ai/assets/admin.css
+metisbot-ai/assets/admin.js
+metisbot-ai/assets/index.php
+metisbot-ai/languages/metisbot-ai.pot
+metisbot-ai/languages/metisbot-ai-fa_IR.po
+metisbot-ai/languages/metisbot-ai-fa_IR.mo
+metisbot-ai/languages/metisbot-ai-fr_FR.po
+metisbot-ai/languages/metisbot-ai-fr_FR.mo
