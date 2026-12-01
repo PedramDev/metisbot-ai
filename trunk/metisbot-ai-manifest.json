@@ -1,7 +1,7 @@
 {
-    "version": "2.0.0",
+    "version": "2.1.0",
     "algorithm": "sha256",
-    "generatedAt": "2026-12-01T02:48:03Z",
+    "generatedAt": "2026-12-01T12:09:29Z",
     "files": {
         "assets/admin.css": "8fa4e38094f86a3e18498697eb6287c9d7ca888d82e947025c95880f9fee8f36",
         "assets/admin.js": "2b3a1a8880b87eaf5939188780b7758695301eac9c04fbe610b7db03e3d9f765",
@@ -13,7 +13,7 @@
         "includes/class-metisbot-ai-platform.php": "48d6e03f41f455f3190578195722c79abc1dd0c5da35561df4a53f7b71e6ea03",
         "includes/class-metisbot-ai-runtime-diagnostics.php": "0be5f830c9cbbd15dec7520fef99d297997902a5b12bfa418143c2183aea7eac",
         "includes/class-metisbot-ai-storage.php": "25c653343e752696e28aef2d66dfc613f6faa4218379902d32e6b60cf798dc76",
-        "includes/class-metisbot-ai-webhook-store.php": "4ec8167cf598efeface77489f2e1adc4f02f7de383d9fac5e7d6d3e2c7d5ec7b",
+        "includes/class-metisbot-ai-webhook-store.php": "d62d98045e4263cfacfe429c539d07576fb0714700e9ed7078b2a35f1e955226",
         "includes/index.php": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1",
         "includes/languages/index.php": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1",
         "includes/languages/strings-ar.php": "b70846a9ef4ef67d0f362fe25fbf58ef7927a08671aaee29c90e622c1fdf255a",
@@ -30,8 +30,8 @@
         "languages/metisbot-ai-fr_FR.po": "cfa893fed9d47e4518acdc761889e9735f9e5c11fe241c4a8e000b2394b126f4",
         "languages/metisbot-ai.pot": "4a52a60d4b3097d0b26949c42e58b41711f4a8c30de09c1e5d6e16a0d0a36de0",
         "license.txt": "966a87aa6b38a3cf92c80ca0fdd2acad9dec4c252c5d8862c421e64c11344e17",
-        "metisbot-ai.php": "efb673281ff105482354c42c4829c625363ab5cae0f62b3eea011f4c0b575011",
-        "readme.txt": "1c8961157a4811e2d78e03e8a1d3cf187ae53df082d8a617be21d0c5b42c97b7",
+        "metisbot-ai.php": "063eb2f8f07547728b5eb25e45fce35edc403ced166d8dc190cefa8744fab5a0",
+        "readme.txt": "d8f8bfa9ecf481ec755e56e4b5c6b11abe1fe666fb82ea74cd2d094fa1285880",
         "uninstall.php": "15ee9be3d7b36292852393956f6c375bbd91a6472e187273a9e2f9f85f9419ca"
     }
 }

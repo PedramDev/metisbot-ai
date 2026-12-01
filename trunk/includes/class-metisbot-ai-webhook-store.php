@@ -271,7 +271,11 @@ final class MetisBot_AI_Webhook_Store
         if (!self::effective_woocommerce_enabled($options) || !self::product_event_enabled($options, $event_name)) {
             return false;
         }
-        if (($post_type === 'product_variation' || strpos((string) $event_name, 'variation') !== false || strpos((string) $event_name, 'related') !== false) && !self::capability_enabled($options, 'woocommerce_pro')) {
+        if ($post_type === 'product_variation') {
+            // 2.1: variations are queued inside their parent product (product.variation_changed), never on their own.
+            return false;
+        }
+        if (strpos((string) $event_name, 'related') !== false && !self::capability_enabled($options, 'woocommerce_pro')) {
             return false;
         }
         if ($post_type === 'product_variation' && !self::product_event_enabled($options, 'product.variation_changed')) {

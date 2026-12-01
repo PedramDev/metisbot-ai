@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 2.0.0
+Stable tag: 2.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -25,7 +25,7 @@ Main features:
 * Triple-gated synchronization of published WordPress posts, pages, public custom post types, and public taxonomies: active plan, MetisBot panel policy, and local WordPress switches. Password-protected posts are never sent.
 * Readable content for the assistant: block-editor markup and shortcode tags are removed, and Elementor pages are read from their builder data.
 * Optional WooCommerce product update webhooks when WooCommerce is active and the plan includes WooCommerce Basic.
-* WooCommerce Pro gating for variations, attributes, and product relations.
+* WooCommerce Basic sends simple and variable products with their attributes and variations; WooCommerce Pro adds related products.
 * Server-issued capability lease with fail-closed behavior after expiry.
 * Resumable initial synchronization in small batches with token-based locking.
 * Manager-controlled event selection: new products, product details, price, stock, variations, categories/tags/brands/attributes, related products, and deleted/restored products.
@@ -123,6 +123,11 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 7. Persian manager UI with simplified primary navigation and technical controls kept secondary.
 
 == Changelog ==
+
+= 2.1.0 =
+* WooCommerce: a variable product is sent with all its variations (price, sale price, stock, SKU, image and attribute values of each), so the MetisBot product catalog gets the whole product in one update. A variation change or deletion sends its parent product.
+* WooCommerce: attributes say whether they are used for variations and whether they are visible; products say whether stock is managed.
+* Variations and attributes no longer need the WooCommerce Pro plan; only related products do.
 
 = 2.0.0 =
 * Connection: pairing and signed requests follow the current MetisBot platform contract (pairing exchange, connector token, integration id header). Earlier versions can no longer pair.
@@ -289,6 +294,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
 
 == Upgrade Notice ==
+
+= 2.1.0 =
+Required for the MetisBot product catalog: variable products are sent with their variations.
 
 = 2.0.0 =
 Required to connect to MetisBot. Fixes synchronization on MySQL/MariaDB and adds five admin languages. After updating, pair the site again with a new code from your MetisBot panel.
