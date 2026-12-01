@@ -68,11 +68,13 @@ test_case('woocommerce pro capability governs every Pro-only event gate without 
         assert_true(invoke_private($c, 'get_feature_gate_state', array($feature, $options))['plan'], $feature);
     }
     $options['capabilities']['woocommerce_pro'] = false;
-    foreach (array('variation_changed', 'related_changed') as $feature) {
+    foreach (array('related_changed') as $feature) {
         $state = invoke_private($c, 'get_feature_gate_state', array($feature, $options));
         assert_false($state['plan'], $feature);
         assert_false($state['active'], $feature);
     }
+    // 2.1: variation changes are a WooCommerce Basic feature (variations travel inside their parent product).
+    assert_true(invoke_private($c, 'get_feature_gate_state', array('variation_changed', $options))['plan'], 'variation_changed');
     // Basic product access remains independently governed by Woo Basic.
     metisbot_test_set_owned(MetisBot_AI_Connector::OPTION_NAME, $options, false);
     assert_true($c->rest_product_permission_check(ccd_request('GET', '/metisbot/v1/products')) === true);

@@ -40,7 +40,7 @@ test_case('product AI payload exposes only the documented product synchronizatio
     $c=dmd_reset();$GLOBALS['wc_products'][21]=new WC_Product(21,array('sku'=>'SKU-21','price'=>'100','regular_price'=>'120','sale_price'=>'90'));
     metisbot_test_wp_post(21,'product');
     $payload=invoke_private($c,'map_product_for_ai',array($GLOBALS['wc_products'][21]));
-    $expected=array('id','parent_id','parent_name','name','slug','permalink','type','status','modified_gmt','short_description','description','sku','price','regular_price','sale_price','currency','on_sale','stock_status','stock_quantity','related_ids','upsell_ids','cross_sell_ids','images','attributes','categories','tags');
+    $expected=array('id','parent_id','parent_name','name','slug','permalink','type','status','modified_gmt','short_description','description','sku','price','regular_price','sale_price','currency','on_sale','stock_status','stock_quantity','manage_stock','related_ids','upsell_ids','cross_sell_ids','images','attributes','categories','tags');
     assert_same($expected,array_keys($payload));
     foreach(array('api_key','integration_token','order_key','billing_email','password','meta_data') as $forbidden)assert_false(array_key_exists($forbidden,$payload));
 });

@@ -8,7 +8,7 @@ $features=array(
  'price_changed'=>array('cap'=>'woocommerce_basic','policy'=>'price_changed_enabled','local'=>array('woo_endpoint_enabled','webhook_event_price_changed')),
  'stock_changed'=>array('cap'=>'woocommerce_basic','policy'=>'stock_changed_enabled','local'=>array('woo_endpoint_enabled','webhook_event_stock_changed')),
  'product_url_changed'=>array('cap'=>'woocommerce_basic','policy'=>'product_url_changed_enabled','local'=>array('woo_endpoint_enabled','webhook_event_product_url_changed')),
- 'variation_changed'=>array('cap'=>'woocommerce_pro','policy'=>'variation_changed_enabled','local'=>array('woo_endpoint_enabled','webhook_event_variation_changed')),
+ 'variation_changed'=>array('cap'=>'woocommerce_basic','policy'=>'variation_changed_enabled','local'=>array('woo_endpoint_enabled','webhook_event_variation_changed')),
  'related_changed'=>array('cap'=>'woocommerce_pro','policy'=>'related_changed_enabled','local'=>array('woo_endpoint_enabled','webhook_event_related_changed')),
 );
 foreach($features as $feature=>$def){

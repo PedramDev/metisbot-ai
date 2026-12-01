@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.0.0
+ * Version: 2.1.0
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.0.0');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.0');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.0.0';
+    const VERSION = '2.1.0';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -68,6 +68,9 @@ final class MetisBot_AI_Connector
     const HEALTH_TRANSIENT_PREFIX = 'metisbot_ai_health_';
 
     private static $instance = null;
+
+    /** Variation ids being deleted right now (left out of their parent's payload). */
+    private $variations_being_deleted = array();
     private $remote_log_guard = false;
     private $woocommerce_hooks_registered = false;
 
@@ -1049,7 +1052,7 @@ final class MetisBot_AI_Connector
         }
 
         if (empty($capabilities['woocommerce_pro'])) {
-            $options['webhook_event_variation_changed'] = '0';
+            // 2.1: variations travel inside their parent product with WooCommerce Basic; only related products are Pro.
             $options['webhook_event_related_changed'] = '0';
         }
 
@@ -1235,7 +1238,6 @@ final class MetisBot_AI_Connector
                 $output[$event_option] = $woo_allowed && $checked($event_option) ? '1' : '0';
             }
             if (!$this->capability_enabled('woocommerce_pro', $output)) {
-                $output['webhook_event_variation_changed'] = '0';
                 $output['webhook_event_related_changed'] = '0';
             }
 
@@ -1568,7 +1570,7 @@ final class MetisBot_AI_Connector
             'price_changed' => array('capability' => 'woocommerce_basic', 'policy' => 'price_changed_enabled', 'local' => array('woo_endpoint_enabled', 'webhook_event_price_changed'), 'woo' => true),
             'stock_changed' => array('capability' => 'woocommerce_basic', 'policy' => 'stock_changed_enabled', 'local' => array('woo_endpoint_enabled', 'webhook_event_stock_changed'), 'woo' => true),
             'product_url_changed' => array('capability' => 'woocommerce_basic', 'policy' => 'product_url_changed_enabled', 'local' => array('woo_endpoint_enabled', 'webhook_event_product_url_changed'), 'woo' => true),
-            'variation_changed' => array('capability' => 'woocommerce_pro', 'policy' => 'variation_changed_enabled', 'local' => array('woo_endpoint_enabled', 'webhook_event_variation_changed'), 'woo' => true),
+            'variation_changed' => array('capability' => 'woocommerce_basic', 'policy' => 'variation_changed_enabled', 'local' => array('woo_endpoint_enabled', 'webhook_event_variation_changed'), 'woo' => true),
             'related_changed' => array('capability' => 'woocommerce_pro', 'policy' => 'related_changed_enabled', 'local' => array('woo_endpoint_enabled', 'webhook_event_related_changed'), 'woo' => true),
         );
         $definition = isset($map[$feature]) ? $map[$feature] : $map['wordpress_content'];
@@ -2322,7 +2324,7 @@ final class MetisBot_AI_Connector
         if (empty($subscriptions[$key])) {
             return false;
         }
-        if (in_array($key, array('variation_changed', 'related_changed'), true)
+        if ($key === 'related_changed'
             && !$this->capability_enabled('woocommerce_pro', $options)) {
             return false;
         }
@@ -3259,8 +3261,14 @@ final class MetisBot_AI_Connector
             }
 
             $options = $this->get_options();
-            if ($product instanceof WC_Product_Variation && !$this->capability_enabled('woocommerce_pro', $options)) {
-                return new WP_Error('metisbot_ai_product_plan_locked', 'Product variations require WooCommerce Pro.', array('status' => 403));
+            if ($product instanceof WC_Product_Variation) {
+                // 2.1: the catalog takes variations inside their parent product.
+                $parent = wc_get_product(absint($product->get_parent_id()));
+                if (!$parent) {
+                    return new WP_Error('metisbot_ai_product_not_found', 'Product not found.', array('status' => 404));
+                }
+                $product = $parent;
+                $product_id = absint($product->get_id());
             }
             if ($options['woo_include_unpublished'] !== '1' && get_post_status($product_id) !== 'publish') {
                 return new WP_Error('metisbot_ai_product_not_found', 'Product not found.', array('status' => 404));
@@ -3419,9 +3427,6 @@ final class MetisBot_AI_Connector
         $product_id = $product->get_id();
         $is_variation = $product instanceof WC_Product_Variation;
         $woo_pro = $this->capability_enabled('woocommerce_pro');
-        if ($is_variation && !$woo_pro) {
-            return null;
-        }
         $parent_id = $is_variation ? (int) $product->get_parent_id() : 0;
         $parent_product = $parent_id ? wc_get_product($parent_id) : null;
         $taxonomy_source_id = $parent_id ?: $product_id;
@@ -3518,10 +3523,13 @@ final class MetisBot_AI_Connector
                 }
 
                 $attributes[] = array(
-                    'id'      => method_exists($attribute, 'get_id') && is_scalar($attribute->get_id()) ? absint($attribute->get_id()) : 0,
-                    'name'    => $name,
-                    'slug'    => $attribute_slug,
-                    'options' => array_values(array_filter($attr_options, 'strlen')),
+                    'id'        => method_exists($attribute, 'get_id') && is_scalar($attribute->get_id()) ? absint($attribute->get_id()) : 0,
+                    'name'      => $name,
+                    'slug'      => $attribute_slug,
+                    'options'   => array_values(array_filter($attr_options, 'strlen')),
+                    'variation' => method_exists($attribute, 'get_variation') ? (bool) $attribute->get_variation() : false,
+                    'visible'   => method_exists($attribute, 'get_visible') ? (bool) $attribute->get_visible() : true,
+                    'position'  => method_exists($attribute, 'get_position') && is_scalar($attribute->get_position()) ? absint($attribute->get_position()) : 0,
                 );
             }
         }
@@ -3570,6 +3578,7 @@ final class MetisBot_AI_Connector
             'on_sale'           => (bool) $product->is_on_sale(),
             'stock_status'      => $string_value($product->get_stock_status()),
             'stock_quantity'    => $product->managing_stock() ? $numeric_or_null($product->get_stock_quantity()) : null,
+            'manage_stock'      => (bool) $product->managing_stock(),
             'related_ids'       => $int_list(wc_get_related_products($related_source_id, 10)),
             'upsell_ids'        => $parent_product ? $int_list($parent_product->get_upsell_ids()) : $int_list($product->get_upsell_ids()),
             'cross_sell_ids'    => $parent_product ? $int_list($parent_product->get_cross_sell_ids()) : $int_list($product->get_cross_sell_ids()),
@@ -3579,16 +3588,98 @@ final class MetisBot_AI_Connector
             'tags'              => $tags,
         );
 
+        // 2.1 (MetisBot product catalog): a variable product carries its variations, so one payload is one whole
+        // catalog product with every variant, whatever the plan (WooCommerce Basic).
+        if (!$is_variation && $string_value($product->get_type()) === 'variable') {
+            $payload['variations'] = $this->map_variations_for_ai($product);
+        }
+
         if (!$woo_pro) {
-            $payload['parent_id'] = null;
-            $payload['parent_name'] = '';
             $payload['related_ids'] = array();
             $payload['upsell_ids'] = array();
             $payload['cross_sell_ids'] = array();
-            $payload['attributes'] = array();
         }
 
         return $payload;
+    }
+
+    /**
+     * The variations of a variable product for the MetisBot catalog (at most 250, the catalog limit). A variation being
+     * deleted right now (before_delete_post) is left out. An empty option means "any value" of that attribute.
+     */
+    private function map_variations_for_ai($product)
+    {
+        $string_value = static function ($value) {
+            return is_scalar($value) ? (string) $value : '';
+        };
+        $children = method_exists($product, 'get_children') ? $product->get_children() : array();
+        $variations = array();
+        foreach (is_array($children) ? $children : array() as $child_id) {
+            $child_id = is_scalar($child_id) ? absint($child_id) : 0;
+            if (!$child_id || isset($this->variations_being_deleted[$child_id])) {
+                continue;
+            }
+            if (count($variations) >= 250) {
+                break;
+            }
+            $variation = wc_get_product($child_id);
+            if (!$variation || !($variation instanceof WC_Product_Variation)) {
+                continue;
+            }
+            $status = get_post_status($child_id);
+            if ($status === 'trash') {
+                continue;
+            }
+
+            $attributes = array();
+            foreach ((array) $variation->get_variation_attributes() as $raw_name => $raw_value) {
+                $taxonomy = is_scalar($raw_name) ? str_replace('attribute_', '', (string) $raw_name) : '';
+                if ($taxonomy === '') {
+                    continue;
+                }
+                $value = is_scalar($raw_value) ? (string) $raw_value : '';
+                if ($value !== '' && taxonomy_exists($taxonomy)) {
+                    $term = get_term_by('slug', $value, $taxonomy);
+                    if ($term && !is_wp_error($term) && isset($term->name) && is_scalar($term->name)) {
+                        $value = (string) $term->name;
+                    }
+                }
+                $label = $string_value(wc_attribute_label($taxonomy));
+                $attributes[] = array('name' => $label !== '' ? $label : $taxonomy, 'slug' => $taxonomy, 'option' => $value);
+            }
+
+            $image = null;
+            $image_id = $variation->get_image_id();
+            if ($image_id && $image_id !== $product->get_image_id()) {
+                $src = wp_get_attachment_image_url($image_id, 'full');
+                if ($src) {
+                    $image = array(
+                        'id'  => (int) $image_id,
+                        'src' => esc_url_raw($src),
+                        'alt' => $string_value(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
+                    );
+                }
+            }
+
+            $quantity = $variation->get_stock_quantity();
+            $variations[] = array(
+                'id'             => (int) $child_id,
+                'sku'            => $string_value($variation->get_sku()),
+                'status'         => $string_value($status),
+                'price'          => $string_value($variation->get_price()),
+                'regular_price'  => $string_value($variation->get_regular_price()),
+                'sale_price'     => $string_value($variation->get_sale_price()),
+                'on_sale'        => (bool) $variation->is_on_sale(),
+                'stock_status'   => $string_value($variation->get_stock_status()),
+                'manage_stock'   => (bool) $variation->managing_stock(),
+                'stock_quantity' => $variation->managing_stock() && is_numeric($quantity) ? (int) $quantity : null,
+                'purchasable'    => method_exists($variation, 'is_purchasable') ? (bool) $variation->is_purchasable() : true,
+                'menu_order'     => method_exists($variation, 'get_menu_order') ? (int) $variation->get_menu_order() : 0,
+                'image'          => $image,
+                'attributes'     => $attributes,
+            );
+        }
+        return $variations;
     }
 
     private function is_woocommerce_active()
@@ -4283,9 +4374,7 @@ final class MetisBot_AI_Connector
 
             if (empty($state['product_done']) && $this->effective_woocommerce_enabled($options) && $this->is_woocommerce_active()) {
                 $post_types = array('product');
-                if ($this->capability_enabled('woocommerce_pro', $options) && $this->is_webhook_subscription_enabled('variation_changed')) {
-                    $post_types[] = 'product_variation';
-                }
+                // 2.1: variations are sent inside their parent product, never on their own.
                 $query = new WP_Query(array(
                     'post_type' => $post_types,
                     'post_status' => $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish'),
@@ -4608,8 +4697,22 @@ final class MetisBot_AI_Connector
         if (!$this->effective_woocommerce_enabled()) {
             return false;
         }
-        if ((strpos($event_name, 'variation') !== false || strpos($event_name, 'related') !== false) && !$this->capability_enabled('woocommerce_pro')) {
+        if (strpos($event_name, 'related') !== false && !$this->capability_enabled('woocommerce_pro')) {
             return false;
+        }
+        // 2.1 (MetisBot product catalog): a variation is never sent on its own. Its change sends the parent product,
+        // which carries every variation, as product.variation_changed.
+        if (get_post_type(absint($product_id)) === 'product_variation') {
+            $parent_id = absint(wp_get_post_parent_id(absint($product_id)));
+            if (!$parent_id && $this->is_woocommerce_active()) {
+                $variation = wc_get_product(absint($product_id));
+                $parent_id = $variation && method_exists($variation, 'get_parent_id') ? absint($variation->get_parent_id()) : 0;
+            }
+            if (!$parent_id || get_post_type($parent_id) !== 'product') {
+                return false;
+            }
+            $product_id = $parent_id;
+            $event_name = 'product.variation_changed';
         }
         if (class_exists('MetisBot_AI_Webhook_Store')) {
             $product_payload = null;
@@ -4687,6 +4790,19 @@ final class MetisBot_AI_Connector
         $post_id = absint($post_id);
         if (!$post_id || !in_array(get_post_type($post_id), array('product', 'product_variation'), true)) {
             return;
+        }
+
+        if (get_post_type($post_id) === 'product_variation') {
+            // 2.1: a deleted variation changes its parent product, which is sent without it.
+            if (!$this->is_webhook_subscription_enabled('variation_changed')) {
+                return;
+            }
+            $this->variations_being_deleted[$post_id] = true;
+            try {
+                return $this->enqueue_dedicated_product_event('product.variation_changed', $post_id, 'woo-variation-delete-hook');
+            } finally {
+                unset($this->variations_being_deleted[$post_id]);
+            }
         }
 
         if (!$this->is_webhook_subscription_enabled('product_deleted')) {
