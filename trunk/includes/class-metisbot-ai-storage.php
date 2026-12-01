@@ -217,7 +217,8 @@ final class MetisBot_AI_Storage
             return $default;
         }
         $expires = isset($row['expires_at_gmt']) && is_scalar($row['expires_at_gmt']) ? trim((string) $row['expires_at_gmt']) : '';
-        if ($expires !== '' && $expires <= gmdate('Y-m-d H:i:s')) {
+        // A zero date (written by 1.9.8 for "no expiry") means no expiry, never "already expired".
+        if ($expires !== '' && strpos($expires, '0000-00-00') !== 0 && $expires <= gmdate('Y-m-d H:i:s')) {
             return $default;
         }
         return self::decode_value($row['state_value'], $default);
@@ -408,9 +409,11 @@ final class MetisBot_AI_Storage
         $now = gmdate('Y-m-d H:i:s');
         self::begin_db_operation();
         if ($table === self::runtime_table()) {
+            // wpdb::prepare() turns a NULL argument into '', which MySQL/MariaDB (WordPress runs without
+            // NO_ZERO_DATE) stores as 0000-00-00 00:00:00. NULLIF keeps "no expiry" as a real NULL.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Metis-owned runtime-state upsert.
             $result = $wpdb->query($wpdb->prepare(
-                'INSERT INTO %i (state_key, state_value, expires_at_gmt, updated_at_gmt) VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE state_value = VALUES(state_value), expires_at_gmt = VALUES(expires_at_gmt), updated_at_gmt = VALUES(updated_at_gmt)',
+                "INSERT INTO %i (state_key, state_value, expires_at_gmt, updated_at_gmt) VALUES (%s, %s, NULLIF(%s, ''), %s) ON DUPLICATE KEY UPDATE state_value = VALUES(state_value), expires_at_gmt = VALUES(expires_at_gmt), updated_at_gmt = VALUES(updated_at_gmt)",
                 $table,
                 $key,
                 $encoded,

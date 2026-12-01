@@ -117,7 +117,25 @@ final class MetisBot_AI_Lock
             self::$last_failure_was_db_error = true;
             return false;
         }
-        return (int) $updated === 1;
+        if ((int) $updated === 1) {
+            return true;
+        }
+        // MySQL/MariaDB report 0 affected rows when the new values equal the stored ones, which is
+        // what a renewal in the same second as the acquire writes. The lease is still ours when the
+        // row with our token exists and has not expired.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Ownership check on a Metis-owned lease.
+        $owned = $wpdb->get_var($wpdb->prepare(
+            'SELECT COUNT(*) FROM %i WHERE lock_key = %s AND token = %s AND expires_at >= %d',
+            MetisBot_AI_Storage::locks_table(),
+            $key,
+            $token,
+            $now
+        ));
+        if (self::db_error_present()) {
+            self::$last_failure_was_db_error = true;
+            return false;
+        }
+        return is_scalar($owned) && (int) $owned === 1;
     }
 
     public static function release($name, $token)
