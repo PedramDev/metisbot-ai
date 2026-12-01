@@ -1,12 +1,11 @@
 <?php
 /**
  * Plugin Name: MetisBot AI Connector
- * Plugin URI: https://metisbot.ai/
- * Description: Connects WordPress content and WooCommerce catalog data to MetisBot according to capabilities issued by the active TopShippingAI price plan.
- * Version: 1.8.1
+ * Plugin URI: https://metisbot.ir/
+ * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
+ * Version: 2.0.0
  * Author: MetisBot
  * Requires at least: 6.2
- * Tested up to: 7.0
  * Requires PHP: 7.4
  * WC requires at least: 7.4
  * WC tested up to: 10.9.3
@@ -23,13 +22,22 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '1.8.1');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.0.0');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
 }
+if (!defined('METISBOT_AI_CONNECTOR_FILE')) {
+    define('METISBOT_AI_CONNECTOR_FILE', __FILE__);
+}
 
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-storage.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-lock.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-runtime-diagnostics.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-circuit-breaker.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-platform.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-build-integrity.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-admin-localization.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-webhook-store.php';
 
 add_action('before_woocommerce_init', function () {
@@ -40,8 +48,10 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '1.8.1';
+    const VERSION = '2.0.0';
     const OPTION_NAME = 'metisbot_ai_connector_options';
+    const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
+    const PLATFORM_URL = 'https://metisbot.ir';
     const LOG_OPTION = 'metisbot_ai_connector_logs';
     const HANDLE = 'metisbot-ai-widget-loader';
     const CRON_HOOK = 'metisbot_ai_send_product_webhook';
@@ -49,6 +59,8 @@ final class MetisBot_AI_Connector
     const HEALTH_REPORT_HOOK = 'metisbot_ai_send_health_report';
     const INITIAL_SYNC_HOOK = 'metisbot_ai_initial_sync_slice';
     const TAXONOMY_FANOUT_HOOK = 'metisbot_ai_taxonomy_fanout_slice';
+    const INITIAL_SYNC_STATE_OPTION = 'metisbot_ai_initial_sync_state';
+    const TAXONOMY_FANOUT_STATE_OPTION = 'metisbot_ai_taxonomy_fanout_state';
     const HEALTH_INTERVAL_SECONDS = 300;
     const WEBHOOK_WORKER_HOOK = MetisBot_AI_Webhook_Store::WORKER_HOOK;
     const WEBHOOK_CLEANUP_HOOK = MetisBot_AI_Webhook_Store::CLEANUP_HOOK;
@@ -81,6 +93,9 @@ final class MetisBot_AI_Connector
         add_action('init', array($this, 'ensure_health_report_schedule'));
         add_action('init', array($this, 'maybe_install_webhook_tables'), 20);
         add_action('init', array($this, 'ensure_webhook_worker_schedule'), 21);
+        add_action('init', array($this, 'maybe_finalize_database_version'), 22);
+        add_action('init', array($this, 'ensure_initial_sync_schedule'), 23);
+        add_action('init', array($this, 'ensure_taxonomy_fanout_schedule'), 24);
 
         add_action('wp_enqueue_scripts', array($this, 'enqueue_widget'));
         add_filter('script_loader_tag', array($this, 'filter_widget_script_tag'), 10, 3);
@@ -111,9 +126,13 @@ final class MetisBot_AI_Connector
         add_action(self::WEBHOOK_CLEANUP_HOOK, array($this, 'cleanup_webhook_logs'));
     }
 
+    /**
+     * Kept for the init hook contract. Admin text comes from the built-in language packs
+     * (MetisBot_AI_Admin_Localization), and WordPress loads any translation of the plugin
+     * header itself, so there is no gettext catalog to load (WordPress 4.6+).
+     */
     public function load_textdomain()
     {
-        load_plugin_textdomain('metisbot-ai', false, dirname(plugin_basename(__FILE__)) . '/languages');
     }
 
     /**
@@ -182,20 +201,21 @@ final class MetisBot_AI_Connector
 
     public function ensure_health_report_schedule()
     {
-        $this->ensure_single_cron_event(self::HEALTH_REPORT_HOOK, 60);
+        return $this->ensure_single_cron_event(self::HEALTH_REPORT_HOOK, 60);
     }
 
     public function ensure_webhook_worker_schedule()
     {
-        if (class_exists('MetisBot_AI_Webhook_Store')) {
-            MetisBot_AI_Webhook_Store::schedule_events();
+        if (!class_exists('MetisBot_AI_Webhook_Store')) {
+            return false;
         }
+        return MetisBot_AI_Webhook_Store::schedule_events();
     }
 
     private function ensure_single_cron_event($hook, $delay_seconds)
     {
         if (!function_exists('wp_get_scheduled_event')) {
-            return;
+            return false;
         }
 
         $event = wp_get_scheduled_event($hook);
@@ -205,13 +225,26 @@ final class MetisBot_AI_Connector
         // which produces invalid_schedule errors. Convert those old events to
         // one-shot self-rescheduling events.
         if ($event && !empty($event->schedule)) {
-            wp_clear_scheduled_hook($hook);
+            $cleared = wp_clear_scheduled_hook($hook);
+            if ($cleared === false || is_wp_error($cleared)) {
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::increment('scheduler_failures');
+                }
+                return false;
+            }
             $event = false;
         }
 
         if (!$event) {
-            wp_schedule_single_event(time() + max(30, absint($delay_seconds)), $hook);
+            $scheduled = wp_schedule_single_event(time() + max(30, absint($delay_seconds)), $hook);
+            if ($scheduled === false || is_wp_error($scheduled)) {
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::increment('scheduler_failures');
+                }
+                return false;
+            }
         }
+        return true;
     }
 
     public function maybe_install_webhook_tables()
@@ -221,29 +254,79 @@ final class MetisBot_AI_Connector
         }
     }
 
+    public function maybe_finalize_database_version()
+    {
+        if (!class_exists('MetisBot_AI_Webhook_Store')) {
+            return;
+        }
+        if (!class_exists('MetisBot_AI_Storage') || MetisBot_AI_Storage::maybe_install() === false) {
+            return false;
+        }
+        $schema_version_raw = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY, '');
+        $schema_version = is_scalar($schema_version_raw) ? trim((string) $schema_version_raw) : '';
+        if ($schema_version !== MetisBot_AI_Webhook_Store::DB_VERSION) {
+            return false;
+        }
+        $db_version_raw = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, '');
+        $db_version = is_scalar($db_version_raw) ? trim((string) $db_version_raw) : '';
+        if ($db_version !== self::VERSION) {
+            return MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, self::VERSION);
+        }
+        return true;
+    }
+
     public static function activate()
     {
-        $options = get_option(self::OPTION_NAME);
+        if (!class_exists('MetisBot_AI_Storage') || MetisBot_AI_Storage::maybe_install() === false) {
+            return false;
+        }
+        $options = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array());
         if (!is_array($options)) {
             $options = array();
         }
 
         $options = array_merge(self::default_options(), $options);
-
-        if (empty($options['integration_token'])) {
+        unset($options['server_url']);
+        foreach (array('webhook_url', 'remote_log_url', 'remote_health_url') as $endpoint_key) {
+            if (!empty($options[$endpoint_key])) {
+                $canonical_endpoint = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::endpoint($options[$endpoint_key]) : '';
+                $options[$endpoint_key] = $canonical_endpoint !== '' ? $canonical_endpoint : '';
+            }
+        }
+        $integration_token = isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '';
+        if ($integration_token === '') {
             $options['integration_token'] = self::generate_token();
+        } else {
+            $options['integration_token'] = $integration_token;
         }
 
-        update_option(self::OPTION_NAME, $options, false);
-        set_transient(self::SETUP_REDIRECT_TRANSIENT, '1', 60);
-
-        wp_clear_scheduled_hook(self::HEALTH_REPORT_HOOK);
-        wp_schedule_single_event(time() + 60, self::HEALTH_REPORT_HOOK);
+        if (!MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, $options)) {
+            return false;
+        }
 
         if (class_exists('MetisBot_AI_Webhook_Store')) {
-            MetisBot_AI_Webhook_Store::install();
-            MetisBot_AI_Webhook_Store::schedule_events();
+            $store_installed = MetisBot_AI_Webhook_Store::maybe_install();
+            if ($store_installed === false) {
+                return false;
+            }
+            $schema_version_raw = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY, '');
+            $schema_version = is_scalar($schema_version_raw) ? trim((string) $schema_version_raw) : '';
+            if ($schema_version !== MetisBot_AI_Webhook_Store::DB_VERSION) {
+                return false;
+            }
+            if (!MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, self::VERSION)) {
+                return false;
+            }
         }
+
+        if (!MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY, '1', 60)) { return false; }
+        wp_clear_scheduled_hook(self::HEALTH_REPORT_HOOK);
+        $health_scheduled = self::instance()->ensure_health_report_schedule();
+        $store_scheduled = true;
+        if (class_exists('MetisBot_AI_Webhook_Store')) {
+            $store_scheduled = MetisBot_AI_Webhook_Store::schedule_events();
+        }
+        return $health_scheduled && $store_scheduled;
     }
 
     public static function deactivate()
@@ -261,9 +344,16 @@ final class MetisBot_AI_Connector
 
     public static function uninstall()
     {
-        delete_option(self::OPTION_NAME);
-        delete_option(self::LOG_OPTION);
-        delete_option('metisbot_ai_initial_sync_state');
+        self::deactivate();
+        if (class_exists('MetisBot_AI_Lock')) {
+            MetisBot_AI_Lock::delete_all();
+        }
+        if (class_exists('MetisBot_AI_Webhook_Store')) {
+            MetisBot_AI_Webhook_Store::unschedule_events();
+        }
+        if (class_exists('MetisBot_AI_Storage')) {
+            MetisBot_AI_Storage::uninstall();
+        }
     }
 
     public static function default_options()
@@ -271,7 +361,6 @@ final class MetisBot_AI_Connector
         return array(
             'ui_language'              => 'auto',
             'widget_enabled'           => '0',
-            'server_url'               => '',
             'pairing_code'            => '',
             'setup_completed'         => '0',
             'api_key'                  => '',
@@ -285,6 +374,7 @@ final class MetisBot_AI_Connector
             'wordpress_taxonomy_sync_enabled' => '0',
             'woo_endpoint_enabled'     => '0',
             'integration_token'        => '',
+            'integration_account_id'   => '',
             'woo_include_unpublished'  => '0',
             'webhook_enabled'          => '0',
             'webhook_url'              => '',
@@ -344,7 +434,6 @@ final class MetisBot_AI_Connector
             'webhook_event_variation_changed' => '1',
             'webhook_event_taxonomy_changed' => '1',
             'webhook_event_related_changed' => '1',
-            'delta_sync_window_minutes' => '5',
             'log_level'                => 'error',
         );
     }
@@ -364,65 +453,349 @@ final class MetisBot_AI_Connector
 
     private function get_options()
     {
-        $options = get_option(self::OPTION_NAME, array());
+        $options = class_exists('MetisBot_AI_Storage') ? MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array()) : array();
         if (!is_array($options)) {
             $options = array();
         }
 
-        return array_merge(self::default_options(), $options);
+        $defaults = self::default_options();
+        $options = array_merge($defaults, $options);
+        $changed = false;
+
+        foreach (array('capabilities', 'remote_policy') as $structured_key) {
+            $raw_structured = isset($options[$structured_key]) && is_array($options[$structured_key]) ? $options[$structured_key] : array();
+            $safe_structured = $defaults[$structured_key];
+            foreach (array_keys($safe_structured) as $allowed_key) {
+                if (array_key_exists($allowed_key, $raw_structured) && (is_scalar($raw_structured[$allowed_key]) || is_bool($raw_structured[$allowed_key]) || $raw_structured[$allowed_key] === null)) {
+                    $safe_structured[$allowed_key] = $raw_structured[$allowed_key];
+                }
+            }
+            if ($options[$structured_key] !== $safe_structured) {
+                $options[$structured_key] = $safe_structured;
+                $changed = true;
+            }
+        }
+        $safe_platform_status = $this->sanitize_platform_status(isset($options['last_platform_status']) && is_array($options['last_platform_status']) ? $options['last_platform_status'] : array());
+        if ($options['last_platform_status'] !== $safe_platform_status) {
+            $options['last_platform_status'] = $safe_platform_status;
+            $changed = true;
+        }
+        foreach (array('server_url', 'delta_sync_window_minutes') as $legacy_key) {
+            if (array_key_exists($legacy_key, $options)) {
+                unset($options[$legacy_key]);
+                $changed = true;
+            }
+        }
+
+        // Legacy endpoint values may only target the canonical MetisBot origin.
+        // Invalid historical/custom hosts are discarded instead of being retried.
+        foreach (array('webhook_url', 'remote_log_url', 'remote_health_url') as $endpoint_key) {
+            if (empty($options[$endpoint_key])) {
+                continue;
+            }
+            $canonical_endpoint = $this->sanitize_platform_endpoint($options[$endpoint_key]);
+            if ($canonical_endpoint === '') {
+                $options[$endpoint_key] = '';
+                $changed = true;
+            } elseif ($canonical_endpoint !== $options[$endpoint_key]) {
+                $options[$endpoint_key] = $canonical_endpoint;
+                $changed = true;
+            }
+        }
+
+        if ($changed) {
+            $this->persist_option_verified(self::OPTION_NAME, $options, false);
+        }
+        return $options;
+    }
+
+    /** Persist a legacy-named internal value into canonical Metis tables. */
+    private function persist_option_verified($name, $value, $autoload = false)
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return false;
+        }
+        $missing = new stdClass();
+        $current = $missing;
+        $ok = false;
+        if ($name === self::OPTION_NAME) {
+            $current = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, $missing);
+            $ok = $current !== $missing && $current === $value
+                ? true
+                : MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, $value);
+        } elseif ($name === self::LOG_OPTION) {
+            $current = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, $missing);
+            $ok = $current !== $missing && $current === $value
+                ? true
+                : MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, $value);
+        } elseif ($name === self::INITIAL_SYNC_STATE_OPTION) {
+            $current = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, $missing);
+            $ok = $current !== $missing && $current === $value
+                ? true
+                : MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, $value);
+        } elseif ($name === self::TAXONOMY_FANOUT_STATE_OPTION) {
+            $current = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::TAXONOMY_FANOUT_STATE_KEY, $missing);
+            $ok = $current !== $missing && $current === $value
+                ? true
+                : MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::TAXONOMY_FANOUT_STATE_KEY, $value);
+        }
+        if (!$ok && class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('db_failures');
+        }
+        return $ok;
+    }
+
+    private function delete_option_verified($name)
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return false;
+        }
+        if ($name === self::LOG_OPTION) {
+            return MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY);
+        }
+        if ($name === self::INITIAL_SYNC_STATE_OPTION) {
+            return MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY);
+        }
+        if ($name === self::TAXONOMY_FANOUT_STATE_OPTION) {
+            return MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::TAXONOMY_FANOUT_STATE_KEY);
+        }
+        if ($name === self::OPTION_NAME) {
+            return MetisBot_AI_Storage::delete_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY);
+        }
+        return false;
+    }
+
+    private function schedule_wp_single_event_verified($hook, $args = array(), $delay = 5)
+    {
+        $args = is_array($args) ? $args : array();
+        if (wp_next_scheduled($hook, $args)) {
+            return true;
+        }
+        return wp_schedule_single_event(time() + max(0, absint($delay)), $hook, $args) !== false;
+    }
+
+    private function initial_sync_state_needs_run($state)
+    {
+        return is_array($state) && !empty($state) && (
+            empty($state['content_done'])
+            || empty($state['product_done'])
+            || empty($state['taxonomy_done'])
+            || !empty($state['completion_pending'])
+        );
+    }
+
+    public function ensure_initial_sync_schedule()
+    {
+        $state = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
+        if (!$this->initial_sync_state_needs_run($state)) {
+            return true;
+        }
+        $ok = $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 5);
+        if (!$ok) {
+            $this->log('error', 'Initial synchronization recovery scheduling failed; durable state remains pending.', array(), false);
+        }
+        return $ok;
+    }
+
+    private function taxonomy_fanout_key($taxonomy, $term_id)
+    {
+        return sanitize_key((string) $taxonomy) . ':' . absint($term_id);
+    }
+
+    private function get_taxonomy_fanout_state()
+    {
+        $raw = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::TAXONOMY_FANOUT_STATE_KEY, array());
+        if (!is_array($raw)) {
+            return array();
+        }
+        $safe = array();
+        foreach ($raw as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $taxonomy = isset($entry['taxonomy']) && is_scalar($entry['taxonomy']) ? sanitize_key((string) $entry['taxonomy']) : '';
+            $term_id = isset($entry['term_id']) && is_scalar($entry['term_id']) ? absint($entry['term_id']) : 0;
+            $page = isset($entry['page']) && is_scalar($entry['page']) ? max(1, absint($entry['page'])) : 1;
+            if ($taxonomy === '' || !$term_id) {
+                continue;
+            }
+            $safe[$this->taxonomy_fanout_key($taxonomy, $term_id)] = array(
+                'taxonomy' => $taxonomy,
+                'term_id' => $term_id,
+                'page' => $page,
+                'updated_at_gmt' => isset($entry['updated_at_gmt']) && is_scalar($entry['updated_at_gmt']) ? sanitize_text_field((string) $entry['updated_at_gmt']) : '',
+            );
+        }
+        return $safe;
+    }
+
+    private function persist_taxonomy_fanout_item($taxonomy, $term_id, $page)
+    {
+        $taxonomy = sanitize_key((string) $taxonomy);
+        $term_id = absint($term_id);
+        $page = max(1, absint($page));
+        if ($taxonomy === '' || !$term_id) {
+            return false;
+        }
+        $state = $this->get_taxonomy_fanout_state();
+        $state[$this->taxonomy_fanout_key($taxonomy, $term_id)] = array(
+            'taxonomy' => $taxonomy,
+            'term_id' => $term_id,
+            'page' => $page,
+            'updated_at_gmt' => gmdate('c'),
+        );
+        return $this->persist_option_verified(self::TAXONOMY_FANOUT_STATE_OPTION, $state, false);
+    }
+
+    private function remove_taxonomy_fanout_item($taxonomy, $term_id)
+    {
+        $state = $this->get_taxonomy_fanout_state();
+        $key = $this->taxonomy_fanout_key($taxonomy, $term_id);
+        if (!isset($state[$key])) {
+            return true;
+        }
+        unset($state[$key]);
+        if (empty($state)) {
+            return $this->delete_option_verified(self::TAXONOMY_FANOUT_STATE_OPTION);
+        }
+        return $this->persist_option_verified(self::TAXONOMY_FANOUT_STATE_OPTION, $state, false);
+    }
+
+    public function ensure_taxonomy_fanout_schedule()
+    {
+        $all_ok = true;
+        foreach ($this->get_taxonomy_fanout_state() as $entry) {
+            $args = array($entry['taxonomy'], $entry['term_id'], $entry['page']);
+            if (!$this->schedule_wp_single_event_verified(self::TAXONOMY_FANOUT_HOOK, $args, 5)) {
+                $all_ok = false;
+            }
+        }
+        if (!$all_ok) {
+            $this->log('error', 'Taxonomy fanout recovery scheduling failed; durable checkpoints remain pending.', array(), false);
+        }
+        return $all_ok;
     }
 
     private function capability_enabled($key, $options = null)
     {
+        $allowed = array('wordpress_content', 'woocommerce_basic', 'woocommerce_pro', 'woocommerce_order_tracking', 'auto_learning');
+        if (!is_string($key) || !in_array($key, $allowed, true)) {
+            return false;
+        }
         $options = $options ? $options : $this->get_options();
         $capabilities = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
-        if (empty($capabilities[$key])) {
+        if (!isset($capabilities[$key]) || $capabilities[$key] !== true) {
             return false;
         }
 
-        $expires = isset($capabilities['expires_at_gmt']) ? strtotime((string) $capabilities['expires_at_gmt'] . ' UTC') : false;
-        return !$expires || $expires >= time();
+        $expires = $this->remote_lease_expiry_timestamp(isset($capabilities['expires_at_gmt']) ? $capabilities['expires_at_gmt'] : '');
+        return $expires !== false && $expires >= time();
     }
 
     private function capability_lease_expired($options = null)
     {
         $options = $options ? $options : $this->get_options();
         $capabilities = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
-        $expires = isset($capabilities['expires_at_gmt']) ? strtotime((string) $capabilities['expires_at_gmt'] . ' UTC') : false;
-        return $expires && $expires < time();
+        $has_enabled_capability = false;
+        foreach (array('wordpress_content', 'woocommerce_basic', 'woocommerce_pro', 'woocommerce_order_tracking', 'auto_learning') as $key) {
+            if (isset($capabilities[$key]) && $capabilities[$key] === true) {
+                $has_enabled_capability = true;
+                break;
+            }
+        }
+        if (!$has_enabled_capability) {
+            return false;
+        }
+        $expires = $this->remote_lease_expiry_timestamp(isset($capabilities['expires_at_gmt']) ? $capabilities['expires_at_gmt'] : '');
+        return $expires === false || $expires < time();
     }
 
     private function remote_policy_enabled($key, $options = null)
     {
+        $allowed = array(
+            'master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled',
+            'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled',
+            'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled',
+            'related_changed_enabled'
+        );
+        if (!is_string($key) || !in_array($key, $allowed, true)) {
+            return false;
+        }
         $options = $options ? $options : $this->get_options();
         $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
-        if (empty($policy['master_enabled']) || empty($policy[$key])) {
+        if (!isset($policy['master_enabled']) || $policy['master_enabled'] !== true || !isset($policy[$key]) || $policy[$key] !== true) {
             return false;
         }
 
-        $expires = isset($policy['expires_at_gmt']) ? strtotime((string) $policy['expires_at_gmt'] . ' UTC') : false;
-        return !$expires || $expires >= time();
+        $expires = $this->remote_lease_expiry_timestamp(isset($policy['expires_at_gmt']) ? $policy['expires_at_gmt'] : '');
+        return $expires !== false && $expires >= time();
     }
 
     private function remote_policy_lease_expired($options = null)
     {
         $options = $options ? $options : $this->get_options();
         $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
-        $expires = isset($policy['expires_at_gmt']) ? strtotime((string) $policy['expires_at_gmt'] . ' UTC') : false;
-        return $expires && $expires < time();
+        if (!isset($policy['master_enabled']) || $policy['master_enabled'] !== true) {
+            return false;
+        }
+        $expires = $this->remote_lease_expiry_timestamp(isset($policy['expires_at_gmt']) ? $policy['expires_at_gmt'] : '');
+        return $expires === false || $expires < time();
+    }
+
+    private function remote_lease_expiry_timestamp($value)
+    {
+        if (!is_scalar($value)) {
+            return false;
+        }
+        $value = trim((string) $value);
+        if ($value === '' || strpos($value, "\0") !== false) {
+            return false;
+        }
+
+        $formats = array('Y-m-d H:i:s', DateTime::ATOM, 'Y-m-d\TH:i:s\Z');
+        foreach ($formats as $format) {
+            $timezone = $format === 'Y-m-d H:i:s' || $format === 'Y-m-d\TH:i:s\Z' ? new DateTimeZone('UTC') : null;
+            $dt = DateTimeImmutable::createFromFormat('!' . $format, $value, $timezone ?: null);
+            $errors = DateTimeImmutable::getLastErrors();
+            $valid = $dt instanceof DateTimeImmutable && (!is_array($errors) || ((int) $errors['warning_count'] === 0 && (int) $errors['error_count'] === 0));
+            if ($valid) {
+                return $dt->getTimestamp();
+            }
+        }
+        return false;
     }
 
     private function sanitize_remote_policy($data)
     {
         $data = is_array($data) ? $data : array();
-        $refresh = isset($data['refreshAfterSeconds']) ? absint($data['refreshAfterSeconds']) : (isset($data['RefreshAfterSeconds']) ? absint($data['RefreshAfterSeconds']) : 300);
-        $refresh = min(3600, max(60, $refresh));
-        $issued_value = !empty($data['issuedAtUtc']) ? $data['issuedAtUtc'] : (!empty($data['IssuedAtUtc']) ? $data['IssuedAtUtc'] : gmdate('c'));
-        $lease_seconds = min(DAY_IN_SECONDS, max(15 * MINUTE_IN_SECONDS, $refresh * 6));
-
-        $read_bool = static function ($camel, $pascal) use ($data) {
-            return !empty($data[$camel]) || !empty($data[$pascal]);
+        $read_scalar = static function ($camel, $pascal, $default = null) use ($data) {
+            if (array_key_exists($camel, $data) && is_scalar($data[$camel])) {
+                return $data[$camel];
+            }
+            if (array_key_exists($pascal, $data) && is_scalar($data[$pascal])) {
+                return $data[$pascal];
+            }
+            return $default;
         };
+        $read_bool = static function ($camel, $pascal) use ($read_scalar) {
+            $value = $read_scalar($camel, $pascal, false);
+            if (is_bool($value)) {
+                return $value;
+            }
+            if (is_int($value) || is_float($value)) {
+                return ((int) $value) === 1;
+            }
+            if (is_string($value)) {
+                return in_array(strtolower(trim($value)), array('1', 'true', 'yes', 'on'), true);
+            }
+            return false;
+        };
+
+        $refresh_value = $read_scalar('refreshAfterSeconds', 'RefreshAfterSeconds', 300);
+        $refresh = min(3600, max(60, absint($refresh_value)));
+        $issued_value = $read_scalar('issuedAtUtc', 'IssuedAtUtc', gmdate('c'));
+        $version_value = $read_scalar('version', 'Version', 0);
+        $lease_seconds = min(DAY_IN_SECONDS, max(15 * MINUTE_IN_SECONDS, $refresh * 6));
 
         return array(
             'master_enabled' => $read_bool('masterEnabled', 'MasterEnabled'),
@@ -436,12 +809,12 @@ final class MetisBot_AI_Connector
             'stock_changed_enabled' => $read_bool('stockChangedEnabled', 'StockChangedEnabled'),
             'product_url_changed_enabled' => $read_bool('productUrlChangedEnabled', 'ProductUrlChangedEnabled'),
             'variation_changed_enabled' => $read_bool('variationChangedEnabled', 'VariationChangedEnabled'),
-            'taxonomy_changed_enabled' => $read_bool('taxonomyChangedEnabled', 'TaxonomyChangedEnabled'),
+            'taxonomy_changed_enabled' => $read_bool('wooCommerceTaxonomyChangedEnabled', 'WooCommerceTaxonomyChangedEnabled'),
             'related_changed_enabled' => $read_bool('relatedChangedEnabled', 'RelatedChangedEnabled'),
             'issued_at_gmt' => sanitize_text_field((string) $issued_value),
             'expires_at_gmt' => gmdate('Y-m-d H:i:s', time() + $lease_seconds),
             'refresh_after_seconds' => $refresh,
-            'version' => isset($data['version']) ? absint($data['version']) : (isset($data['Version']) ? absint($data['Version']) : 0),
+            'version' => absint($version_value),
         );
     }
 
@@ -502,7 +875,9 @@ final class MetisBot_AI_Connector
 
     private function connector_delivery_is_configured($options)
     {
-        return !empty($options['webhook_url']) && !empty($options['integration_token']);
+        return isset($options['integration_token']) && is_scalar($options['integration_token']) && trim((string) $options['integration_token']) !== ''
+            && isset($options['webhook_url']) && is_scalar($options['webhook_url']) && trim((string) $options['webhook_url']) !== ''
+            && $this->sanitize_platform_endpoint($options['webhook_url']) !== '';
     }
 
     private function effective_wordpress_content_enabled($options = null)
@@ -586,19 +961,41 @@ final class MetisBot_AI_Connector
     private function sanitize_remote_capabilities($data)
     {
         $data = is_array($data) ? $data : array();
-        $refresh = isset($data['refreshAfterSeconds']) ? absint($data['refreshAfterSeconds']) : (isset($data['RefreshAfterSeconds']) ? absint($data['RefreshAfterSeconds']) : 300);
-        $refresh = min(3600, max(60, $refresh));
-        $issued_value = !empty($data['issuedAtUtc']) ? $data['issuedAtUtc'] : (!empty($data['IssuedAtUtc']) ? $data['IssuedAtUtc'] : gmdate('c'));
-        $issued = sanitize_text_field((string) $issued_value);
+        $read_scalar = static function ($camel, $pascal, $default = null) use ($data) {
+            if (array_key_exists($camel, $data) && is_scalar($data[$camel])) {
+                return $data[$camel];
+            }
+            if (array_key_exists($pascal, $data) && is_scalar($data[$pascal])) {
+                return $data[$pascal];
+            }
+            return $default;
+        };
+        $read_bool = static function ($camel, $pascal) use ($read_scalar) {
+            $value = $read_scalar($camel, $pascal, false);
+            if (is_bool($value)) {
+                return $value;
+            }
+            if (is_int($value) || is_float($value)) {
+                return ((int) $value) === 1;
+            }
+            if (is_string($value)) {
+                return in_array(strtolower(trim($value)), array('1', 'true', 'yes', 'on'), true);
+            }
+            return false;
+        };
+
+        $refresh_value = $read_scalar('refreshAfterSeconds', 'RefreshAfterSeconds', 300);
+        $refresh = min(3600, max(60, absint($refresh_value)));
+        $issued_value = $read_scalar('issuedAtUtc', 'IssuedAtUtc', gmdate('c'));
         $lease_seconds = min(DAY_IN_SECONDS, max(15 * MINUTE_IN_SECONDS, $refresh * 6));
 
         return array(
-            'wordpress_content' => !empty($data['wordPressContentEnabled']) || !empty($data['WordPressContentEnabled']),
-            'woocommerce_basic' => !empty($data['wooCommerceBasicEnabled']) || !empty($data['WooCommerceBasicEnabled']),
-            'woocommerce_pro' => !empty($data['wooCommerceProEnabled']) || !empty($data['WooCommerceProEnabled']),
-            'woocommerce_order_tracking' => !empty($data['wooCommerceOrderTrackingEnabled']) || !empty($data['WooCommerceOrderTrackingEnabled']),
-            'auto_learning' => !empty($data['autoLearningEnabled']) || !empty($data['AutoLearningEnabled']),
-            'issued_at_gmt' => $issued,
+            'wordpress_content' => $read_bool('wordPressContentEnabled', 'WordPressContentEnabled'),
+            'woocommerce_basic' => $read_bool('wooCommerceBasicEnabled', 'WooCommerceBasicEnabled'),
+            'woocommerce_pro' => $read_bool('wooCommerceProEnabled', 'WooCommerceProEnabled'),
+            'woocommerce_order_tracking' => $read_bool('wooCommerceOrderTrackingEnabled', 'WooCommerceOrderTrackingEnabled'),
+            'auto_learning' => $read_bool('autoLearningEnabled', 'AutoLearningEnabled'),
+            'issued_at_gmt' => sanitize_text_field((string) $issued_value),
             'expires_at_gmt' => gmdate('Y-m-d H:i:s', time() + $lease_seconds),
             'refresh_after_seconds' => $refresh,
         );
@@ -608,11 +1005,24 @@ final class MetisBot_AI_Connector
     {
         $previous = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
         if (!is_array($data) || empty($data)) {
+            $legacy_bool = static function ($key) use ($legacy) {
+                if (!array_key_exists($key, $legacy) || !is_scalar($legacy[$key])) {
+                    return false;
+                }
+                $value = $legacy[$key];
+                if (is_bool($value)) {
+                    return $value;
+                }
+                if (is_int($value) || is_float($value)) {
+                    return ((int) $value) === 1;
+                }
+                return is_string($value) && in_array(strtolower(trim($value)), array('1', 'true', 'yes', 'on'), true);
+            };
             $data = array(
-                'wordPressContentEnabled' => !empty($legacy['wordPressAddonEnabled']),
-                'wooCommerceBasicEnabled' => !empty($legacy['wooCommerceAddonEnabled']),
-                'wooCommerceProEnabled' => !empty($legacy['wooCommerceProAddonEnabled']),
-                'wooCommerceOrderTrackingEnabled' => !empty($legacy['wooCommerceOrderTrackingEnabled']),
+                'wordPressContentEnabled' => $legacy_bool('wordPressAddonEnabled'),
+                'wooCommerceBasicEnabled' => $legacy_bool('wooCommerceAddonEnabled'),
+                'wooCommerceProEnabled' => $legacy_bool('wooCommerceProAddonEnabled'),
+                'wooCommerceOrderTrackingEnabled' => $legacy_bool('wooCommerceOrderTrackingEnabled'),
                 'autoLearningEnabled' => false,
                 'issuedAtUtc' => gmdate('c'),
                 'refreshAfterSeconds' => 300,
@@ -653,44 +1063,48 @@ final class MetisBot_AI_Connector
     private function current_language($options = null)
     {
         $options = $options ? $options : $this->get_options();
-        $language = isset($options['ui_language']) ? (string) $options['ui_language'] : 'auto';
+        $language = isset($options['ui_language']) && is_scalar($options['ui_language']) ? (string) $options['ui_language'] : 'auto';
+        $locale = function_exists('determine_locale') ? determine_locale() : get_locale();
+        $supported = self::admin_languages();
 
-        if (in_array($language, array('fa', 'en', 'fr'), true)) {
+        // A Persian WordPress administration always receives the complete built-in
+        // Persian manager UI.
+        if (strpos(strtolower((string) $locale), 'fa') === 0) {
+            return 'fa';
+        }
+
+        if (in_array($language, $supported, true)) {
             return $language;
         }
 
-        $locale = function_exists('determine_locale') ? determine_locale() : get_locale();
-        $locale = strtolower((string) $locale);
-        if (strpos($locale, 'fa') === 0) {
-            return 'fa';
-        }
-        if (strpos($locale, 'fr') === 0) {
-            return 'fr';
-        }
+        $from_locale = class_exists('MetisBot_AI_Admin_Localization')
+            ? MetisBot_AI_Admin_Localization::language_for_locale($locale)
+            : '';
+        return $from_locale !== '' ? $from_locale : 'en';
+    }
 
-        return 'en';
+    /** Admin languages the connector offers (the MetisBot platform languages). */
+    private static function admin_languages()
+    {
+        return class_exists('MetisBot_AI_Admin_Localization')
+            ? MetisBot_AI_Admin_Localization::LANGUAGES
+            : array('en', 'fa');
+    }
+
+    private function is_rtl_language($language)
+    {
+        $rtl = class_exists('MetisBot_AI_Admin_Localization') ? MetisBot_AI_Admin_Localization::RTL_LANGUAGES : array('fa');
+        return in_array($language, $rtl, true);
     }
 
     private function t($key, $args = array())
     {
-        $strings = self::strings();
-        $overrides = self::ui_strings_v180();
-        foreach (array('en', 'fa', 'fr') as $language) {
-            if (!isset($strings[$language]) || !is_array($strings[$language])) {
-                $strings[$language] = array();
-            }
-            if (isset($overrides[$language]) && is_array($overrides[$language])) {
-                $strings[$language] = array_replace($strings[$language], $overrides[$language]);
-            }
-        }
+        $strings = class_exists('MetisBot_AI_Admin_Localization')
+            ? MetisBot_AI_Admin_Localization::catalog()
+            : array('en' => array(), 'fa' => array(), 'fr' => array());
 
         $lang = $this->current_language();
         $text = isset($strings[$lang][$key]) ? $strings[$lang][$key] : (isset($strings['en'][$key]) ? $strings['en'][$key] : $key);
-        $options = $this->get_options();
-        $requested_language = isset($options['ui_language']) ? (string) $options['ui_language'] : 'auto';
-        if ($requested_language === 'auto' && isset($strings['en'][$key])) {
-            $text = translate($strings['en'][$key], 'metisbot-ai');
-        }
         $text = apply_filters('metisbot_ai_translation', $text, $key, $lang);
 
         if (!empty($args)) {
@@ -700,998 +1114,27 @@ final class MetisBot_AI_Connector
         return $text;
     }
 
-    private static function strings()
+
+
+
+
+
+
+
+    private function sanitize_platform_endpoint($url, $fallback_path = '')
     {
-        return array(
-            'en' => array(
-                'menu_title' => 'MetisBot',
-                'page_title' => 'MetisBot Connector',
-                'intro' => 'Connect this store to MetisBot, show the chat widget, and send selected product updates securely.',
-                'saved' => 'MetisBot settings saved.',
-                'health_done' => 'Health check completed.',
-                'logs_cleared' => 'Diagnostic logs cleared.',
-                'test_log_sent' => 'Test diagnostic log was created.',
-                'no_permission' => 'You do not have permission to change these settings.',
-                'tab_setup' => 'Setup Wizard',
-                'tab_widget' => 'Widget',
-                'tab_wordpress' => 'WordPress Content',
-                'tab_woocommerce' => 'WooCommerce',
-                'tab_webhooks' => 'Webhooks & Logs',
-                'tab_health' => 'Health Check',
-                'tab_cron' => 'Cron Help',
-                'tab_language' => 'Language',
-                'save_settings' => 'Save settings',
-                'widget_heading' => 'Chatbot Widget',
-                'enable_widget' => 'Enable widget',
-                'enable_widget_desc' => 'Load chatbot on the public website.',
-                'server_url' => 'MetisBot server URL',
-                'server_url_desc' => 'Enter the MetisBot platform address. Example: https://app.example.com',
-                'api_key' => 'Bot key',
-                'load_mode' => 'Load mode',
-                'load_global' => 'All public pages',
-                'load_shortcode' => 'Only where shortcode is used',
-                'shortcode_desc' => 'Shortcode: [metisbot_widget]',
-                'compat' => 'Cache/security plugin compatibility',
-                'compat_desc' => 'Helps the chat widget load correctly when cache, speed, or security plugins are active.',
-                'wc_exclusions' => 'WooCommerce page exclusions',
-                'exclude_checkout' => 'Do not load on checkout',
-                'exclude_cart' => 'Do not load on cart',
-                'exclude_account' => 'Do not load on My Account',
-                'excluded_paths' => 'Excluded paths',
-                'excluded_paths_desc' => 'One path per line. The widget will not load when the current URL path starts with one of these values.',
-                'generated_script' => 'Widget loader URL',
-                'generated_script_desc' => 'WordPress loads this URL automatically through the script enqueue system.',
-                'woo_warning' => 'WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled.',
-                'wordpress_heading' => 'WordPress content sync',
-                'enable_wordpress_sync' => 'Enable WordPress content sync',
-                'wordpress_sync_desc' => 'Push published posts, pages and public custom post types when the purchased plan includes WordPress Content Sync.',
-                'enable_wordpress_taxonomy_sync' => 'Enable WordPress category and taxonomy sync',
-                'wordpress_taxonomy_sync_desc' => 'Push categories, tags and public custom taxonomies, then refresh affected content.',
-                'capability_locked' => 'Locked by the current MetisBot plan.',
-                'capabilities_heading' => 'Plan capabilities',
-                'capability_wordpress' => 'WordPress content',
-                'capability_woo_basic' => 'WooCommerce Basic',
-                'capability_woo_pro' => 'WooCommerce Pro',
-                'capability_order_tracking' => 'Order tracking',
-                'capability_active' => 'Active',
-                'capability_inactive' => 'Not included',
-                'capability_expired' => 'Capability lease expired; refresh health/pairing.',
-                'sync_now' => 'Start full synchronization',
-                'sync_started' => 'Initial synchronization was scheduled.',
-                'woo_heading' => 'WooCommerce connection',
-                'enable_product_endpoint' => 'Enable product endpoint',
-                'endpoint_desc' => 'Only enable this when MetisBot needs to read products for setup or recovery.',
-                'integration_token' => 'Integration token',
-                'regenerate_token' => 'Regenerate token when saving settings',
-                'token_desc' => 'Keep this token private. MetisBot uses it to identify this store securely.',
-                'dotnet_key' => 'Connector key for MetisBot panel',
-                'dotnet_key_desc' => 'Copy this value into the MetisBot panel when you create or edit the WordPress connection.',
-                'product_visibility' => 'Product visibility',
-                'include_unpublished' => 'Include draft/private/pending products in the API response.',
-                'include_unpublished_desc' => 'Leave disabled unless the AI platform must index products that are not publicly published.',
-                'products_endpoint' => 'Products endpoint',
-                'products_endpoint_desc' => 'Used by MetisBot for setup, recovery, and product checks. It is protected by your connector token.',
-                'single_product_endpoint' => 'Single product endpoint',
-                'status_endpoint' => 'Status endpoint',
-                'health_endpoint' => 'Health endpoint',
-                'auth_examples' => 'Secure access examples',
-                'webhooks_heading' => 'Product update webhooks',
-                'enable_webhooks' => 'Enable webhooks',
-                'enable_webhooks_desc' => 'Send selected product changes to MetisBot.',
-                'webhook_url' => 'Webhook URL',
-                'webhook_desc' => 'MetisBot verifies each request automatically. Do not share your connector token.',
-                'event_subscriptions' => 'Webhook event subscriptions',
-                'object_label' => 'Object',
-                'event_label' => 'Event',
-                'cursor_label' => 'Cursor',
-                'updated_gmt_label' => 'Updated GMT',
-                'error_label' => 'Error',
-                'logs_heading' => 'Diagnostic logs',
-                'local_logs' => 'Local logging',
-                'local_logs_desc' => 'Keep recent connector messages in WordPress for troubleshooting.',
-                'remote_logs' => 'Remote diagnostic logs',
-                'remote_logs_desc' => 'Send important connector messages to MetisBot support when enabled.',
-                'remote_log_url' => 'Remote log URL',
-                'log_level' => 'Log level',
-                'log_error' => 'Errors only',
-                'log_info' => 'Info and errors',
-                'log_debug' => 'Debug, info, and errors',
-                'clear_logs' => 'Clear logs',
-                'send_test_log' => 'Create test log',
-                'recent_logs' => 'Recent logs',
-                'no_logs' => 'No logs yet.',
-                'health_heading' => 'Health Check',
-                'run_health' => 'Run health check',
-                'check' => 'Check',
-                'status' => 'Status',
-                'message' => 'Message',
-                'pass' => 'Pass',
-                'warn' => 'Warning',
-                'fail' => 'Fail',
-                'not_run' => 'No health check has been run in this session.',
-                'cron_heading' => 'Cron Job Help',
-                'cron_intro' => 'MetisBot uses scheduled tasks to send product updates and health reports. If your hosting disables WP-Cron, add one server cron job.',
-                'cron_cpanel_php' => 'cPanel / DirectAdmin when only PHP scripts are allowed',
-                'cron_cpanel_url' => 'cPanel / DirectAdmin with URL commands allowed',
-                'cron_vps' => 'VPS / Linux server',
-                'cron_note' => 'After adding a real cron job, you may set DISABLE_WP_CRON to true in wp-config.php. Do this only after the server cron works.',
-                'cron_path_note' => 'Replace the path with the real public_html or WordPress installation path.',
-                'cron_php_only_runner' => 'PHP-only hosting runner file',
-                'cron_php_only_runner_desc' => 'If the hosting panel asks only for a PHP script path and rejects commands, use this file path. This runner is CLI-only and returns 403 when requested over HTTP.',
-                'language_heading' => 'Language',
-                'ui_language' => 'Plugin admin language',
-                'lang_auto' => 'Auto based on WordPress locale',
-                'lang_en' => 'English',
-                'lang_fa' => 'Persian',
-                'health_wordpress' => 'WordPress',
-                'health_php' => 'PHP',
-                'health_rest' => 'REST API',
-                'health_widget_config' => 'Widget configuration',
-                'health_widget_script' => 'Widget script reachability',
-                'health_woocommerce' => 'WooCommerce',
-                'health_product_endpoint' => 'Product endpoint',
-                'health_token' => 'Integration token',
-                'health_cron' => 'WP-Cron',
-                'health_webhook' => 'Webhooks',
-                'health_logging' => 'Logging',
-                'health_compatibility' => 'Compatibility risks',
-                'health_report_status' => 'Automatic health reports',
-                'platform_status' => 'Platform plan status',
-                'setup_heading' => 'Setup Wizard',
-                'setup_intro' => 'Connect this WordPress site to MetisBot by pairing code or manual configuration.',
-                'setup_step_connection' => 'Connection',
-                'setup_step_widget' => 'Widget',
-                'setup_step_woocommerce' => 'WooCommerce',
-                'setup_step_health' => 'Health Check',
-                'pairing_code' => 'Pairing code',
-                'connect_pairing' => 'Connect with pairing code',
-                'setup_step_health' => 'System check',
-                'pairing_desc' => 'Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here.',
-                'pairing_success' => 'Pairing completed and settings were applied.',
-                'pairing_failed' => 'Pairing failed. Check the server URL and pairing code.',
-                'diagnostic_report' => 'Diagnostic Report',
-                'download_diagnostic' => 'Download diagnostic report',
-                'diagnostic_desc' => 'Downloads a support report. Private tokens and keys are removed.',
-                'delta_sync' => 'Delta sync',
-                'delta_sync_desc' => 'MetisBot can check only products changed after a specific time when recovery is needed.',
-                'queue_status' => 'Queue / retry',
-                'queue_desc' => 'HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff.',
-                'queue_enabled' => 'Enable queue/retry for outbound HTTP jobs',
-
-                'lang_fr' => 'French',
-                'webhook_events_to_send' => 'Product changes to send',
-                'event_product_created' => 'New products',
-                'event_product_updated' => 'Product details',
-                'event_product_deleted' => 'Deleted or restored products',
-                'event_price_changed' => 'Price changes',
-                'event_stock_changed' => 'Stock changes',
-                'event_product_url_changed' => 'Product URL or slug changes',
-                'sync_gate_heading' => 'Effective synchronization gate',
-                'sync_gate_desc' => 'An event is sent only when the integration is active, the purchased plan includes it, the MetisBot panel policy allows it, and the corresponding WordPress switch is enabled.',
-                'queued_items' => 'Items in the delivery queue',
-                'unsynced_items' => 'Items not synchronized',
-                'no_sync_items' => 'No matching items.',
-                'event_variation_changed' => 'Variation changes',
-                'event_taxonomy_changed' => 'Categories, tags, brands and attributes',
-                'event_related_changed' => 'Related, upsell and cross-sell products',
-                'dedicated_worker' => 'Webhook sender',
-                'self_runner_enabled_label' => 'Send queued updates automatically',
-                'self_runner_desc' => 'Keeps product updates moving even before the next WordPress cron run. WordPress cron is still used as a backup.',
-                'debounce_seconds' => 'Delay before sending updates',
-                'debounce_desc' => 'If the same product changes again during this delay, only the latest update is sent.',
-                'log_retention_days' => 'Keep webhook logs for',
-                'days' => 'days',
-                'time_gmt' => 'Time (GMT)',
-                'level' => 'Level',
-                'context' => 'Details',
-                'last_health_report' => 'Last health report',
-                'next' => 'Next',
-                'webhook_queue_title' => 'Webhook queue',
-                'health_endpoint_short' => 'Health',
-                'products_endpoint_short' => 'Products',
-                'webhook_plan_note' => 'These choices are reported to MetisBot so your WordPress webhook plan can be applied correctly.',
-                'copy' => 'Copy',
-            ),
-            'fa' => array(
-                'menu_title' => 'MetisBot',
-                'page_title' => 'اتصال MetisBot',
-                'intro' => 'لود کردن ویجت چت بات از سمت .NET و ساخت یک پل امن برای سینک محصولات ووکامرس.',
-                'saved' => 'تنظیمات MetisBot ذخیره شد.',
-                'health_done' => 'بررسی سلامت انجام شد.',
-                'logs_cleared' => 'لاگ های تشخیصی پاک شد.',
-                'test_log_sent' => 'لاگ تست ساخته شد.',
-                'no_permission' => 'شما دسترسی لازم برای تغییر این تنظیمات را ندارید.',
-                'tab_setup' => 'راه اندازی',
-                'tab_widget' => 'ویجت',
-                'tab_wordpress' => 'محتوای وردپرس',
-                'tab_woocommerce' => 'ووکامرس',
-                'tab_webhooks' => 'وب هوک و لاگ',
-                'tab_health' => 'Health Check',
-                'tab_cron' => 'راهنمای Cron',
-                'tab_language' => 'زبان',
-                'save_settings' => 'ذخیره تنظیمات',
-                'widget_heading' => 'ویجت چت بات',
-                'enable_widget' => 'فعال سازی ویجت',
-                'enable_widget_desc' => 'چت بات در سایت عمومی لود شود.',
-                'server_url' => 'آدرس سرور .NET',
-                'server_url_desc' => 'آدرس پایه نرم افزار .NET بدون اسلش انتهایی.',
-                'api_key' => 'کلید API بات',
-                'load_mode' => 'حالت لود',
-                'load_global' => 'همه صفحات عمومی',
-                'load_shortcode' => 'فقط جایی که شورت کد استفاده شده',
-                'shortcode_desc' => 'شورت کد: [metisbot_widget]',
-                'compat' => 'سازگاری با کش و افزونه های امنیتی',
-                'compat_desc' => 'اضافه کردن async/defer و attribute های no-optimize برای کاهش تداخل با کش، minify، Cloudflare Rocket Loader، LiteSpeed و ابزارهای مشابه.',
-                'wc_exclusions' => 'مستثنی کردن صفحات ووکامرس',
-                'exclude_checkout' => 'در صفحه تسویه حساب لود نشود',
-                'exclude_cart' => 'در صفحه سبد خرید لود نشود',
-                'exclude_account' => 'در صفحه حساب کاربری لود نشود',
-                'excluded_paths' => 'مسیرهای مستثنی',
-                'excluded_paths_desc' => 'هر مسیر در یک خط. اگر مسیر URL فعلی با یکی از این مقدارها شروع شود، ویجت لود نمی شود.',
-                'generated_script' => 'آدرس بارگذار ابزارک',
-                'generated_script_desc' => 'وردپرس این آدرس را به صورت خودکار از طریق سیستم استاندارد enqueue بارگذاری می کند.',
-                'woo_warning' => 'ووکامرس فعال نیست. لودر چت بات همچنان می تواند کار کند، اما endpoint محصولات تا زمان فعال شدن ووکامرس خطا می دهد.',
-                'wordpress_heading' => 'همگام‌سازی محتوای وردپرس',
-                'enable_wordpress_sync' => 'فعال‌سازی ارسال محتوای وردپرس',
-                'wordpress_sync_desc' => 'نوشته‌ها، برگه‌ها و پست‌تایپ‌های عمومی منتشرشده فقط در صورت وجود قابلیت WordPress Content Sync در پلن ارسال می‌شوند.',
-                'enable_wordpress_taxonomy_sync' => 'فعال‌سازی همگام‌سازی دسته‌بندی و taxonomy وردپرس',
-                'wordpress_taxonomy_sync_desc' => 'دسته‌بندی‌ها، برچسب‌ها و taxonomyهای عمومی را ارسال و محتوای مرتبط را دوباره همگام می‌کند.',
-                'capability_locked' => 'این قابلیت در پلن فعلی MetisBot فعال نیست.',
-                'capabilities_heading' => 'قابلیت‌های پلن',
-                'capability_wordpress' => 'محتوای وردپرس',
-                'capability_woo_basic' => 'ووکامرس پایه',
-                'capability_woo_pro' => 'ووکامرس حرفه‌ای',
-                'capability_order_tracking' => 'رهگیری سفارش',
-                'capability_active' => 'فعال',
-                'capability_inactive' => 'خریداری نشده',
-                'capability_expired' => 'اعتبار قابلیت‌ها منقضی شده است؛ Health یا Pairing را تازه‌سازی کنید.',
-                'sync_now' => 'شروع همگام‌سازی کامل',
-                'sync_started' => 'همگام‌سازی اولیه زمان‌بندی شد.',
-                'woo_heading' => 'پل ووکامرس',
-                'enable_product_endpoint' => 'فعال سازی endpoint محصولات',
-                'endpoint_desc' => 'یک endpoint فقط خواندنی و محافظت شده با token برای MetisBot منتشر می کند.',
-                'integration_token' => 'توکن اتصال',
-                'regenerate_token' => 'هنگام ذخیره تنظیمات، توکن جدید ساخته شود',
-                'token_desc' => 'این توکن را با X-MetisBot-Key یا Authorization: Bearer ارسال کنید. توکن را داخل URL قرار ندهید.',
-                'dotnet_key' => 'مقدار ExternalStoreKey در .NET',
-                'dotnet_key_desc' => 'این مقدار را در فیلد ExternalStoreKey اتصال .NET بگذارید تا سرویس سینک .NET به جای WooCommerce REST API اصلی، از endpoint همین پلاگین استفاده کند.',
-                'product_visibility' => 'نمایش محصولات',
-                'include_unpublished' => 'محصولات draft/private/pending هم در API برگردانده شوند.',
-                'include_unpublished_desc' => 'فقط وقتی فعال کنید که پلتفرم AI باید محصولات منتشر نشده را هم index کند.',
-                'products_endpoint' => 'Endpoint محصولات',
-                'products_endpoint_desc' => 'صفحه بندی: ?page=1&per_page=50. حداکثر per_page برابر 100 است.',
-                'single_product_endpoint' => 'Endpoint یک محصول',
-                'status_endpoint' => 'Endpoint وضعیت',
-                'health_endpoint' => 'Endpoint سلامت',
-                'auth_examples' => 'نمونه احراز هویت',
-                'webhooks_heading' => 'وب هوک خروجی محصولات',
-                'enable_webhooks' => 'فعال سازی وب هوک',
-                'enable_webhooks_desc' => 'رویدادهای ساخت، ویرایش و حذف محصول به پلتفرم .NET ارسال شود.',
-                'webhook_url' => 'آدرس Webhook',
-                'webhook_desc' => 'درخواست ها با X-MetisBot-Signature امضا می شوند: HMAC-SHA256(timestamp.body, integration token).',
-                'event_subscriptions' => 'رویدادهای قابل ارسال',
-                'object_label' => 'شیء',
-                'event_label' => 'رویداد',
-                'cursor_label' => 'Cursor',
-                'updated_gmt_label' => 'آخرین تغییر GMT',
-                'error_label' => 'خطا',
-                'logs_heading' => 'لاگ های تشخیصی',
-                'local_logs' => 'لاگ محلی',
-                'local_logs_desc' => 'آخرین رویدادهای پلاگین داخل option های وردپرس نگهداری می شود. حداکثر 100 رکورد.',
-                'remote_logs' => 'ارسال لاگ تشخیصی به سیستم ما',
-                'remote_logs_desc' => 'در صورت فعال بودن، لاگ های تشخیصی به صورت امضا شده به پلتفرم MetisBot ارسال می شوند.',
-                'remote_log_url' => 'آدرس دریافت لاگ',
-                'log_level' => 'سطح لاگ',
-                'log_error' => 'فقط خطاها',
-                'log_info' => 'اطلاعات و خطاها',
-                'log_debug' => 'دیباگ، اطلاعات و خطاها',
-                'clear_logs' => 'پاک کردن لاگ ها',
-                'send_test_log' => 'ساخت لاگ تست',
-                'recent_logs' => 'لاگ های اخیر',
-                'no_logs' => 'هنوز لاگی وجود ندارد.',
-                'health_heading' => 'بررسی سلامت',
-                'run_health' => 'اجرای بررسی سلامت',
-                'check' => 'بررسی',
-                'status' => 'وضعیت',
-                'message' => 'پیام',
-                'pass' => 'موفق',
-                'warn' => 'هشدار',
-                'fail' => 'خطا',
-                'not_run' => 'در این نشست هنوز health check اجرا نشده است.',
-                'cron_heading' => 'راهنمای Cron Job',
-                'cron_intro' => 'این کانکتور برای وب هوک های تاخیری محصول از WP-Cron استفاده می کند. اگر WP-Cron غیرفعال یا نامطمئن است، یک cron واقعی روی سرور اضافه کنید.',
-                'cron_cpanel_php' => 'cPanel / DirectAdmin وقتی فقط اسکریپت PHP مجاز است',
-                'cron_cpanel_url' => 'cPanel / DirectAdmin وقتی دستور URL مجاز است',
-                'cron_vps' => 'VPS / سرور لینوکسی',
-                'cron_note' => 'بعد از اضافه کردن cron واقعی، می توانید DISABLE_WP_CRON را در wp-config.php روی true بگذارید. فقط بعد از اطمینان از اجرای cron این کار را انجام دهید.',
-                'cron_path_note' => 'مسیر را با مسیر واقعی public_html یا مسیر نصب وردپرس جایگزین کنید.',
-                'cron_php_only_runner' => 'فایل اجرا کننده برای هاست های فقط PHP',
-                'cron_php_only_runner_desc' => 'اگر پنل هاست فقط مسیر فایل PHP قبول می کند و دستور cron را رد می کند، از این مسیر فایل استفاده کنید. این runner فقط در CLI اجرا می شود و در درخواست HTTP خطای 403 می دهد.',
-                'language_heading' => 'زبان',
-                'ui_language' => 'زبان ادمین پلاگین',
-                'lang_auto' => 'خودکار بر اساس زبان وردپرس',
-                'lang_en' => 'انگلیسی',
-                'lang_fa' => 'فارسی',
-                'health_wordpress' => 'وردپرس',
-                'health_php' => 'PHP',
-                'health_rest' => 'REST API',
-                'health_widget_config' => 'تنظیمات ویجت',
-                'health_widget_script' => 'دسترسی به اسکریپت ویجت',
-                'health_woocommerce' => 'ووکامرس',
-                'health_product_endpoint' => 'Endpoint محصولات',
-                'health_token' => 'توکن اتصال',
-                'health_cron' => 'WP-Cron',
-                'health_webhook' => 'وب هوک',
-                'health_logging' => 'لاگ',
-                'health_compatibility' => 'ریسک های سازگاری',
-                'health_report_status' => 'ارسال خودکار Health',
-                'platform_status' => 'وضعیت پلن در پلتفرم',
-                'setup_heading' => 'ویزارد راه اندازی',
-                'setup_intro' => 'این سایت وردپرسی را با pairing code یا تنظیم دستی به MetisBot وصل کنید.',
-                'setup_step_connection' => 'اتصال',
-                'setup_step_widget' => 'ویجت',
-                'setup_step_woocommerce' => 'ووکامرس',
-                'setup_step_health' => 'بررسی سلامت',
-                'pairing_code' => 'کد اتصال',
-                'connect_pairing' => 'اتصال با pairing code',
-                'pairing_desc' => 'در پنل .NET یک integration بسازید و ExternalStoreKey را روی pairing:CODE بگذارید، سپس همان کد را اینجا وارد کنید.',
-                'pairing_success' => 'اتصال انجام شد و تنظیمات اعمال شد.',
-                'pairing_failed' => 'اتصال ناموفق بود. آدرس سرور و pairing code را بررسی کنید.',
-                'diagnostic_report' => 'گزارش تشخیصی',
-                'download_diagnostic' => 'دانلود گزارش تشخیصی',
-                'diagnostic_desc' => 'یک گزارش JSON بدون token، API key و secret برای پشتیبانی خروجی می دهد.',
-                'delta_sync' => 'سینک افزایشی',
-                'delta_sync_desc' => 'Endpoint محصولات از پارامترهای modified_after، modified_before، status، include_variations، order و orderby پشتیبانی می کند.',
-                'queue_status' => 'صف و retry',
-                'queue_desc' => 'وب هوک ها و لاگ های remote با Action Scheduler و در صورت نبود آن با WP-Cron صف می شوند و retry دارند.',
-                'queue_enabled' => 'فعال سازی صف/retry برای درخواست های خروجی',
-
-                'lang_fr' => 'فرانسوی',
-                'webhook_events_to_send' => 'تغییرات محصول که ارسال می شود',
-                'event_product_created' => 'محصولات جدید',
-                'event_product_updated' => 'جزئیات محصول',
-                'event_product_deleted' => 'محصولات حذف یا بازیابی شده',
-                'event_price_changed' => 'تغییر قیمت',
-                'event_stock_changed' => 'تغییر موجودی',
-                'event_product_url_changed' => 'تغییر آدرس یا slug محصول',
-                'sync_gate_heading' => 'قفل مؤثر همگام‌سازی',
-                'sync_gate_desc' => 'رویداد فقط وقتی ارسال می‌شود که اتصال فعال باشد، پلن خریداری‌شده آن را داشته باشد، سیاست پنل MetisBot اجازه دهد و کلید متناظر در وردپرس نیز روشن باشد.',
-                'queued_items' => 'آیتم‌های داخل صف ارسال',
-                'unsynced_items' => 'آیتم‌های همگام‌نشده',
-                'no_sync_items' => 'آیتمی در این وضعیت وجود ندارد.',
-                'event_variation_changed' => 'تغییرات تنوع محصول',
-                'event_taxonomy_changed' => 'دسته، برچسب، برند و ویژگی ها',
-                'event_related_changed' => 'محصولات مرتبط، بیش فروشی و فروش مکمل',
-                'dedicated_worker' => 'ارسال کننده وب هوک',
-                'self_runner_enabled_label' => 'ارسال خودکار به روزرسانی های صف',
-                'self_runner_desc' => 'کمک می کند تغییرات محصول بدون انتظار برای اجرای بعدی Cron وردپرس ارسال شوند. Cron وردپرس همچنان به عنوان پشتیبان استفاده می شود.',
-                'debounce_seconds' => 'تاخیر قبل از ارسال تغییرات',
-                'debounce_desc' => 'اگر همان محصول در این مدت دوباره تغییر کند، فقط آخرین تغییر ارسال می شود.',
-                'log_retention_days' => 'نگهداری لاگ وب هوک به مدت',
-                'days' => 'روز',
-                'time_gmt' => 'زمان (GMT)',
-                'level' => 'سطح',
-                'context' => 'جزئیات',
-                'last_health_report' => 'آخرین گزارش سلامت',
-                'next' => 'بعدی',
-                'webhook_queue_title' => 'صف وب هوک',
-                'health_endpoint_short' => 'سلامت',
-                'products_endpoint_short' => 'محصولات',
-                'webhook_plan_note' => 'این انتخاب ها به MetisBot اعلام می شود تا پلن وب هوک وردپرس به درستی اعمال شود.',
-                'copy' => 'کپی',
-            ),
-
-            'fr' => array(
-                'menu_title' => 'MetisBot',
-                'page_title' => 'Connecteur MetisBot',
-                'intro' => 'Connectez cette boutique à MetisBot, affichez le widget de chat et envoyez les mises à jour produit sélectionnées en toute sécurité.',
-                'saved' => 'Paramètres MetisBot enregistrés.',
-                'health_done' => 'Vérification de santé terminée.',
-                'logs_cleared' => 'Journaux de diagnostic supprimés.',
-                'test_log_sent' => 'Journal de test créé.',
-                'no_permission' => 'Vous n’avez pas l’autorisation de modifier ces paramètres.',
-                'tab_setup' => 'Assistant de configuration',
-                'tab_widget' => 'Widget',
-                'tab_woocommerce' => 'WooCommerce',
-                'tab_webhooks' => 'Webhooks et journaux',
-                'tab_health' => 'Santé',
-                'tab_cron' => 'Aide Cron',
-                'tab_language' => 'Langue',
-                'save_settings' => 'Enregistrer',
-                'widget_heading' => 'Widget de chat',
-                'enable_widget' => 'Activer le widget',
-                'enable_widget_desc' => 'Afficher le chat sur le site public.',
-                'server_url' => 'URL du serveur MetisBot',
-                'server_url_desc' => 'Entrez l’adresse de la plateforme MetisBot. Exemple : https://app.example.com',
-                'api_key' => 'Clé du bot',
-                'load_mode' => 'Mode d’affichage',
-                'load_global' => 'Toutes les pages publiques',
-                'load_shortcode' => 'Uniquement avec le shortcode',
-                'shortcode_desc' => 'Shortcode : [metisbot_widget]',
-                'compat' => 'Compatibilité avec les extensions de cache et de sécurité',
-                'compat_desc' => 'Aide le widget de chat à se charger correctement lorsque des extensions de cache, d’optimisation ou de sécurité sont actives.',
-                'wc_exclusions' => 'Pages WooCommerce à exclure',
-                'exclude_checkout' => 'Ne pas charger sur la page de paiement',
-                'exclude_cart' => 'Ne pas charger sur le panier',
-                'exclude_account' => 'Ne pas charger sur Mon compte',
-                'excluded_paths' => 'Chemins exclus',
-                'excluded_paths_desc' => 'Un chemin par ligne. Le widget ne se chargera pas si l’URL commence par l’un de ces chemins.',
-                'generated_script' => 'URL du chargeur du widget',
-                'generated_script_desc' => 'WordPress charge automatiquement cette URL via le système standard d’enqueue.',
-                'woo_warning' => 'WooCommerce n’est pas actif. Le widget peut fonctionner, mais les fonctions produit seront indisponibles.',
-                'wordpress_heading' => 'Synchronisation du contenu WordPress',
-                'enable_wordpress_sync' => 'Activer la synchronisation WordPress',
-                'wordpress_sync_desc' => 'Envoie les contenus publics publiés uniquement si le forfait inclut WordPress Content Sync.',
-                'enable_wordpress_taxonomy_sync' => 'Activer la synchronisation des catégories et taxonomies WordPress',
-                'wordpress_taxonomy_sync_desc' => 'Envoie les catégories, étiquettes et taxonomies publiques, puis actualise le contenu concerné.',
-                'capability_locked' => 'Verrouillé par le forfait MetisBot actuel.',
-                'capabilities_heading' => 'Fonctionnalités du forfait',
-                'capability_wordpress' => 'Contenu WordPress',
-                'capability_woo_basic' => 'WooCommerce Basic',
-                'capability_woo_pro' => 'WooCommerce Pro',
-                'capability_order_tracking' => 'Suivi des commandes',
-                'capability_active' => 'Actif',
-                'capability_inactive' => 'Non inclus',
-                'capability_expired' => 'Le bail des fonctionnalités a expiré; actualisez la santé ou l’appairage.',
-                'sync_now' => 'Démarrer la synchronisation complète',
-                'sync_started' => 'La synchronisation initiale a été planifiée.',
-                'woo_heading' => 'Connexion WooCommerce',
-                'enable_product_endpoint' => 'Activer l’accès aux produits',
-                'endpoint_desc' => 'À activer seulement si MetisBot doit lire les produits pour la configuration ou la récupération.',
-                'integration_token' => 'Jeton de connexion',
-                'regenerate_token' => 'Générer un nouveau jeton à l’enregistrement',
-                'token_desc' => 'Gardez ce jeton privé. MetisBot l’utilise pour identifier cette boutique en toute sécurité.',
-                'dotnet_key' => 'Clé de connexion pour le panneau MetisBot',
-                'dotnet_key_desc' => 'Copiez cette valeur dans le panneau MetisBot lors de la création ou modification de la connexion WordPress.',
-                'product_visibility' => 'Produits à inclure',
-                'include_unpublished' => 'Inclure les produits brouillons, privés ou en attente.',
-                'include_unpublished_desc' => 'Laissez désactivé sauf si MetisBot doit indexer des produits non publiés.',
-                'products_endpoint' => 'Endpoint produits',
-                'products_endpoint_desc' => 'Utilisé par MetisBot pour la configuration, la récupération et les vérifications produit. Protégé par le jeton.',
-                'single_product_endpoint' => 'Endpoint d’un produit',
-                'status_endpoint' => 'Endpoint d’état',
-                'health_endpoint' => 'Endpoint de santé',
-                'auth_examples' => 'Exemples d’accès sécurisé',
-                'webhooks_heading' => 'Webhooks de mise à jour produit',
-                'enable_webhooks' => 'Activer les webhooks',
-                'enable_webhooks_desc' => 'Envoyer les changements produit sélectionnés à MetisBot.',
-                'webhook_url' => 'URL du webhook',
-                'webhook_desc' => 'MetisBot vérifie chaque requête automatiquement. Ne partagez pas le jeton de connexion.',
-                'event_subscriptions' => 'Événements webhook autorisés',
-                'object_label' => 'Objet',
-                'event_label' => 'Événement',
-                'cursor_label' => 'Curseur',
-                'updated_gmt_label' => 'Mise à jour GMT',
-                'error_label' => 'Erreur',
-                'logs_heading' => 'Journaux de diagnostic',
-                'local_logs' => 'Journaux locaux',
-                'local_logs_desc' => 'Conserver les messages récents du connecteur dans WordPress pour le dépannage.',
-                'remote_logs' => 'Journaux envoyés à MetisBot',
-                'remote_logs_desc' => 'Envoyer les messages importants au support MetisBot lorsque cette option est activée.',
-                'remote_log_url' => 'URL de réception des journaux',
-                'log_level' => 'Niveau de journal',
-                'log_error' => 'Erreurs uniquement',
-                'log_info' => 'Informations et erreurs',
-                'log_debug' => 'Debug, informations et erreurs',
-                'clear_logs' => 'Effacer les journaux',
-                'send_test_log' => 'Créer un journal de test',
-                'recent_logs' => 'Journaux récents',
-                'no_logs' => 'Aucun journal pour le moment.',
-                'health_heading' => 'Vérification de santé',
-                'run_health' => 'Lancer la vérification',
-                'check' => 'Vérification',
-                'status' => 'État',
-                'message' => 'Message',
-                'pass' => 'OK',
-                'warn' => 'Avertissement',
-                'fail' => 'Échec',
-                'not_run' => 'Aucune vérification n’a encore été lancée dans cette session.',
-                'cron_heading' => 'Aide Cron',
-                'cron_intro' => 'MetisBot utilise des tâches planifiées pour envoyer les mises à jour produit et les rapports de santé. Si votre hébergeur désactive WP-Cron, ajoutez une tâche cron serveur.',
-                'cron_cpanel_php' => 'cPanel / DirectAdmin lorsque seuls les scripts PHP sont autorisés',
-                'cron_cpanel_url' => 'cPanel / DirectAdmin avec commandes URL autorisées',
-                'cron_vps' => 'VPS / serveur Linux',
-                'cron_note' => 'Après avoir ajouté une vraie tâche cron, vous pouvez définir DISABLE_WP_CRON sur true dans wp-config.php. Faites-le seulement après avoir vérifié que la tâche cron fonctionne.',
-                'cron_path_note' => 'Remplacez le chemin par le chemin réel de public_html ou de votre installation WordPress.',
-                'cron_php_only_runner' => 'Fichier runner pour hébergements PHP uniquement',
-                'cron_php_only_runner_desc' => 'Si votre hébergement accepte seulement un chemin de fichier PHP, utilisez ce fichier. Il fonctionne uniquement en CLI et renvoie 403 via HTTP.',
-                'language_heading' => 'Langue',
-                'ui_language' => 'Langue de l’administration du plugin',
-                'lang_auto' => 'Automatique selon la langue WordPress',
-                'lang_en' => 'Anglais',
-                'lang_fa' => 'Persan',
-                'lang_fr' => 'Français',
-                'health_wordpress' => 'WordPress',
-                'health_php' => 'PHP',
-                'health_rest' => 'API REST',
-                'health_widget_config' => 'Configuration du widget',
-                'health_widget_script' => 'Accès au script du widget',
-                'health_woocommerce' => 'WooCommerce',
-                'health_product_endpoint' => 'Accès aux produits',
-                'health_token' => 'Jeton de connexion',
-                'health_cron' => 'WP-Cron',
-                'health_webhook' => 'Webhooks',
-                'health_logging' => 'Journaux',
-                'health_compatibility' => 'Risques de compatibilité',
-                'health_report_status' => 'Rapports de santé automatiques',
-                'platform_status' => 'État du plan sur la plateforme',
-                'setup_heading' => 'Assistant de configuration',
-                'setup_intro' => 'Connectez ce site WordPress à MetisBot avec un code de jumelage ou une configuration manuelle.',
-                'setup_step_connection' => 'Connexion',
-                'setup_step_widget' => 'Widget',
-                'setup_step_woocommerce' => 'WooCommerce',
-                'setup_step_health' => 'Santé',
-                'pairing_code' => 'Code de jumelage',
-                'connect_pairing' => 'Connecter avec un code',
-                'setup_step_health' => 'Vérification système',
-                'pairing_desc' => 'Créez une connexion WordPress dans le panneau MetisBot, copiez le code de jumelage et saisissez-le ici.',
-                'pairing_success' => 'Connexion terminée et paramètres appliqués.',
-                'pairing_failed' => 'La connexion a échoué. Vérifiez l’URL du serveur et le code de jumelage.',
-                'diagnostic_report' => 'Rapport de diagnostic',
-                'download_diagnostic' => 'Télécharger le rapport',
-                'diagnostic_desc' => 'Télécharge un rapport pour le support. Les jetons et clés privées sont supprimés.',
-                'delta_sync' => 'Synchronisation de récupération',
-                'delta_sync_desc' => 'MetisBot peut vérifier seulement les produits modifiés après une date précise si une récupération est nécessaire.',
-                'queue_status' => 'File d’attente et nouvelle tentative',
-                'queue_desc' => 'Si un envoi échoue, MetisBot réessaie automatiquement.',
-                'queue_enabled' => 'Activer la file d’attente et les nouvelles tentatives',
-                'webhook_events_to_send' => 'Changements produit à envoyer',
-                'event_product_created' => 'Nouveaux produits',
-                'event_product_updated' => 'Détails du produit',
-                'event_product_deleted' => 'Produits supprimés ou restaurés',
-                'event_price_changed' => 'Changements de prix',
-                'event_stock_changed' => 'Changements de stock',
-                'event_product_url_changed' => 'Changements d’URL ou de slug produit',
-                'sync_gate_heading' => 'Verrou effectif de synchronisation',
-                'sync_gate_desc' => 'Un événement est envoyé uniquement si la connexion est active, le plan l’inclut, la politique du panneau MetisBot l’autorise et l’option WordPress correspondante est activée.',
-                'queued_items' => 'Éléments dans la file d’envoi',
-                'unsynced_items' => 'Éléments non synchronisés',
-                'no_sync_items' => 'Aucun élément correspondant.',
-                'event_variation_changed' => 'Changements de variations',
-                'event_taxonomy_changed' => 'Catégories, étiquettes, marques et attributs',
-                'event_related_changed' => 'Produits liés, upsell et cross-sell',
-                'dedicated_worker' => 'Envoyeur de webhooks',
-                'self_runner_enabled_label' => 'Envoyer automatiquement les mises à jour en attente',
-                'self_runner_desc' => 'Garde les mises à jour produit en mouvement avant le prochain cron WordPress. WP-Cron reste utilisé en secours.',
-                'debounce_seconds' => 'Délai avant l’envoi',
-                'debounce_desc' => 'Si le même produit change encore pendant ce délai, seule la dernière mise à jour est envoyée.',
-                'log_retention_days' => 'Conserver les journaux webhook pendant',
-                'days' => 'jours',
-                'time_gmt' => 'Heure (GMT)',
-                'level' => 'Niveau',
-                'context' => 'Détails',
-                'last_health_report' => 'Dernier rapport de santé',
-                'next' => 'Suivant',
-                'webhook_queue_title' => 'File des webhooks',
-                'health_endpoint_short' => 'Santé',
-                'products_endpoint_short' => 'Produits',
-                'webhook_plan_note' => 'Ces choix sont envoyés à MetisBot afin que votre plan de webhooks WordPress soit appliqué correctement.',
-                'copy' => 'Copier',
-            ),
-        );
+        return class_exists('MetisBot_AI_Platform')
+            ? MetisBot_AI_Platform::endpoint($url, $fallback_path)
+            : '';
     }
 
-    private static function ui_strings_v180()
+    private function rest_scalar_param($request, $key, $default = '')
     {
-        return array(
-            'en' => array(
-                'page_title' => 'MetisBot for WordPress',
-                'intro' => 'Connect your website, choose what may be synchronized, and monitor every queued or failed item from one place.',
-                'tab_dashboard' => 'Dashboard',
-                'tab_setup' => 'Connection',
-                'tab_widget' => 'Chat Widget',
-                'tab_wordpress' => 'WordPress Content',
-                'tab_woocommerce' => 'Products',
-                'tab_webhooks' => 'Synchronization',
-                'tab_health' => 'Diagnostics',
-                'tab_cron' => 'Advanced',
-                'tab_language' => 'Language',
-                'connection_connected' => 'Connected',
-                'connection_attention' => 'Needs attention',
-                'connection_not_connected' => 'Not connected',
-                'dashboard_heading' => 'Store connection overview',
-                'dashboard_intro' => 'This page shows what is active, what is waiting, and what requires action.',
-                'dashboard_connection' => 'Connection status',
-                'dashboard_plan' => 'Plan access',
-                'dashboard_queue' => 'Waiting to send',
-                'dashboard_unsynced' => 'Not synchronized',
-                'dashboard_last_contact' => 'Last platform contact',
-                'dashboard_never' => 'No successful contact yet',
-                'dashboard_data_transfer' => 'Automatic data transfer',
-                'dashboard_data_transfer_desc' => 'Master switch for sending permitted WordPress and WooCommerce changes to MetisBot.',
-                'dashboard_quick_actions' => 'Quick actions',
-                'open_connection' => 'Manage connection',
-                'open_content' => 'Choose content',
-                'open_sync' => 'View synchronization',
-                'open_diagnostics' => 'Run diagnostics',
-                'feature_status_heading' => 'What is currently synchronized',
-                'feature_status_desc' => 'A feature works only when the plan, MetisBot panel, and this WordPress site all allow it.',
-                'feature_wordpress_posts' => 'Posts, pages and public content',
-                'feature_wordpress_taxonomies' => 'Categories, tags and taxonomies',
-                'feature_woo_products' => 'WooCommerce products',
-                'feature_woo_price' => 'Product price changes',
-                'feature_woo_stock' => 'Product stock changes',
-                'feature_woo_url' => 'Product URL changes',
-                'feature_woo_variations' => 'Variations and advanced attributes',
-                'feature_woo_related' => 'Related product links',
-                'gate_plan' => 'Plan',
-                'gate_panel' => 'MetisBot panel',
-                'gate_site' => 'WordPress setting',
-                'gate_delivery' => 'Secure delivery',
-                'gate_allowed' => 'Allowed',
-                'gate_blocked' => 'Blocked',
-                'gate_enabled' => 'Enabled',
-                'gate_disabled' => 'Disabled',
-                'gate_ready' => 'Ready',
-                'gate_missing' => 'Missing',
-                'status_not_in_plan' => 'Not in plan',
-                'status_panel_disabled' => 'Disabled in panel',
-                'status_site_disabled' => 'Disabled on site',
-                'status_connection_incomplete' => 'Connection incomplete',
-                'reason_not_in_plan' => 'This feature is not included in the current plan.',
-                'reason_panel_disabled' => 'This feature is disabled in the MetisBot panel.',
-                'reason_master_disabled' => 'The WordPress connection is disabled in the MetisBot panel.',
-                'reason_local_disabled' => 'Enable this feature in WordPress to start synchronization.',
-                'reason_delivery_missing' => 'The connection is incomplete. Pair the site again or check the webhook address.',
-                'reason_lease_expired' => 'Plan information is out of date. Run diagnostics or reconnect the site.',
-                'reason_woocommerce_missing' => 'WooCommerce is not active on this website.',
-                'reason_ready' => 'This feature is active and changes are sent automatically.',
-                'sync_master_heading' => 'Send website changes to MetisBot',
-                'sync_master_desc' => 'When enabled, only data permitted by your plan, MetisBot panel, and local selections will be sent.',
-                'enable_webhooks' => 'Enable automatic synchronization',
-                'enable_webhooks_desc' => 'Send eligible WordPress and WooCommerce changes securely to MetisBot.',
-                'webhooks_heading' => 'Synchronization and delivery',
-                'enable_product_endpoint' => 'Enable WooCommerce product synchronization',
-                'endpoint_desc' => 'Sends product details and enables secure recovery checks. This is the main WooCommerce synchronization switch.',
-                'woocommerce_intro' => 'Choose which product information is available to MetisBot. Plan and panel restrictions cannot be bypassed here.',
-                'wordpress_intro' => 'Choose which WordPress content is sent to MetisBot. Only published public content is sent unless explicitly configured otherwise.',
-                'advanced_settings' => 'Technical settings',
-                'advanced_settings_desc' => 'These values are normally managed by pairing. Change them only for troubleshooting or a custom deployment.',
-                'security_warning' => 'Do not share the integration token. Regenerating it immediately invalidates the old token.',
-                'regenerate_confirm' => 'Regenerate the integration token? The MetisBot panel must be updated if pairing does not refresh it automatically.',
-                'human_status_pending' => 'Waiting',
-                'human_status_processing' => 'Sending',
-                'human_status_failed' => 'Failed',
-                'human_status_sent' => 'Accepted',
-                'human_status_synced' => 'Synchronized',
-                'human_status_not_queued' => 'Not queued',
-                'human_status_dropped' => 'Rejected by policy',
-                'human_event_product_created' => 'New product',
-                'human_event_product_updated' => 'Product details changed',
-                'human_event_product_deleted' => 'Product deleted or restored',
-                'human_event_price_changed' => 'Price changed',
-                'human_event_stock_changed' => 'Stock changed',
-                'human_event_product_url_changed' => 'Product URL changed',
-                'human_event_variation_changed' => 'Variation changed',
-                'human_event_taxonomy_changed' => 'Category or attribute changed',
-                'human_event_related_changed' => 'Related products changed',
-                'human_event_wordpress_content_created' => 'New WordPress content',
-                'human_event_wordpress_content_updated' => 'WordPress content changed',
-                'human_event_wordpress_content_deleted' => 'WordPress content removed',
-                'human_event_wordpress_taxonomy_created' => 'New category or taxonomy',
-                'human_event_wordpress_taxonomy_updated' => 'Category or taxonomy changed',
-                'human_event_wordpress_taxonomy_deleted' => 'Category or taxonomy removed',
-                'item_title' => 'Item',
-                'technical_id' => 'Technical ID',
-                'attempts_label' => 'Attempts',
-                'sync_explanation' => 'Accepted means TopShippingAI received the request. Final AI processing can be reviewed in the MetisBot panel.',
-                'queue_summary' => 'Queue summary',
-                'sync_filter_help' => 'A newer change replaces an older waiting event for the same product, post, or taxonomy.',
-                'no_queue_items' => 'There are no items waiting or failed.',
-                'no_unsynced_items' => 'All currently eligible items have been queued or synchronized.',
-                'help_heading' => 'How this section works',
-                'help_connection_1' => 'Create a WordPress connection in the MetisBot panel and copy its pairing code.',
-                'help_connection_2' => 'Enter the platform address and pairing code here. Plan permissions and secure endpoints are filled automatically.',
-                'help_content_1' => 'Plan access is controlled by MetisBot and cannot be enabled from WordPress when it is not purchased.',
-                'help_content_2' => 'Local switches let the store manager disable a purchased feature for this site.',
-                'help_sync_1' => 'Changes are placed in a persistent queue and retried automatically after temporary failures.',
-                'help_sync_2' => 'When the same object changes again before delivery, the newest state replaces the older waiting event.',
-                'help_widget_1' => 'Global mode loads the widget on public pages except the exclusions below.',
-                'help_widget_2' => 'Shortcode mode loads it only where [metisbot_widget] is placed.',
-                'help_diagnostics_1' => 'Run a health check after pairing, server changes, or when synchronization stops.',
-                'help_diagnostics_2' => 'The downloadable diagnostic report removes tokens and private keys.',
-                'plan_active_count' => '%d of %d plan capabilities are available',
-                'last_health_unknown' => 'Not reported yet',
-                'initial_sync_state' => 'Initial synchronization',
-                'initial_sync_idle' => 'Not running',
-                'initial_sync_running' => 'In progress',
-                'diagnostics_summary' => 'System summary',
-                'technical_details' => 'Show raw technical details',
-                'copy_done' => 'Copied',
-                'logs_context_hidden' => 'Technical details',
-                'language_help' => 'The selected language affects every plugin administration page, status, event label and help text.',
-                'pairing_desc' => 'Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here.',
-                'capability_locked' => 'This feature is unavailable. The exact reason is shown below.',
-                'save_settings' => 'Save changes',
-            ),
-            'fa' => array(
-                'page_title' => 'MetisBot برای وردپرس',
-                'intro' => 'اتصال سایت، انتخاب اطلاعات قابل همگام‌سازی و وضعیت صف و خطاها را از یک محیط مدیریت کنید.',
-                'tab_dashboard' => 'داشبورد',
-                'tab_setup' => 'اتصال',
-                'tab_widget' => 'ویجت گفتگو',
-                'tab_wordpress' => 'محتوای وردپرس',
-                'tab_woocommerce' => 'محصولات',
-                'tab_webhooks' => 'همگام‌سازی',
-                'tab_health' => 'عیب‌یابی',
-                'tab_cron' => 'پیشرفته',
-                'tab_language' => 'زبان',
-                'connection_connected' => 'متصل',
-                'connection_attention' => 'نیازمند بررسی',
-                'connection_not_connected' => 'متصل نیست',
-                'dashboard_heading' => 'نمای کلی اتصال فروشگاه',
-                'dashboard_intro' => 'در این صفحه مشخص است چه قابلیت‌هایی فعال‌اند، چه مواردی در صف هستند و کدام بخش نیاز به اقدام دارد.',
-                'dashboard_connection' => 'وضعیت اتصال',
-                'dashboard_plan' => 'دسترسی پلن',
-                'dashboard_queue' => 'در انتظار ارسال',
-                'dashboard_unsynced' => 'همگام‌نشده',
-                'dashboard_last_contact' => 'آخرین ارتباط با پلتفرم',
-                'dashboard_never' => 'هنوز ارتباط موفقی ثبت نشده است',
-                'dashboard_data_transfer' => 'ارسال خودکار اطلاعات',
-                'dashboard_data_transfer_desc' => 'کلید اصلی ارسال تغییرات مجاز وردپرس و ووکامرس به MetisBot.',
-                'dashboard_quick_actions' => 'دسترسی سریع',
-                'open_connection' => 'مدیریت اتصال',
-                'open_content' => 'انتخاب محتوا',
-                'open_sync' => 'مشاهده همگام‌سازی',
-                'open_diagnostics' => 'اجرای عیب‌یابی',
-                'feature_status_heading' => 'چه اطلاعاتی اکنون همگام می‌شود؟',
-                'feature_status_desc' => 'هر قابلیت فقط وقتی کار می‌کند که پلن، تنظیم پنل MetisBot و تنظیم همین سایت هم‌زمان اجازه بدهند.',
-                'feature_wordpress_posts' => 'نوشته‌ها، برگه‌ها و محتوای عمومی',
-                'feature_wordpress_taxonomies' => 'دسته‌ها، برچسب‌ها و طبقه‌بندی‌ها',
-                'feature_woo_products' => 'محصولات ووکامرس',
-                'feature_woo_price' => 'تغییر قیمت محصول',
-                'feature_woo_stock' => 'تغییر موجودی محصول',
-                'feature_woo_url' => 'تغییر آدرس محصول',
-                'feature_woo_variations' => 'تنوع‌ها و ویژگی‌های پیشرفته',
-                'feature_woo_related' => 'ارتباط محصولات مرتبط، بیش‌فروش و فروش مکمل',
-                'gate_plan' => 'پلن',
-                'gate_panel' => 'پنل MetisBot',
-                'gate_site' => 'تنظیم وردپرس',
-                'gate_delivery' => 'ارسال امن',
-                'gate_allowed' => 'مجاز',
-                'gate_blocked' => 'مسدود',
-                'gate_enabled' => 'فعال',
-                'gate_disabled' => 'غیرفعال',
-                'gate_ready' => 'آماده',
-                'gate_missing' => 'ناقص',
-                'status_not_in_plan' => 'در پلن نیست',
-                'status_panel_disabled' => 'در پنل غیرفعال',
-                'status_site_disabled' => 'در وردپرس غیرفعال',
-                'status_connection_incomplete' => 'اتصال ناقص',
-                'reason_not_in_plan' => 'این قابلیت در پلن فعلی شما وجود ندارد.',
-                'reason_panel_disabled' => 'این قابلیت در پنل MetisBot غیرفعال شده است.',
-                'reason_master_disabled' => 'اتصال وردپرس در پنل MetisBot غیرفعال است.',
-                'reason_local_disabled' => 'برای شروع همگام‌سازی، این قابلیت را در وردپرس فعال کنید.',
-                'reason_delivery_missing' => 'اطلاعات اتصال کامل نیست. سایت را دوباره Pair کنید یا آدرس دریافت اطلاعات را بررسی کنید.',
-                'reason_lease_expired' => 'اطلاعات پلن به‌روز نیست. عیب‌یابی را اجرا کنید یا اتصال را دوباره انجام دهید.',
-                'reason_woocommerce_missing' => 'ووکامرس روی این سایت فعال نیست.',
-                'reason_ready' => 'این قابلیت فعال است و تغییرات به‌صورت خودکار ارسال می‌شوند.',
-                'sync_master_heading' => 'ارسال تغییرات سایت به MetisBot',
-                'sync_master_desc' => 'با فعال‌کردن این گزینه فقط اطلاعاتی ارسال می‌شود که پلن، پنل MetisBot و انتخاب‌های محلی اجازه داده‌اند.',
-                'enable_webhooks' => 'فعال‌سازی همگام‌سازی خودکار',
-                'enable_webhooks_desc' => 'تغییرات مجاز وردپرس و ووکامرس به‌صورت امن برای MetisBot ارسال شود.',
-                'webhooks_heading' => 'وضعیت همگام‌سازی و ارسال',
-                'enable_product_endpoint' => 'فعال‌سازی همگام‌سازی محصولات ووکامرس',
-                'endpoint_desc' => 'جزئیات محصول را ارسال می‌کند و امکان بررسی بازیابی امن را فراهم می‌کند. این کلید اصلی همگام‌سازی ووکامرس است.',
-                'woocommerce_intro' => 'مشخص کنید چه اطلاعاتی از محصولات برای MetisBot قابل استفاده باشد. محدودیت پلن و پنل از اینجا قابل دورزدن نیست.',
-                'wordpress_intro' => 'مشخص کنید چه محتوایی از وردپرس برای MetisBot ارسال شود. به‌صورت پیش‌فرض فقط محتوای عمومی منتشرشده ارسال می‌شود.',
-                'advanced_settings' => 'تنظیمات فنی',
-                'advanced_settings_desc' => 'این مقادیر معمولاً هنگام Pairing به‌صورت خودکار تنظیم می‌شوند. فقط برای عیب‌یابی یا استقرار سفارشی تغییرشان دهید.',
-                'security_warning' => 'توکن اتصال را در اختیار دیگران قرار ندهید. تولید مجدد توکن، توکن قبلی را فوراً نامعتبر می‌کند.',
-                'regenerate_confirm' => 'توکن اتصال دوباره تولید شود؟ اگر Pairing آن را خودکار به‌روز نکند، باید پنل MetisBot نیز به‌روزرسانی شود.',
-                'human_status_pending' => 'در انتظار',
-                'human_status_processing' => 'در حال ارسال',
-                'human_status_failed' => 'ناموفق',
-                'human_status_sent' => 'پذیرفته‌شده',
-                'human_status_synced' => 'همگام‌شده',
-                'human_status_not_queued' => 'وارد صف نشده',
-                'human_status_dropped' => 'ردشده توسط سیاست',
-                'human_event_product_created' => 'محصول جدید',
-                'human_event_product_updated' => 'تغییر مشخصات محصول',
-                'human_event_product_deleted' => 'حذف یا بازیابی محصول',
-                'human_event_price_changed' => 'تغییر قیمت',
-                'human_event_stock_changed' => 'تغییر موجودی',
-                'human_event_product_url_changed' => 'تغییر آدرس محصول',
-                'human_event_variation_changed' => 'تغییر تنوع محصول',
-                'human_event_taxonomy_changed' => 'تغییر دسته یا ویژگی',
-                'human_event_related_changed' => 'تغییر محصولات مرتبط',
-                'human_event_wordpress_content_created' => 'محتوای جدید وردپرس',
-                'human_event_wordpress_content_updated' => 'تغییر محتوای وردپرس',
-                'human_event_wordpress_content_deleted' => 'حذف محتوای وردپرس',
-                'human_event_wordpress_taxonomy_created' => 'دسته یا طبقه‌بندی جدید',
-                'human_event_wordpress_taxonomy_updated' => 'تغییر دسته یا طبقه‌بندی',
-                'human_event_wordpress_taxonomy_deleted' => 'حذف دسته یا طبقه‌بندی',
-                'item_title' => 'عنوان',
-                'technical_id' => 'شناسه فنی',
-                'attempts_label' => 'تعداد تلاش',
-                'sync_explanation' => 'وضعیت «پذیرفته‌شده» یعنی TopShippingAI درخواست را دریافت کرده است. نتیجه پردازش نهایی AI در پنل MetisBot قابل مشاهده است.',
-                'queue_summary' => 'خلاصه صف',
-                'sync_filter_help' => 'اگر همان محصول، نوشته یا دسته پیش از ارسال دوباره تغییر کند، آخرین وضعیت جایگزین رویداد قدیمی داخل صف می‌شود.',
-                'no_queue_items' => 'هیچ موردی در انتظار ارسال یا دارای خطا نیست.',
-                'no_unsynced_items' => 'تمام موارد واجد شرایط وارد صف شده یا همگام شده‌اند.',
-                'help_heading' => 'این بخش چگونه کار می‌کند؟',
-                'help_connection_1' => 'در پنل MetisBot یک اتصال WordPress بسازید و کد Pairing آن را کپی کنید.',
-                'help_connection_2' => 'آدرس پلتفرم و کد را اینجا وارد کنید. دسترسی‌های پلن و آدرس‌های امن به‌صورت خودکار تنظیم می‌شوند.',
-                'help_content_1' => 'قابلیت خریداری‌نشده از داخل وردپرس قابل فعال‌سازی نیست و توسط MetisBot کنترل می‌شود.',
-                'help_content_2' => 'کلیدهای محلی به مدیر فروشگاه اجازه می‌دهند یک قابلیت خریداری‌شده را برای همین سایت خاموش کند.',
-                'help_sync_1' => 'تغییرات در صف پایدار قرار می‌گیرند و خطاهای موقت به‌صورت خودکار دوباره تلاش می‌شوند.',
-                'help_sync_2' => 'اگر همان شیء قبل از ارسال تغییر کند، آخرین وضعیت جایگزین رویداد قدیمی داخل صف می‌شود.',
-                'help_widget_1' => 'حالت سراسری ویجت را در صفحات عمومی، به‌جز موارد مستثناشده، بارگذاری می‌کند.',
-                'help_widget_2' => 'حالت شورت‌کد فقط در محل قرارگیری [metisbot_widget] ویجت را نمایش می‌دهد.',
-                'help_diagnostics_1' => 'پس از Pairing، تغییر سرور یا توقف همگام‌سازی، بررسی سلامت را اجرا کنید.',
-                'help_diagnostics_2' => 'گزارش تشخیصی قابل دانلود، توکن‌ها و کلیدهای محرمانه را حذف می‌کند.',
-                'plan_active_count' => '%d مورد از %d قابلیت پلن در دسترس است',
-                'last_health_unknown' => 'هنوز گزارشی ارسال نشده است',
-                'initial_sync_state' => 'همگام‌سازی اولیه',
-                'initial_sync_idle' => 'در حال اجرا نیست',
-                'initial_sync_running' => 'در حال اجرا',
-                'diagnostics_summary' => 'خلاصه وضعیت سیستم',
-                'technical_details' => 'نمایش جزئیات فنی خام',
-                'copy_done' => 'کپی شد',
-                'logs_context_hidden' => 'جزئیات فنی',
-                'language_help' => 'زبان انتخاب‌شده روی تمام صفحه‌های مدیریت، وضعیت‌ها، نام رویدادها و راهنماهای افزونه اعمال می‌شود.',
-                'wordpress_sync_desc' => 'نوشته‌ها، برگه‌ها و انواع محتوای عمومی منتشرشده برای MetisBot ارسال شوند.',
-                'wordpress_taxonomy_sync_desc' => 'دسته‌ها، برچسب‌ها و طبقه‌بندی‌های عمومی ارسال شوند و محتوای مرتبط دوباره به‌روزرسانی شود.',
-                'include_unpublished_desc' => 'فقط وقتی فعال کنید که محتوای منتشرنشده نیز باید در دسترس هوش مصنوعی قرار بگیرد.',
-                'event_product_url_changed' => 'تغییر آدرس محصول',
-                'setup_step_health' => 'بررسی سیستم',
-                'pairing_desc' => 'در پنل MetisBot یک اتصال WordPress بسازید، کد Pairing را کپی کنید و در این بخش وارد کنید.',
-                'capability_locked' => 'این قابلیت در دسترس نیست. دلیل دقیق در همین صفحه نمایش داده شده است.',
-                'save_settings' => 'ذخیره تغییرات',
-            ),
-            'fr' => array(
-                'page_title' => 'MetisBot pour WordPress',
-                'intro' => 'Connectez le site, choisissez les données synchronisées et surveillez la file et les erreurs depuis un seul écran.',
-                'tab_dashboard' => 'Tableau de bord',
-                'tab_setup' => 'Connexion',
-                'tab_widget' => 'Widget de chat',
-                'tab_wordpress' => 'Contenu WordPress',
-                'tab_woocommerce' => 'Produits',
-                'tab_webhooks' => 'Synchronisation',
-                'tab_health' => 'Diagnostic',
-                'tab_cron' => 'Avancé',
-                'tab_language' => 'Langue',
-                'connection_connected' => 'Connecté',
-                'connection_attention' => 'Action requise',
-                'connection_not_connected' => 'Non connecté',
-                'dashboard_heading' => 'Vue d’ensemble de la connexion',
-                'dashboard_intro' => 'Cette page indique les fonctions actives, les éléments en attente et les actions requises.',
-                'dashboard_connection' => 'État de la connexion',
-                'dashboard_plan' => 'Accès du plan',
-                'dashboard_queue' => 'En attente d’envoi',
-                'dashboard_unsynced' => 'Non synchronisé',
-                'dashboard_last_contact' => 'Dernier contact avec la plateforme',
-                'dashboard_never' => 'Aucun contact réussi pour le moment',
-                'dashboard_data_transfer' => 'Transfert automatique des données',
-                'dashboard_data_transfer_desc' => 'Interrupteur principal pour envoyer les changements WordPress et WooCommerce autorisés à MetisBot.',
-                'dashboard_quick_actions' => 'Actions rapides',
-                'open_connection' => 'Gérer la connexion',
-                'open_content' => 'Choisir le contenu',
-                'open_sync' => 'Voir la synchronisation',
-                'open_diagnostics' => 'Lancer le diagnostic',
-                'feature_status_heading' => 'Données actuellement synchronisées',
-                'feature_status_desc' => 'Une fonction marche seulement si le plan, le panneau MetisBot et ce site WordPress l’autorisent.',
-                'feature_wordpress_posts' => 'Articles, pages et contenu public',
-                'feature_wordpress_taxonomies' => 'Catégories, étiquettes et taxonomies',
-                'feature_woo_products' => 'Produits WooCommerce',
-                'feature_woo_price' => 'Changements de prix',
-                'feature_woo_stock' => 'Changements de stock',
-                'feature_woo_url' => 'Changements d’URL produit',
-                'feature_woo_variations' => 'Variations et attributs avancés',
-                'feature_woo_related' => 'Liens vers les produits associés',
-                'gate_plan' => 'Plan',
-                'gate_panel' => 'Panneau MetisBot',
-                'gate_site' => 'Réglage WordPress',
-                'gate_delivery' => 'Envoi sécurisé',
-                'gate_allowed' => 'Autorisé',
-                'gate_blocked' => 'Bloqué',
-                'gate_enabled' => 'Activé',
-                'gate_disabled' => 'Désactivé',
-                'gate_ready' => 'Prêt',
-                'gate_missing' => 'Incomplet',
-                'status_not_in_plan' => 'Hors du plan',
-                'status_panel_disabled' => 'Désactivé dans le panneau',
-                'status_site_disabled' => 'Désactivé sur le site',
-                'status_connection_incomplete' => 'Connexion incomplète',
-                'reason_not_in_plan' => 'Cette fonction n’est pas incluse dans le plan actuel.',
-                'reason_panel_disabled' => 'Cette fonction est désactivée dans le panneau MetisBot.',
-                'reason_master_disabled' => 'La connexion WordPress est désactivée dans le panneau MetisBot.',
-                'reason_local_disabled' => 'Activez cette fonction dans WordPress pour démarrer la synchronisation.',
-                'reason_delivery_missing' => 'La connexion est incomplète. Reconnectez le site ou vérifiez l’adresse du webhook.',
-                'reason_lease_expired' => 'Les informations du plan ne sont plus à jour. Lancez le diagnostic ou reconnectez le site.',
-                'reason_woocommerce_missing' => 'WooCommerce n’est pas actif sur ce site.',
-                'reason_ready' => 'Cette fonction est active et les changements sont envoyés automatiquement.',
-                'sync_master_heading' => 'Envoyer les changements du site à MetisBot',
-                'sync_master_desc' => 'Seules les données autorisées par le plan, le panneau MetisBot et les choix locaux seront envoyées.',
-                'enable_webhooks' => 'Activer la synchronisation automatique',
-                'enable_webhooks_desc' => 'Envoyer les changements WordPress et WooCommerce autorisés à MetisBot de façon sécurisée.',
-                'webhooks_heading' => 'Synchronisation et envoi',
-                'enable_product_endpoint' => 'Activer la synchronisation des produits WooCommerce',
-                'endpoint_desc' => 'Envoie les détails produit et permet les contrôles sécurisés de récupération. C’est l’interrupteur principal de WooCommerce.',
-                'woocommerce_intro' => 'Choisissez les informations produit disponibles pour MetisBot. Les limites du plan et du panneau restent obligatoires.',
-                'wordpress_intro' => 'Choisissez le contenu WordPress envoyé à MetisBot. Par défaut, seul le contenu public publié est envoyé.',
-                'advanced_settings' => 'Réglages techniques',
-                'advanced_settings_desc' => 'Ces valeurs sont normalement configurées automatiquement par le jumelage. Modifiez-les seulement pour le dépannage.',
-                'security_warning' => 'Ne partagez pas le jeton de connexion. Sa régénération invalide immédiatement l’ancien jeton.',
-                'regenerate_confirm' => 'Régénérer le jeton de connexion ? Le panneau MetisBot devra être mis à jour si le jumelage ne le fait pas automatiquement.',
-                'human_status_pending' => 'En attente',
-                'human_status_processing' => 'Envoi',
-                'human_status_failed' => 'Échec',
-                'human_status_sent' => 'Accepté',
-                'human_status_synced' => 'Synchronisé',
-                'human_status_not_queued' => 'Non ajouté',
-                'human_status_dropped' => 'Refusé par la politique',
-                'human_event_product_created' => 'Nouveau produit',
-                'human_event_product_updated' => 'Détails du produit modifiés',
-                'human_event_product_deleted' => 'Produit supprimé ou restauré',
-                'human_event_price_changed' => 'Prix modifié',
-                'human_event_stock_changed' => 'Stock modifié',
-                'human_event_product_url_changed' => 'URL du produit modifiée',
-                'human_event_variation_changed' => 'Variation modifiée',
-                'human_event_taxonomy_changed' => 'Catégorie ou attribut modifié',
-                'human_event_related_changed' => 'Produits liés modifiés',
-                'human_event_wordpress_content_created' => 'Nouveau contenu WordPress',
-                'human_event_wordpress_content_updated' => 'Contenu WordPress modifié',
-                'human_event_wordpress_content_deleted' => 'Contenu WordPress supprimé',
-                'human_event_wordpress_taxonomy_created' => 'Nouvelle catégorie ou taxonomie',
-                'human_event_wordpress_taxonomy_updated' => 'Catégorie ou taxonomie modifiée',
-                'human_event_wordpress_taxonomy_deleted' => 'Catégorie ou taxonomie supprimée',
-                'item_title' => 'Élément',
-                'technical_id' => 'ID technique',
-                'attempts_label' => 'Tentatives',
-                'sync_explanation' => 'Accepté signifie que TopShippingAI a reçu la requête. Le traitement final de l’IA est visible dans le panneau MetisBot.',
-                'queue_summary' => 'Résumé de la file',
-                'sync_filter_help' => 'Un nouveau changement remplace l’ancien événement en attente du même produit, article ou taxonomie.',
-                'no_queue_items' => 'Aucun élément n’est en attente ou en échec.',
-                'no_unsynced_items' => 'Tous les éléments éligibles ont été ajoutés ou synchronisés.',
-                'help_heading' => 'Fonctionnement de cette section',
-                'help_connection_1' => 'Créez une connexion WordPress dans le panneau MetisBot et copiez son code de jumelage.',
-                'help_connection_2' => 'Saisissez l’adresse de la plateforme et le code ici. Les permissions et endpoints sécurisés sont configurés automatiquement.',
-                'help_content_1' => 'Une fonction non achetée ne peut pas être activée depuis WordPress.',
-                'help_content_2' => 'Les interrupteurs locaux permettent au responsable de désactiver une fonction achetée pour ce site.',
-                'help_sync_1' => 'Les changements sont placés dans une file persistante et les erreurs temporaires sont réessayées automatiquement.',
-                'help_sync_2' => 'Si le même objet change avant l’envoi, son dernier état remplace l’ancien événement.',
-                'help_widget_1' => 'Le mode global charge le widget sur les pages publiques sauf les exclusions.',
-                'help_widget_2' => 'Le mode shortcode le charge uniquement là où [metisbot_widget] est placé.',
-                'help_diagnostics_1' => 'Lancez le diagnostic après le jumelage, un changement de serveur ou un arrêt de synchronisation.',
-                'help_diagnostics_2' => 'Le rapport téléchargeable supprime les jetons et clés privées.',
-                'plan_active_count' => '%d fonctions du plan disponibles sur %d',
-                'last_health_unknown' => 'Aucun rapport pour le moment',
-                'initial_sync_state' => 'Synchronisation initiale',
-                'initial_sync_idle' => 'Inactive',
-                'initial_sync_running' => 'En cours',
-                'diagnostics_summary' => 'Résumé du système',
-                'technical_details' => 'Afficher les détails techniques bruts',
-                'copy_done' => 'Copié',
-                'logs_context_hidden' => 'Détails techniques',
-                'language_help' => 'La langue choisie s’applique à toutes les pages d’administration, états, événements et aides du plugin.',
-                'pairing_desc' => 'Créez une connexion WordPress dans le panneau MetisBot, copiez le code de jumelage et saisissez-le ici.',
-                'capability_locked' => 'Cette fonction est indisponible. La raison exacte est affichée ci-dessous.',
-                'save_settings' => 'Enregistrer les modifications',
-            ),
-        );
-    }
-
-    private function sanitize_server_url($url)
-    {
-        $url = trim((string) $url);
-        $url = untrailingslashit($url);
-        $url = esc_url_raw($url);
-
-        if ($url === '') {
-            return '';
+        if (!is_object($request) || !method_exists($request, 'get_param')) {
+            return $default;
         }
-
-        $parts = wp_parse_url($url);
-        if (empty($parts['scheme']) || empty($parts['host'])) {
-            return '';
-        }
-
-        if (!in_array(strtolower($parts['scheme']), array('http', 'https'), true)) {
-            return '';
-        }
-
-        return $url;
+        $value = $request->get_param($key);
+        return is_scalar($value) ? $value : $default;
     }
 
     private function sanitize_tab($tab)
@@ -1707,50 +1150,64 @@ final class MetisBot_AI_Connector
         $output = array_merge(self::default_options(), $current);
         $input = is_array($input) ? $input : array();
         $tab = $this->sanitize_tab($tab);
+        $scalar = static function ($key, $default = '') use ($input) {
+            return array_key_exists($key, $input) && is_scalar($input[$key]) ? $input[$key] : $default;
+        };
+        $checked = static function ($key) use ($scalar) {
+            $value = $scalar($key, '');
+            if (is_bool($value)) {
+                return $value;
+            }
+            if (is_int($value) || is_float($value)) {
+                return ((int) $value) === 1;
+            }
+            return is_string($value) && in_array(strtolower(trim($value)), array('1', 'true', 'yes', 'on'), true);
+        };
+        $integer = static function ($key, $default) use ($scalar) {
+            return absint($scalar($key, $default));
+        };
 
         if ($tab === 'dashboard') {
             $has_push_capability = (
                 $this->capability_enabled('wordpress_content', $output)
                 || $this->capability_enabled('woocommerce_basic', $output)
             ) && $this->remote_policy_enabled('master_enabled', $output);
-            $output['webhook_enabled'] = $has_push_capability && !empty($input['webhook_enabled']) ? '1' : '0';
+            $output['webhook_enabled'] = $has_push_capability && $checked('webhook_enabled') ? '1' : '0';
         }
 
         if ($tab === 'setup') {
-            $output['server_url'] = $this->sanitize_server_url(isset($input['server_url']) ? $input['server_url'] : $output['server_url']);
-            $output['pairing_code'] = sanitize_text_field(isset($input['pairing_code']) ? $input['pairing_code'] : $output['pairing_code']);
+            $output['pairing_code'] = sanitize_text_field((string) $scalar('pairing_code', $output['pairing_code']));
         }
 
         if ($tab === 'widget') {
-            $output['widget_enabled']          = !empty($input['widget_enabled']) ? '1' : '0';
-            $output['server_url']              = $this->sanitize_server_url(isset($input['server_url']) ? $input['server_url'] : '');
-            $output['api_key']                 = sanitize_text_field(isset($input['api_key']) ? $input['api_key'] : '');
-            $output['load_mode']               = (isset($input['load_mode']) && $input['load_mode'] === 'shortcode') ? 'shortcode' : 'global';
-            $output['anti_optimization_attrs'] = !empty($input['anti_optimization_attrs']) ? '1' : '0';
-            $output['exclude_cart']            = !empty($input['exclude_cart']) ? '1' : '0';
-            $output['exclude_checkout']        = !empty($input['exclude_checkout']) ? '1' : '0';
-            $output['exclude_my_account']      = !empty($input['exclude_my_account']) ? '1' : '0';
-            $output['excluded_paths']          = sanitize_textarea_field(isset($input['excluded_paths']) ? $input['excluded_paths'] : '');
+            $output['widget_enabled'] = $checked('widget_enabled') ? '1' : '0';
+            $output['api_key'] = sanitize_text_field((string) $scalar('api_key', ''));
+            $output['load_mode'] = $scalar('load_mode', 'global') === 'shortcode' ? 'shortcode' : 'global';
+            $output['anti_optimization_attrs'] = $checked('anti_optimization_attrs') ? '1' : '0';
+            if ($this->is_woocommerce_active()) {
+                $output['exclude_cart'] = $checked('exclude_cart') ? '1' : '0';
+                $output['exclude_checkout'] = $checked('exclude_checkout') ? '1' : '0';
+                $output['exclude_my_account'] = $checked('exclude_my_account') ? '1' : '0';
+            }
+            $output['excluded_paths'] = sanitize_textarea_field((string) $scalar('excluded_paths', ''));
         }
 
         if ($tab === 'wordpress') {
             $output['wordpress_sync_enabled'] = $this->capability_enabled('wordpress_content', $output)
                 && $this->remote_policy_enabled('wordpress_content_enabled', $output)
-                && !empty($input['wordpress_sync_enabled']) ? '1' : '0';
+                && $checked('wordpress_sync_enabled') ? '1' : '0';
             $output['wordpress_taxonomy_sync_enabled'] = $this->capability_enabled('wordpress_content', $output)
                 && $this->remote_policy_enabled('wordpress_taxonomies_enabled', $output)
-                && !empty($input['wordpress_taxonomy_sync_enabled']) ? '1' : '0';
+                && $checked('wordpress_taxonomy_sync_enabled') ? '1' : '0';
         }
 
         if ($tab === 'woocommerce') {
-            $woo_allowed = $this->capability_enabled('woocommerce_basic', $output)
+            $woo_allowed = $this->is_woocommerce_active()
+                && $this->capability_enabled('woocommerce_basic', $output)
                 && $this->remote_policy_enabled('woocommerce_products_enabled', $output);
-            $output['woo_endpoint_enabled']    = $woo_allowed && !empty($input['woo_endpoint_enabled']) ? '1' : '0';
-            $output['woo_include_unpublished'] = $woo_allowed && !empty($input['woo_include_unpublished']) ? '1' : '0';
+            $output['woo_endpoint_enabled'] = $woo_allowed && $checked('woo_endpoint_enabled') ? '1' : '0';
+            $output['woo_include_unpublished'] = $woo_allowed && $checked('woo_include_unpublished') ? '1' : '0';
 
-            if (empty($output['integration_token']) || !empty($input['regenerate_token'])) {
-                $output['integration_token'] = self::generate_token();
-            }
         }
 
         if ($tab === 'webhooks') {
@@ -1761,41 +1218,57 @@ final class MetisBot_AI_Connector
                 $this->capability_enabled('woocommerce_basic', $output)
                 && $this->remote_policy_enabled('woocommerce_products_enabled', $output)
             );
-            $output['webhook_enabled']         = $has_push_capability && !empty($input['webhook_enabled']) ? '1' : '0';
-            $output['webhook_url']             = $this->sanitize_server_url(isset($input['webhook_url']) ? $input['webhook_url'] : '');
-            $output['local_logging_enabled']   = !empty($input['local_logging_enabled']) ? '1' : '0';
-            $output['remote_logging_enabled']  = !empty($input['remote_logging_enabled']) ? '1' : '0';
-            $output['remote_log_url']          = $this->sanitize_server_url(isset($input['remote_log_url']) ? $input['remote_log_url'] : '');
-            $output['queue_enabled']           = !empty($input['queue_enabled']) ? '1' : '0';
-            $output['self_runner_enabled']     = !empty($input['self_runner_enabled']) ? '1' : '0';
-            $output['webhook_debounce_seconds'] = (string) min(300, max(0, absint(isset($input['webhook_debounce_seconds']) ? $input['webhook_debounce_seconds'] : 15)));
-            $output['webhook_log_retention_days'] = (string) min(365, max(1, absint(isset($input['webhook_log_retention_days']) ? $input['webhook_log_retention_days'] : 30)));
-            $output['webhook_worker_batch_size'] = isset($input['webhook_worker_batch_size']) ? (string) min(50, max(1, absint($input['webhook_worker_batch_size']))) : (string) $output['webhook_worker_batch_size'];
-            $output['webhook_max_attempts'] = isset($input['webhook_max_attempts']) ? (string) min(20, max(1, absint($input['webhook_max_attempts']))) : (string) $output['webhook_max_attempts'];
-            $output['webhook_http_timeout_seconds'] = isset($input['webhook_http_timeout_seconds']) ? (string) min(30, max(1, absint($input['webhook_http_timeout_seconds']))) : (string) $output['webhook_http_timeout_seconds'];
-            $woo_allowed = $this->capability_enabled('woocommerce_basic', $output) && $this->remote_policy_enabled('woocommerce_products_enabled', $output);
+            $output['webhook_enabled'] = $has_push_capability && $checked('webhook_enabled') ? '1' : '0';
+            $output['local_logging_enabled'] = $checked('local_logging_enabled') ? '1' : '0';
+            $output['remote_logging_enabled'] = $checked('remote_logging_enabled') ? '1' : '0';
+            $output['queue_enabled'] = $checked('queue_enabled') ? '1' : '0';
+            $output['self_runner_enabled'] = $checked('self_runner_enabled') ? '1' : '0';
+            $output['webhook_debounce_seconds'] = (string) min(300, max(0, $integer('webhook_debounce_seconds', 15)));
+            $output['webhook_log_retention_days'] = (string) min(365, max(1, $integer('webhook_log_retention_days', 30)));
+            $output['webhook_worker_batch_size'] = (string) min(50, max(1, $integer('webhook_worker_batch_size', $output['webhook_worker_batch_size'])));
+            $output['webhook_max_attempts'] = (string) min(20, max(1, $integer('webhook_max_attempts', $output['webhook_max_attempts'])));
+            $output['webhook_http_timeout_seconds'] = (string) min(30, max(1, $integer('webhook_http_timeout_seconds', $output['webhook_http_timeout_seconds'])));
+            $woo_allowed = $this->is_woocommerce_active()
+                && $this->capability_enabled('woocommerce_basic', $output)
+                && $this->remote_policy_enabled('woocommerce_products_enabled', $output);
             foreach (self::webhook_event_option_keys() as $event_option) {
-                $output[$event_option] = $woo_allowed && !empty($input[$event_option]) ? '1' : '0';
+                $output[$event_option] = $woo_allowed && $checked($event_option) ? '1' : '0';
             }
             if (!$this->capability_enabled('woocommerce_pro', $output)) {
                 $output['webhook_event_variation_changed'] = '0';
                 $output['webhook_event_related_changed'] = '0';
             }
 
-            $level = isset($input['log_level']) ? sanitize_key($input['log_level']) : 'error';
+            $level = sanitize_key((string) $scalar('log_level', 'error'));
             $output['log_level'] = in_array($level, array('error', 'info', 'debug'), true) ? $level : 'error';
         }
 
         if ($tab === 'language') {
-            $language = isset($input['ui_language']) ? sanitize_key($input['ui_language']) : 'auto';
-            $output['ui_language'] = in_array($language, array('auto', 'en', 'fa', 'fr'), true) ? $language : 'auto';
+            $language = sanitize_key((string) $scalar('ui_language', 'auto'));
+            $output['ui_language'] = in_array($language, array_merge(array('auto'), self::admin_languages()), true) ? $language : 'auto';
         }
 
         if (empty($output['integration_token'])) {
             $output['integration_token'] = self::generate_token();
         }
 
+        unset($output['server_url'], $output['delta_sync_window_minutes']);
         return $output;
+    }
+
+    private static function webhook_event_option_keys()
+    {
+        return array(
+            'webhook_event_product_created',
+            'webhook_event_product_updated',
+            'webhook_event_product_deleted',
+            'webhook_event_price_changed',
+            'webhook_event_stock_changed',
+            'webhook_event_product_url_changed',
+            'webhook_event_variation_changed',
+            'webhook_event_taxonomy_changed',
+            'webhook_event_related_changed',
+        );
     }
 
     public function register_admin_menu()
@@ -1815,18 +1288,18 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        if (!get_transient(self::SETUP_REDIRECT_TRANSIENT)) {
+        if (!MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY, false)) {
             return;
         }
 
-        $request_method = isset($_SERVER['REQUEST_METHOD'])
-            ? strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))
+        $request_method = isset($_SERVER['REQUEST_METHOD']) && is_scalar($_SERVER['REQUEST_METHOD'])
+            ? strtoupper(sanitize_text_field(wp_unslash((string) $_SERVER['REQUEST_METHOD'])))
             : '';
         if ('POST' === $request_method) {
             return;
         }
 
-        delete_transient(self::SETUP_REDIRECT_TRANSIENT);
+        MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY);
         wp_safe_redirect(add_query_arg(array('page' => 'metisbot-ai', 'tab' => 'setup'), admin_url('options-general.php')));
         exit;
     }
@@ -1837,22 +1310,22 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        $request_method = isset($_SERVER['REQUEST_METHOD'])
-            ? strtoupper(sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'])))
+        $request_method = isset($_SERVER['REQUEST_METHOD']) && is_scalar($_SERVER['REQUEST_METHOD'])
+            ? strtoupper(sanitize_text_field(wp_unslash((string) $_SERVER['REQUEST_METHOD'])))
             : '';
         if ('POST' !== $request_method) {
             return;
         }
 
-        $nonce = isset($_POST['metisbot_ai_nonce'])
-            ? sanitize_text_field(wp_unslash($_POST['metisbot_ai_nonce']))
+        $nonce = isset($_POST['metisbot_ai_nonce']) && is_scalar($_POST['metisbot_ai_nonce'])
+            ? sanitize_text_field(wp_unslash((string) $_POST['metisbot_ai_nonce']))
             : '';
         if ('' === $nonce || !wp_verify_nonce($nonce, 'metisbot_ai_admin_action')) {
             return;
         }
 
-        $action = isset($_POST['metisbot_ai_action'])
-            ? sanitize_key(wp_unslash($_POST['metisbot_ai_action']))
+        $action = isset($_POST['metisbot_ai_action']) && is_scalar($_POST['metisbot_ai_action'])
+            ? sanitize_key(wp_unslash((string) $_POST['metisbot_ai_action']))
             : '';
         if ('' === $action) {
             return;
@@ -1862,8 +1335,8 @@ final class MetisBot_AI_Connector
             wp_die(esc_html($this->t('no_permission')));
         }
 
-        $posted_tab = isset($_POST['metisbot_ai_tab'])
-            ? sanitize_text_field(wp_unslash($_POST['metisbot_ai_tab']))
+        $posted_tab = isset($_POST['metisbot_ai_tab']) && is_scalar($_POST['metisbot_ai_tab'])
+            ? sanitize_text_field(wp_unslash((string) $_POST['metisbot_ai_tab']))
             : 'widget';
         $tab = $this->sanitize_tab($posted_tab);
         $redirect_args = array('page' => 'metisbot-ai', 'tab' => $tab);
@@ -1872,6 +1345,10 @@ final class MetisBot_AI_Connector
         // The request nonce has already been verified above. Each setting is
         // sanitized according to its field type by sanitize_options_for_tab().
         // phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+        $settings_required = in_array($action, array('save_settings', 'connect_pairing_code'), true);
+        if ($settings_required && (!isset($_POST['metisbot_ai']) || !is_array($_POST['metisbot_ai']))) {
+            return;
+        }
         if (isset($_POST['metisbot_ai']) && is_array($_POST['metisbot_ai'])) {
             $posted_settings = wp_unslash($_POST['metisbot_ai']);
         }
@@ -1882,29 +1359,56 @@ final class MetisBot_AI_Connector
             $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, $tab);
             $start_initial_sync = $this->should_start_initial_sync_after_settings_save($current, $options, $tab);
-            update_option(self::OPTION_NAME, $options, false);
-            if ($start_initial_sync) {
-                $this->start_initial_sync();
-                $redirect_args['sync_started'] = '1';
+            $widget_cache_changed = $tab === 'widget' && $this->widget_cache_fingerprint($current) !== $this->widget_cache_fingerprint($options);
+            if ($this->persist_option_verified(self::OPTION_NAME, $options, false)) {
+                if ($widget_cache_changed) {
+                    $this->purge_widget_page_cache();
+                }
+                if ($start_initial_sync) {
+                    $this->start_initial_sync();
+                    $redirect_args['sync_started'] = '1';
+                }
+                $this->log('info', 'Settings saved.', array('tab' => $tab, 'initial_sync_started' => $start_initial_sync));
+                $redirect_args['updated'] = '1';
+            } else {
+                $this->log('error', 'Settings persistence failed; no follow-up synchronization was started.', array('tab' => $tab), false);
+                $redirect_args['update_failed'] = '1';
             }
-            $this->log('info', 'Settings saved.', array('tab' => $tab, 'initial_sync_started' => $start_initial_sync));
-            $redirect_args['updated'] = '1';
         } elseif ($action === 'connect_pairing_code') {
             $current = $this->get_options();
             $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, 'setup');
-            update_option(self::OPTION_NAME, $options, false);
-            $result = $this->resolve_pairing_code($options);
-            if ($result['ok']) {
-                $redirect_args['pairing_success'] = '1';
-                $redirect_args['tab'] = 'health';
-            } else {
+            if (!$this->persist_option_verified(self::OPTION_NAME, $options, false)) {
+                $result = array('ok' => false, 'error' => 'config_persistence_failed');
                 $redirect_args['pairing_failed'] = '1';
+                $redirect_args['persistence_failed'] = '1';
                 $redirect_args['tab'] = 'setup';
+                $this->log('error', 'Pairing code could not be persisted; remote pairing was not attempted.', array(), false);
+            } else {
+                $result = $this->resolve_pairing_code($options);
+                if ($result['ok']) {
+                    $redirect_args['pairing_success'] = '1';
+                    $redirect_args['tab'] = 'health';
+                } else {
+                    $redirect_args['pairing_failed'] = '1';
+                    $redirect_args['pairing_error'] = isset($result['remote_error']) && is_scalar($result['remote_error'])
+                        ? sanitize_key((string) $result['remote_error'])
+                        : (isset($result['error']) && $result['error'] === 'invalid_pairing_payload' ? 'payload' : '');
+                    if (!empty($result['retry_after'])) {
+                        $redirect_args['retry_minutes'] = (string) max(1, (int) ceil(absint($result['retry_after']) / 60));
+                    }
+                    if (isset($result['error']) && $result['error'] === 'config_persistence_failed') {
+                        $redirect_args['persistence_failed'] = '1';
+                    }
+                    $redirect_args['tab'] = 'setup';
+                }
             }
         } elseif ($action === 'start_initial_sync') {
-            $this->start_initial_sync();
-            $redirect_args['sync_started'] = '1';
+            if ($this->start_initial_sync()) {
+                $redirect_args['sync_started'] = '1';
+            } else {
+                $redirect_args['sync_failed'] = '1';
+            }
             $redirect_args['tab'] = 'health';
         } elseif ($action === 'download_diagnostic') {
             $report = $this->build_diagnostic_report(true);
@@ -1918,12 +1422,28 @@ final class MetisBot_AI_Connector
             exit;
         } elseif ($action === 'run_health_check') {
             $result = $this->run_health_check(true);
-            set_transient(self::HEALTH_TRANSIENT_PREFIX . get_current_user_id(), $result, 10 * MINUTE_IN_SECONDS);
+            MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::HEALTH_RESULT_PREFIX . absint(get_current_user_id()), $result, 10 * MINUTE_IN_SECONDS);
             $redirect_args['health'] = '1';
             $redirect_args['tab'] = 'health';
+        } elseif ($action === 'retry_failed_item') {
+            $queue_id = isset($_POST['queue_id']) && is_scalar($_POST['queue_id']) ? absint($_POST['queue_id']) : 0;
+            $retried = class_exists('MetisBot_AI_Webhook_Store') && MetisBot_AI_Webhook_Store::retry_failed_item($queue_id);
+            $redirect_args[$retried ? 'retry_success' : 'retry_failed'] = '1';
+            $redirect_args['tab'] = 'webhooks';
+        } elseif ($action === 'retry_all_failed') {
+            $count = class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::retry_all_failed() : false;
+            if ($count === false) {
+                $redirect_args['retry_failed'] = '1';
+            } else {
+                $redirect_args['retry_all_count'] = (string) absint($count);
+            }
+            $redirect_args['tab'] = 'webhooks';
         } elseif ($action === 'clear_logs') {
-            delete_option(self::LOG_OPTION);
-            $redirect_args['logs_cleared'] = '1';
+            if ($this->delete_option_verified(self::LOG_OPTION)) {
+                $redirect_args['logs_cleared'] = '1';
+            } else {
+                $redirect_args['logs_clear_failed'] = '1';
+            }
             $redirect_args['tab'] = 'webhooks';
         } elseif ($action === 'send_test_log') {
             $this->log('info', 'MetisBot test diagnostic log.', array('source' => 'admin-test'));
@@ -1937,18 +1457,34 @@ final class MetisBot_AI_Connector
 
     private function get_admin_query_arg($key)
     {
-        $value = filter_input(INPUT_GET, (string) $key, FILTER_UNSAFE_RAW);
+        $key = (string) $key;
+        $value = filter_input(INPUT_GET, $key, FILTER_UNSAFE_RAW);
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only display flags set by this plugin's own redirects; no state changes.
+        if (!is_string($value) && isset($_GET[$key]) && is_scalar($_GET[$key])) {
+            $value = sanitize_text_field(wp_unslash((string) $_GET[$key]));
+        }
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         if (!is_string($value)) {
             return '';
         }
 
-        return sanitize_text_field(wp_unslash($value));
+        return sanitize_text_field($value);
     }
 
     public function admin_notices()
     {
         if (!is_admin() || 'metisbot-ai' !== $this->get_admin_query_arg('page')) {
             return;
+        }
+
+        $build_integrity = class_exists('MetisBot_AI_Build_Integrity') ? MetisBot_AI_Build_Integrity::current(self::VERSION) : array('allMatch' => false);
+        if (empty($build_integrity['allMatch'])) {
+            echo '<div class="notice notice-error"><p><strong>' . esc_html($this->t('build_integrity_bad')) . '</strong> ' . esc_html($this->t('build_integrity_reload')) . '</p></div>';
+        }
+
+        $dev_origin = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::dev_origin() : '';
+        if ($dev_origin !== '') {
+            echo '<div class="notice notice-warning"><p>' . esc_html($this->t('dev_origin_active', array($dev_origin))) . '</p></div>';
         }
 
         if ('1' === $this->get_admin_query_arg('updated')) {
@@ -1960,18 +1496,40 @@ final class MetisBot_AI_Connector
         if ('1' === $this->get_admin_query_arg('logs_cleared')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('logs_cleared')) . '</p></div>';
         }
+        if ('1' === $this->get_admin_query_arg('logs_clear_failed')) {
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('logs_clear_failed')) . '</p></div>';
+        }
+        if ('1' === $this->get_admin_query_arg('update_failed')) {
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('update_failed')) . '</p></div>';
+        }
         if ('1' === $this->get_admin_query_arg('sync_started')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('sync_started')) . '</p></div>';
+        }
+        if ('1' === $this->get_admin_query_arg('sync_failed')) {
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('sync_failed')) . '</p></div>';
+        }
+        if ('1' === $this->get_admin_query_arg('persistence_failed')) {
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('persistence_failed')) . '</p></div>';
         }
 
         if ('1' === $this->get_admin_query_arg('test_log')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('test_log_sent')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_success')) {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . '</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->t('pairing_next_steps')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_failed')) {
-            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('pairing_failed')) . '</p></div>';
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->pairing_failure_message($this->get_admin_query_arg('pairing_error'), $this->get_admin_query_arg('retry_minutes'))) . '</p></div>';
+        }
+        if ('1' === $this->get_admin_query_arg('retry_success')) {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('retry_success')) . '</p></div>';
+        }
+        if ('1' === $this->get_admin_query_arg('retry_failed')) {
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('retry_failed')) . '</p></div>';
+        }
+        $retry_all_count = absint($this->get_admin_query_arg('retry_all_count'));
+        if ($retry_all_count > 0) {
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(sprintf($this->t('retry_all_success'), number_format_i18n($retry_all_count))) . '</p></div>';
         }
     }
 
@@ -1982,12 +1540,17 @@ final class MetisBot_AI_Connector
 
     private function get_connection_ui_state($options)
     {
-        $configured = !empty($options['server_url']) && !empty($options['integration_token']);
+        $configured = isset($options['setup_completed']) && $options['setup_completed'] === '1' && !empty($options['api_key']) && !empty($options['integration_token']);
         $delivery_ready = $this->connector_delivery_is_configured($options);
         $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
         $platform_enabled = !empty($policy['master_enabled']) && !$this->remote_policy_lease_expired($options);
+        $runtime = MetisBot_AI_Runtime_Diagnostics::snapshot();
+        $runtime = is_array($runtime) ? $runtime : array();
+        $connection = isset($runtime['connection']) && is_array($runtime['connection']) ? $runtime['connection'] : array();
+        $connection_status = isset($connection['status']) ? sanitize_key((string) $connection['status']) : 'not_checked';
+        $verified = $connection_status === 'verified';
 
-        if ($configured && $delivery_ready && $platform_enabled && !$this->capability_lease_expired($options)) {
+        if ($configured && $delivery_ready && $platform_enabled && !$this->capability_lease_expired($options) && $verified) {
             return array('key' => 'connected', 'label' => $this->t('connection_connected'), 'class' => 'mb-success');
         }
         if ($configured || !empty($options['pairing_code'])) {
@@ -2126,7 +1689,7 @@ final class MetisBot_AI_Connector
 
     private function friendly_status($status)
     {
-        $status = sanitize_key((string) $status);
+        $status = is_scalar($status) ? sanitize_key((string) $status) : '';
         $map = array(
             'pending' => 'human_status_pending',
             'queued' => 'human_status_pending',
@@ -2138,12 +1701,18 @@ final class MetisBot_AI_Connector
             'not_queued' => 'human_status_not_queued',
             'dropped' => 'human_status_dropped',
         );
-        return isset($map[$status]) ? $this->t($map[$status]) : ($status !== '' ? $status : '—');
+        if (isset($map[$status])) {
+            return $this->t($map[$status]);
+        }
+        if ($this->current_language() === 'fa') {
+            return $status !== '' ? 'وضعیت نامشخص' : '—';
+        }
+        return $status !== '' ? $status : '—';
     }
 
     private function status_badge_class($status)
     {
-        $status = sanitize_key((string) $status);
+        $status = is_scalar($status) ? sanitize_key((string) $status) : '';
         if (in_array($status, array('sent', 'synced'), true)) {
             return 'mb-success';
         }
@@ -2155,7 +1724,7 @@ final class MetisBot_AI_Connector
 
     private function friendly_event($event)
     {
-        $event = sanitize_text_field((string) $event);
+        $event = is_scalar($event) ? sanitize_text_field((string) $event) : '';
         $normalized = str_replace('.', '_', $event);
         $map = array(
             'product_created' => 'human_event_product_created',
@@ -2179,14 +1748,20 @@ final class MetisBot_AI_Connector
             'wordpress_taxonomy_updated' => 'human_event_wordpress_taxonomy_updated',
             'wordpress_taxonomy_deleted' => 'human_event_wordpress_taxonomy_deleted',
         );
-        return isset($map[$normalized]) ? $this->t($map[$normalized]) : ($event !== '' ? $event : '—');
+        if (isset($map[$normalized])) {
+            return $this->t($map[$normalized]);
+        }
+        if ($this->current_language() === 'fa') {
+            return $event !== '' ? 'رویداد دیگر' : '—';
+        }
+        return $event !== '' ? $event : '—';
     }
 
     private function get_sync_object_display($item)
     {
-        $object_type = isset($item['object_type']) ? sanitize_key((string) $item['object_type']) : '';
-        $object_id = isset($item['object_id']) ? absint($item['object_id']) : 0;
-        $object_key = isset($item['object_key']) ? (string) $item['object_key'] : (isset($item['dedupe_key']) ? (string) $item['dedupe_key'] : '');
+        $object_type = isset($item['object_type']) && is_scalar($item['object_type']) ? sanitize_key((string) $item['object_type']) : '';
+        $object_id = isset($item['object_id']) && is_scalar($item['object_id']) ? absint($item['object_id']) : 0;
+        $object_key = isset($item['object_key']) && is_scalar($item['object_key']) ? (string) $item['object_key'] : (isset($item['dedupe_key']) && is_scalar($item['dedupe_key']) ? (string) $item['dedupe_key'] : '');
         $title = '';
         $url = '';
 
@@ -2194,7 +1769,7 @@ final class MetisBot_AI_Connector
             $title = get_the_title($object_id);
             $url = get_edit_post_link($object_id, 'raw');
         } elseif (($object_type === 'taxonomy' || strpos($object_key, 'taxonomy:') === 0 || strpos($object_key, 'wordpress_taxonomy:') === 0) && $object_id > 0) {
-            $taxonomy = isset($item['subtype']) ? sanitize_key((string) $item['subtype']) : '';
+            $taxonomy = isset($item['subtype']) && is_scalar($item['subtype']) ? sanitize_key((string) $item['subtype']) : '';
             if ($taxonomy === '' && preg_match('/(?:wordpress_)?taxonomy:([^:]+):(\d+)/', $object_key, $matches)) {
                 $taxonomy = sanitize_key($matches[1]);
             }
@@ -2215,7 +1790,7 @@ final class MetisBot_AI_Connector
 
     private function format_admin_time($gmt)
     {
-        $gmt = trim((string) $gmt);
+        $gmt = is_scalar($gmt) ? trim((string) $gmt) : '';
         if ($gmt === '') {
             return '—';
         }
@@ -2223,29 +1798,88 @@ final class MetisBot_AI_Connector
         if (!$timestamp) {
             return $gmt;
         }
+        if ($this->current_language() === 'fa') {
+            return $this->format_persian_admin_time($timestamp);
+        }
         return wp_date(get_option('date_format') . ' ' . get_option('time_format'), $timestamp);
+    }
+
+    private function format_persian_admin_time($timestamp)
+    {
+        if (!is_scalar($timestamp)) {
+            return '—';
+        }
+        try {
+            $date = new DateTimeImmutable('@' . absint($timestamp));
+            $date = $date->setTimezone(new DateTimeZone('Asia/Tehran'));
+        } catch (Exception $e) {
+            return '—';
+        }
+
+        list($jy, $jm, $jd) = $this->gregorian_to_jalali(
+            (int) $date->format('Y'),
+            (int) $date->format('n'),
+            (int) $date->format('j')
+        );
+        $value = sprintf('%04d/%02d/%02d %02d:%02d', $jy, $jm, $jd, (int) $date->format('H'), (int) $date->format('i'));
+        return $this->persian_digits($value);
+    }
+
+    private function persian_digits($value)
+    {
+        if (!is_scalar($value)) {
+            return '';
+        }
+        return strtr((string) $value, array(
+            '0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴',
+            '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹',
+        ));
+    }
+
+    private function gregorian_to_jalali($gy, $gm, $gd)
+    {
+        $g_days_in_month = array(31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31);
+        $j_days_in_month = array(31, 31, 31, 31, 31, 31, 30, 30, 30, 30, 30, 29);
+        $gy -= 1600;
+        $gm -= 1;
+        $gd -= 1;
+        $g_day_no = 365 * $gy + intdiv($gy + 3, 4) - intdiv($gy + 99, 100) + intdiv($gy + 399, 400);
+        for ($i = 0; $i < $gm; ++$i) { $g_day_no += $g_days_in_month[$i]; }
+        if ($gm > 1 && ((0 === $gy % 4 && 0 !== $gy % 100) || 0 === $gy % 400)) { ++$g_day_no; }
+        $g_day_no += $gd;
+        $j_day_no = $g_day_no - 79;
+        $j_np = intdiv($j_day_no, 12053);
+        $j_day_no %= 12053;
+        $jy = 979 + 33 * $j_np + 4 * intdiv($j_day_no, 1461);
+        $j_day_no %= 1461;
+        if ($j_day_no >= 366) {
+            $jy += intdiv($j_day_no - 1, 365);
+            $j_day_no = ($j_day_no - 1) % 365;
+        }
+        for ($i = 0; $i < 11 && $j_day_no >= $j_days_in_month[$i]; ++$i) { $j_day_no -= $j_days_in_month[$i]; }
+        return array($jy, $i + 1, $j_day_no + 1);
     }
 
     private function humanize_health_message($message)
     {
         $message = (string) $message;
         $map = array(
-            'Server URL or API key is missing.' => array('en' => 'The platform address or bot key is missing.', 'fa' => 'آدرس پلتفرم یا کلید ربات وارد نشده است.', 'fr' => 'L’adresse de la plateforme ou la clé du bot est manquante.'),
+            'Server URL or API key is missing.' => array('en' => 'The platform address or bot key is missing.', 'fa' => 'کلید ربات دریافت نشده است.', 'fr' => 'L’adresse de la plateforme ou la clé du bot est manquante.'),
             'Deep check not requested.' => array('en' => 'A deep network check was not requested.', 'fa' => 'بررسی عمیق شبکه اجرا نشده است.', 'fr' => 'Le contrôle réseau approfondi n’a pas été demandé.'),
-            'Widget script URL is not available.' => array('en' => 'The widget address is not available.', 'fa' => 'آدرس اسکریپت ویجت در دسترس نیست.', 'fr' => 'L’adresse du script du widget n’est pas disponible.'),
+            'Widget script URL is not available.' => array('en' => 'The widget address is not available.', 'fa' => 'نشانی فایل ابزارک گفتگو در دسترس نیست.', 'fr' => 'L’adresse du script du widget n’est pas disponible.'),
             'WooCommerce is active.' => array('en' => 'WooCommerce is active.', 'fa' => 'ووکامرس فعال است.', 'fr' => 'WooCommerce est actif.'),
             'WooCommerce is not active.' => array('en' => 'WooCommerce is not active.', 'fa' => 'ووکامرس فعال نیست.', 'fr' => 'WooCommerce n’est pas actif.'),
-            'Token exists.' => array('en' => 'The secure connection token exists.', 'fa' => 'توکن امن اتصال موجود است.', 'fr' => 'Le jeton de connexion sécurisé existe.'),
-            'Token is missing.' => array('en' => 'The secure connection token is missing.', 'fa' => 'توکن امن اتصال وجود ندارد.', 'fr' => 'Le jeton de connexion sécurisé est manquant.'),
+            'Token exists.' => array('en' => 'The secure connection token exists.', 'fa' => 'کلید امن اتصال موجود است.', 'fr' => 'Le jeton de connexion sécurisé existe.'),
+            'Token is missing.' => array('en' => 'The secure connection token is missing.', 'fa' => 'کلید امن اتصال وجود ندارد.', 'fr' => 'Le jeton de connexion sécurisé est manquant.'),
             'Webhooks are disabled.' => array('en' => 'Automatic synchronization is disabled.', 'fa' => 'همگام‌سازی خودکار غیرفعال است.', 'fr' => 'La synchronisation automatique est désactivée.'),
             'Queue/retry is disabled.' => array('en' => 'The delivery queue and automatic retry are disabled.', 'fa' => 'صف ارسال و تلاش مجدد خودکار غیرفعال است.', 'fr' => 'La file d’envoi et les nouvelles tentatives sont désactivées.'),
             'Action Scheduler available.' => array('en' => 'The reliable background scheduler is available.', 'fa' => 'زمان‌بند مطمئن پس‌زمینه در دسترس است.', 'fr' => 'Le planificateur fiable en arrière-plan est disponible.'),
-            'Action Scheduler not available; WP-Cron fallback will be used.' => array('en' => 'The plugin will use WP-Cron as the fallback scheduler.', 'fa' => 'افزونه از WP-Cron به‌عنوان زمان‌بند جایگزین استفاده می‌کند.', 'fr' => 'Le plugin utilisera WP-Cron comme planificateur de secours.'),
+            'Action Scheduler not available; WP-Cron fallback will be used.' => array('en' => 'The plugin will use WP-Cron as the fallback scheduler.', 'fa' => 'افزونه از زمان‌بندی داخلی وردپرس به‌عنوان مسیر جایگزین استفاده می‌کند.', 'fr' => 'Le plugin utilisera WP-Cron comme planificateur de secours.'),
             'No known plugin conflict risk detected.' => array('en' => 'No known plugin conflict was detected.', 'fa' => 'تداخل شناخته‌شده‌ای با افزونه‌های دیگر تشخیص داده نشد.', 'fr' => 'Aucun conflit connu avec un autre plugin n’a été détecté.'),
             'Health report URL is configured.' => array('en' => 'Automatic platform status reporting is configured.', 'fa' => 'ارسال خودکار وضعیت به پلتفرم تنظیم شده است.', 'fr' => 'L’envoi automatique de l’état à la plateforme est configuré.'),
-            'Health report URL is not available until pairing/server URL is configured.' => array('en' => 'Complete pairing before automatic status reports can be sent.', 'fa' => 'برای ارسال خودکار وضعیت، ابتدا اتصال را کامل کنید.', 'fr' => 'Terminez le jumelage avant d’envoyer les rapports automatiques.'),
-            'Logging is enabled.' => array('en' => 'Diagnostic logging is enabled.', 'fa' => 'ثبت لاگ تشخیصی فعال است.', 'fr' => 'La journalisation de diagnostic est activée.'),
-            'All diagnostic logging is disabled.' => array('en' => 'All diagnostic logging is disabled.', 'fa' => 'تمام لاگ‌های تشخیصی غیرفعال هستند.', 'fr' => 'Toute la journalisation de diagnostic est désactivée.'),
+            'Health report endpoint is not available until site pairing is completed.' => array('en' => 'Complete pairing before automatic status reports can be sent.', 'fa' => 'برای ارسال خودکار وضعیت، ابتدا اتصال را کامل کنید.', 'fr' => 'Terminez le jumelage avant d’envoyer les rapports automatiques.'),
+            'Logging is enabled.' => array('en' => 'Diagnostic logging is enabled.', 'fa' => 'ثبت گزارش عیب‌یابی فعال است.', 'fr' => 'La journalisation de diagnostic est activée.'),
+            'All diagnostic logging is disabled.' => array('en' => 'All diagnostic logging is disabled.', 'fa' => 'ثبت گزارش‌های عیب‌یابی غیرفعال است.', 'fr' => 'Toute la journalisation de diagnostic est désactivée.'),
         );
         if (isset($map[$message])) {
             $lang = $this->current_language();
@@ -2253,8 +1887,14 @@ final class MetisBot_AI_Connector
         }
         if (preg_match('/^(\d+) possible compatibility risk\(s\) detected\.$/', $message, $matches)) {
             $count = absint($matches[1]);
-            if ($this->current_language() === 'fa') return $count . ' مورد احتمال تداخل با افزونه‌های دیگر شناسایی شد.';
+            if ($this->current_language() === 'fa') return $this->persian_digits($count) . ' مورد احتمال تداخل با افزونه‌های دیگر شناسایی شد.';
             if ($this->current_language() === 'fr') return $count . ' risque(s) possible(s) de compatibilité détecté(s).';
+        }
+        if ($this->current_language() === 'fa') {
+            if (strpos($message, 'DISABLE_WP_CRON is true.') === 0) return 'زمان‌بندی داخلی وردپرس غیرفعال است؛ زمان‌بندی واقعی سرور باید فعال باشد.';
+            if (strpos($message, 'WP-Cron is enabled.') === 0) return 'زمان‌بندی داخلی وردپرس فعال است.';
+            if (strpos($message, 'Webhook URL is missing.') === 0) return 'نشانی دریافت تغییرات هنوز از پلتفرم دریافت نشده است.';
+            if (preg_match('/[A-Za-z]{3,}/', $message)) return 'نتیجه فنی این بررسی ثبت شد؛ برای بررسی دقیق‌تر از گزارش عیب‌یابی استفاده کنید.';
         }
         return $message;
     }
@@ -2265,15 +1905,44 @@ final class MetisBot_AI_Connector
         $map = array(
             'Settings saved.' => array('en' => 'Settings saved.', 'fa' => 'تنظیمات ذخیره شد.', 'fr' => 'Paramètres enregistrés.'),
             'MetisBot test diagnostic log.' => array('en' => 'Test diagnostic entry.', 'fa' => 'رکورد آزمایشی عیب‌یابی.', 'fr' => 'Entrée de diagnostic de test.'),
-            'Webhook log cleanup completed.' => array('en' => 'Old synchronization logs were cleaned.', 'fa' => 'لاگ‌های قدیمی همگام‌سازی پاک‌سازی شدند.', 'fr' => 'Les anciens journaux de synchronisation ont été nettoyés.'),
+            'Webhook log cleanup completed.' => array('en' => 'Old synchronization logs were cleaned.', 'fa' => 'گزارش‌های قدیمی همگام‌سازی پاک‌سازی شدند.', 'fr' => 'Les anciens journaux de synchronisation ont été nettoyés.'),
             'Self-runner kick dispatched.' => array('en' => 'The background sender was started.', 'fa' => 'ارسال‌کننده پس‌زمینه اجرا شد.', 'fr' => 'L’envoyeur en arrière-plan a été lancé.'),
             'Self-runner kick failed.' => array('en' => 'The background sender could not start.', 'fa' => 'ارسال‌کننده پس‌زمینه اجرا نشد.', 'fr' => 'L’envoyeur en arrière-plan n’a pas pu démarrer.'),
+            'REST authentication failed.' => array('en' => 'Secure request authentication failed.', 'fa' => 'احراز هویت درخواست امن ناموفق بود.', 'fr' => 'L’authentification de la requête sécurisée a échoué.'),
+            'Products endpoint served.' => array('en' => 'Products were served successfully.', 'fa' => 'اطلاعات محصولات با موفقیت ارائه شد.', 'fr' => 'Les produits ont été servis avec succès.'),
+            'Products endpoint failed.' => array('en' => 'Product access failed.', 'fa' => 'دسترسی به اطلاعات محصولات با خطا روبه‌رو شد.', 'fr' => 'L’accès aux produits a échoué.'),
+            'Single product endpoint failed.' => array('en' => 'Single product access failed.', 'fa' => 'دسترسی به اطلاعات محصول با خطا روبه‌رو شد.', 'fr' => 'L’accès au produit a échoué.'),
+            'Product webhook scheduled.' => array('en' => 'Product synchronization was scheduled.', 'fa' => 'همگام‌سازی محصول زمان‌بندی شد.', 'fr' => 'La synchronisation du produit a été planifiée.'),
+            'Dedicated product delete webhook queued.' => array('en' => 'Product deletion was queued.', 'fa' => 'حذف محصول برای ارسال در صف قرار گرفت.', 'fr' => 'La suppression du produit a été mise en file.'),
+            'Outbound HTTP job queued.' => array('en' => 'An outgoing request was queued.', 'fa' => 'درخواست خروجی در صف ارسال قرار گرفت.', 'fr' => 'Une requête sortante a été mise en file.'),
+            'Queued HTTP job permanently failed.' => array('en' => 'A queued request failed permanently.', 'fa' => 'یک درخواست صف‌شده پس از چند تلاش ناموفق متوقف شد.', 'fr' => 'Une requête en file a échoué définitivement.'),
+            'Queued HTTP job failed and was rescheduled.' => array('en' => 'A queued request failed and will retry.', 'fa' => 'ارسال درخواست ناموفق بود و دوباره تلاش خواهد شد.', 'fr' => 'Une requête a échoué et sera retentée.'),
+            'Signed HTTP request failed.' => array('en' => 'A secure outgoing request failed.', 'fa' => 'ارسال امن درخواست با خطا روبه‌رو شد.', 'fr' => 'Une requête sortante sécurisée a échoué.'),
+            'Signed HTTP request returned non-2xx status.' => array('en' => 'The platform rejected a secure request.', 'fa' => 'پلتفرم درخواست امن را نپذیرفت.', 'fr' => 'La plateforme a rejeté une requête sécurisée.'),
+            'Signed HTTP request succeeded.' => array('en' => 'The secure outgoing request succeeded.', 'fa' => 'درخواست امن با موفقیت ارسال شد.', 'fr' => 'La requête sortante sécurisée a réussi.'),
+            'Health check completed.' => array('en' => 'Health check completed.', 'fa' => 'بررسی سلامت تکمیل شد.', 'fr' => 'Le contrôle de santé est terminé.'),
+            'Pairing request failed.' => array('en' => 'Connection request failed.', 'fa' => 'درخواست اتصال سایت با خطا روبه‌رو شد.', 'fr' => 'La demande de connexion a échoué.'),
+            'Pairing request returned failure.' => array('en' => 'The platform rejected the connection request.', 'fa' => 'پلتفرم درخواست اتصال سایت را نپذیرفت.', 'fr' => 'La plateforme a rejeté la demande de connexion.'),
+            'Pairing completed.' => array('en' => 'Connection completed.', 'fa' => 'اتصال سایت با موفقیت انجام شد.', 'fr' => 'La connexion est terminée.'),
         );
         if (isset($map[$message])) {
             $lang = $this->current_language();
             return isset($map[$message][$lang]) ? $map[$message][$lang] : $map[$message]['en'];
         }
+        if ($this->current_language() === 'fa' && preg_match('/[A-Za-z]{3,}/', $message)) {
+            return 'رویداد فنی ثبت شد؛ جزئیات بیشتر در بخش «نمایش جزئیات فنی» موجود است.';
+        }
         return $message;
+    }
+
+    private function friendly_log_level($level)
+    {
+        $level = sanitize_key((string) $level);
+        if ($this->current_language() === 'fa') {
+            $map = array('error' => 'خطا', 'warning' => 'هشدار', 'warn' => 'هشدار', 'info' => 'اطلاعات', 'debug' => 'عیب‌یابی');
+            return isset($map[$level]) ? $map[$level] : 'فنی';
+        }
+        return $level !== '' ? strtoupper($level) : '—';
     }
 
     public function render_settings_page()
@@ -2285,7 +1954,7 @@ final class MetisBot_AI_Connector
         $options = $this->get_options();
         $requested_tab = $this->get_admin_query_arg('tab');
         $tab = $this->sanitize_tab($requested_tab !== '' ? $requested_tab : ($options['setup_completed'] === '1' ? 'dashboard' : 'setup'));
-        $is_rtl = $this->current_language($options) === 'fa';
+        $is_rtl = $this->is_rtl_language($this->current_language($options));
         $woo_active = $this->is_woocommerce_active();
         $connection = $this->get_connection_ui_state($options);
         ?>
@@ -2339,13 +2008,19 @@ final class MetisBot_AI_Connector
             'dashboard' => $this->t('tab_dashboard'),
             'setup' => $this->t('tab_setup'),
             'wordpress' => $this->t('tab_wordpress'),
-            'woocommerce' => $this->t('tab_woocommerce'),
             'widget' => $this->t('tab_widget'),
             'webhooks' => $this->t('tab_webhooks'),
             'health' => $this->t('tab_health'),
-            'cron' => $this->t('tab_cron'),
-            'language' => $this->t('tab_language'),
         );
+        if ($this->current_language() !== 'fa') {
+            $tabs['cron'] = $this->t('tab_cron');
+            $tabs['language'] = $this->t('tab_language');
+        }
+        if ($this->is_woocommerce_active()) {
+            $tabs = array_slice($tabs, 0, 3, true)
+                + array('woocommerce' => $this->t('tab_woocommerce'))
+                + array_slice($tabs, 3, null, true);
+        }
 
         echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr($this->t('page_title')) . '">';
         foreach ($tabs as $tab => $label) {
@@ -2353,6 +2028,11 @@ final class MetisBot_AI_Connector
             echo '<a class="' . esc_attr($class) . '" href="' . esc_url($this->admin_url_for_tab($tab)) . '">' . esc_html($label) . '</a>';
         }
         echo '</nav>';
+        if ($this->current_language() === 'fa') {
+            echo '<details class="mb-secondary-nav"><summary>' . esc_html($this->t('technical_navigation')) . '</summary><div class="mb-actions">';
+            echo '<a class="button" href="' . esc_url($this->admin_url_for_tab('cron')) . '">' . esc_html($this->t('tab_cron')) . '</a>';
+            echo '</div></details>';
+        }
     }
     private function open_form($tab)
     {
@@ -2396,6 +2076,7 @@ final class MetisBot_AI_Connector
                 <div><h2><?php echo esc_html($this->t('dashboard_heading')); ?></h2><p><?php echo esc_html($this->t('dashboard_intro')); ?></p></div>
             </div>
         </div>
+        <?php $this->render_build_integrity_card(); ?>
         <div class="mb-grid">
             <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('dashboard_connection')); ?></div><div><span class="mb-badge <?php echo esc_attr($connection['class']); ?>"><?php echo esc_html($connection['label']); ?></span></div><div class="mb-stat-meta"><?php echo esc_html($last_contact); ?></div></div>
             <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('dashboard_plan')); ?></div><div class="mb-stat-value"><?php echo esc_html($active_capabilities . '/' . count($capability_keys)); ?></div><div class="mb-stat-meta"><?php echo esc_html($this->t('plan_active_count', array($active_capabilities, count($capability_keys)))); ?></div></div>
@@ -2416,7 +2097,18 @@ final class MetisBot_AI_Connector
         <div class="mb-card">
             <div class="mb-card-header"><div><h3><?php echo esc_html($this->t('feature_status_heading')); ?></h3><p><?php echo esc_html($this->t('feature_status_desc')); ?></p></div></div>
             <div class="mb-feature-list">
-                <?php foreach (array_keys($this->feature_definitions()) as $feature) $this->render_feature_gate($feature, $options, false); ?>
+                <?php
+                $dashboard_features = array_keys($this->feature_definitions());
+                if (!$this->is_woocommerce_active()) {
+                    $dashboard_features = array_values(array_diff($dashboard_features, array(
+                        'woocommerce_products', 'price_changed', 'stock_changed',
+                        'product_url_changed', 'variation_changed', 'related_changed',
+                    )));
+                }
+                foreach ($dashboard_features as $feature) {
+                    $this->render_feature_gate($feature, $options, false);
+                }
+                ?>
             </div>
         </div>
         <div class="mb-card">
@@ -2433,13 +2125,13 @@ final class MetisBot_AI_Connector
 
     private function render_setup_tab($options)
     {
-        $manual_key = 'metisbot:' . $options['integration_token'];
         $health_url = rest_url('metisbot/v1/health');
         $products_url = rest_url('metisbot/v1/products');
         $connection = $this->get_connection_ui_state($options);
-        $widget_ok = $options['widget_enabled'] !== '1' || (!empty($options['server_url']) && !empty($options['api_key']));
+        $widget_ok = $options['widget_enabled'] !== '1' || !empty($options['api_key']);
         $wordpress_ok = $this->effective_wordpress_content_enabled($options) || $this->effective_wordpress_taxonomy_enabled($options);
-        $woo_ok = !$this->is_woocommerce_active() || $this->effective_woocommerce_enabled($options);
+        $woo_active = $this->is_woocommerce_active();
+        $woo_ok = $woo_active && $this->effective_woocommerce_enabled($options);
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('setup_heading')); ?></h2><p><?php echo esc_html($this->t('setup_intro')); ?></p></div><span class="mb-badge <?php echo esc_attr($connection['class']); ?>"><?php echo esc_html($connection['label']); ?></span></div>
@@ -2447,7 +2139,11 @@ final class MetisBot_AI_Connector
                 <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_connection')); ?></strong><span class="mb-badge <?php echo esc_attr($connection['class']); ?>"><?php echo esc_html($connection['label']); ?></span></div>
                 <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_widget')); ?></strong><span class="mb-badge <?php echo $widget_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($widget_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
                 <div class="tsai-step"><strong><?php echo esc_html($this->t('capability_wordpress')); ?></strong><span class="mb-badge <?php echo $wordpress_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($wordpress_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
-                <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_woocommerce')); ?></strong><span class="mb-badge <?php echo $woo_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($woo_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
+                <?php if ($woo_active): ?>
+                    <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_woocommerce')); ?></strong><span class="mb-badge <?php echo $woo_ok ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($woo_ok ? $this->t('pass') : $this->t('warn')); ?></span></div>
+                <?php else: ?>
+                    <div class="tsai-step"><strong><?php echo esc_html($this->t('setup_step_wordpress_only')); ?></strong><span class="mb-badge mb-neutral"><?php echo esc_html($this->t('not_required')); ?></span></div>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -2457,7 +2153,6 @@ final class MetisBot_AI_Connector
             <input type="hidden" name="metisbot_ai_tab" value="setup" />
             <h3><?php echo esc_html($this->t('connect_pairing')); ?></h3>
             <table class="form-table" role="presentation">
-                <tr><th scope="row"><label for="metisbot-ai-setup-server-url"><?php echo esc_html($this->t('server_url')); ?></label></th><td><input type="url" class="regular-text code" id="metisbot-ai-setup-server-url" name="metisbot_ai[server_url]" value="<?php echo esc_attr($options['server_url']); ?>" placeholder="https://domain.com" /><p class="description"><?php echo esc_html($this->t('server_url_desc')); ?></p></td></tr>
                 <tr><th scope="row"><label for="metisbot-ai-pairing-code"><?php echo esc_html($this->t('pairing_code')); ?></label></th><td><input type="text" class="regular-text code" id="metisbot-ai-pairing-code" name="metisbot_ai[pairing_code]" value="<?php echo esc_attr($options['pairing_code']); ?>" placeholder="TS-XXXX-XXXX" /><p class="description"><?php echo esc_html($this->t('pairing_desc')); ?></p></td></tr>
             </table>
             <?php submit_button($this->t('connect_pairing')); ?>
@@ -2467,8 +2162,6 @@ final class MetisBot_AI_Connector
         <details class="mb-card mb-advanced">
             <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>
             <p><?php echo esc_html($this->t('advanced_settings_desc')); ?></p>
-            <p><strong><?php echo esc_html($this->t('dotnet_key')); ?></strong></p>
-            <div class="mb-actions"><input id="metisbot-manual-key" type="text" class="large-text code" readonly value="<?php echo esc_attr($manual_key); ?>" /><button type="button" class="button" data-metisbot-copy="#metisbot-manual-key" data-copied-label="<?php echo esc_attr($this->t('copy_done')); ?>"><?php echo esc_html($this->t('copy')); ?></button></div>
             <p class="mb-small mb-muted"><?php echo esc_html($this->t('health_endpoint_short')); ?>: <code><?php echo esc_html($health_url); ?></code><br /><?php echo esc_html($this->t('products_endpoint_short')); ?>: <code><?php echo esc_html($products_url); ?></code></p>
         </details>
         <?php $this->render_help_box(array('help_connection_1', 'help_connection_2')); ?>
@@ -2482,16 +2175,29 @@ final class MetisBot_AI_Connector
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('widget_heading')); ?></h2><p><?php echo esc_html($this->t('enable_widget_desc')); ?></p></div><span class="mb-badge <?php echo $options['widget_enabled'] === '1' ? 'mb-success' : 'mb-neutral'; ?>"><?php echo esc_html($options['widget_enabled'] === '1' ? $this->t('gate_enabled') : $this->t('gate_disabled')); ?></span></div>
+            <?php if (!$this->is_woocommerce_active()): ?>
+                <p class="mb-inline-notice info"><?php echo esc_html($this->t('wordpress_only_widget_note')); ?></p>
+            <?php endif; ?>
             <table class="form-table" role="presentation">
                 <tr><th scope="row"><?php echo esc_html($this->t('enable_widget')); ?></th><td><label><input type="checkbox" name="metisbot_ai[widget_enabled]" value="1" <?php checked($options['widget_enabled'], '1'); ?> /> <?php echo esc_html($this->t('enable_widget_desc')); ?></label></td></tr>
-                <tr><th scope="row"><label for="metisbot-ai-server-url"><?php echo esc_html($this->t('server_url')); ?></label></th><td><input type="url" class="regular-text code" id="metisbot-ai-server-url" name="metisbot_ai[server_url]" value="<?php echo esc_attr($options['server_url']); ?>" placeholder="https://domain.com" /><p class="description"><?php echo esc_html($this->t('server_url_desc')); ?></p></td></tr>
-                <tr><th scope="row"><label for="metisbot-ai-api-key"><?php echo esc_html($this->t('api_key')); ?></label></th><td><input type="text" class="regular-text code" id="metisbot-ai-api-key" name="metisbot_ai[api_key]" value="<?php echo esc_attr($options['api_key']); ?>" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" /></td></tr>
                 <tr><th scope="row"><?php echo esc_html($this->t('load_mode')); ?></th><td><select name="metisbot_ai[load_mode]"><option value="global" <?php selected($options['load_mode'], 'global'); ?>><?php echo esc_html($this->t('load_global')); ?></option><option value="shortcode" <?php selected($options['load_mode'], 'shortcode'); ?>><?php echo esc_html($this->t('load_shortcode')); ?></option></select><p class="description"><?php echo esc_html($this->t('shortcode_desc')); ?></p></td></tr>
-                <tr><th scope="row"><?php echo esc_html($this->t('compat')); ?></th><td><label><input type="checkbox" name="metisbot_ai[anti_optimization_attrs]" value="1" <?php checked($options['anti_optimization_attrs'], '1'); ?> /> <?php echo esc_html($this->t('compat_desc')); ?></label></td></tr>
-                <tr><th scope="row"><?php echo esc_html($this->t('wc_exclusions')); ?></th><td><label><input type="checkbox" name="metisbot_ai[exclude_checkout]" value="1" <?php checked($options['exclude_checkout'], '1'); ?> /> <?php echo esc_html($this->t('exclude_checkout')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_cart]" value="1" <?php checked($options['exclude_cart'], '1'); ?> /> <?php echo esc_html($this->t('exclude_cart')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_my_account]" value="1" <?php checked($options['exclude_my_account'], '1'); ?> /> <?php echo esc_html($this->t('exclude_account')); ?></label></td></tr>
-                <tr><th scope="row"><label for="metisbot-ai-excluded-paths"><?php echo esc_html($this->t('excluded_paths')); ?></label></th><td><textarea id="metisbot-ai-excluded-paths" name="metisbot_ai[excluded_paths]" rows="5" class="large-text code" placeholder="/checkout/&#10;/private-page/"><?php echo esc_textarea($options['excluded_paths']); ?></textarea><p class="description"><?php echo esc_html($this->t('excluded_paths_desc')); ?></p></td></tr>
             </table>
-            <details class="mb-advanced"><summary><?php echo esc_html($this->t('technical_details')); ?></summary><p><?php echo esc_html($this->t('generated_script')); ?></p><textarea class="large-text code" rows="2" readonly><?php echo esc_textarea($script_example); ?></textarea></details>
+            <details class="mb-advanced">
+                <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>
+                <p><?php echo esc_html($this->t('advanced_settings_desc')); ?></p>
+                <p class="mb-inline-notice info"><?php echo esc_html($this->t('technical_endpoint_managed')); ?></p>
+                <details class="mb-technical-inline"><summary><?php echo esc_html($this->t('technical_details')); ?></summary><p><code><?php echo esc_html(!empty($options['webhook_url']) ? $options['webhook_url'] : self::PLATFORM_URL); ?></code></p></details>
+                <table class="form-table" role="presentation">
+                    <tr><th scope="row"><label for="metisbot-ai-api-key"><?php echo esc_html($this->t('api_key')); ?></label></th><td><input type="text" class="regular-text code" id="metisbot-ai-api-key" name="metisbot_ai[api_key]" value="<?php echo esc_attr($options['api_key']); ?>" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" /></td></tr>
+                    <tr><th scope="row"><?php echo esc_html($this->t('compat')); ?></th><td><label><input type="checkbox" name="metisbot_ai[anti_optimization_attrs]" value="1" <?php checked($options['anti_optimization_attrs'], '1'); ?> /> <?php echo esc_html($this->t('compat_desc')); ?></label></td></tr>
+                    <?php if ($this->is_woocommerce_active()): ?>
+                        <tr><th scope="row"><?php echo esc_html($this->t('wc_exclusions')); ?></th><td><label><input type="checkbox" name="metisbot_ai[exclude_checkout]" value="1" <?php checked($options['exclude_checkout'], '1'); ?> /> <?php echo esc_html($this->t('exclude_checkout')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_cart]" value="1" <?php checked($options['exclude_cart'], '1'); ?> /> <?php echo esc_html($this->t('exclude_cart')); ?></label><br /><label><input type="checkbox" name="metisbot_ai[exclude_my_account]" value="1" <?php checked($options['exclude_my_account'], '1'); ?> /> <?php echo esc_html($this->t('exclude_account')); ?></label></td></tr>
+                    <?php endif; ?>
+                    <tr><th scope="row"><label for="metisbot-ai-excluded-paths"><?php echo esc_html($this->t('excluded_paths')); ?></label></th><td><textarea id="metisbot-ai-excluded-paths" name="metisbot_ai[excluded_paths]" rows="5" class="large-text code" placeholder="/checkout/&#10;/private-page/"><?php echo esc_textarea($options['excluded_paths']); ?></textarea><p class="description"><?php echo esc_html($this->t('excluded_paths_desc')); ?></p></td></tr>
+                </table>
+                <p><strong><?php echo esc_html($this->t('generated_script')); ?></strong></p>
+                <textarea class="large-text code" rows="2" readonly><?php echo esc_textarea($script_example); ?></textarea>
+            </details>
         </div>
         <?php $this->close_form(); $this->render_help_box(array('help_widget_1', 'help_widget_2')); ?>
         <?php
@@ -2500,13 +2206,18 @@ final class MetisBot_AI_Connector
     {
         $items = array(
             'wordpress_content' => $this->t('capability_wordpress'),
-            'woocommerce_basic' => $this->t('capability_woo_basic'),
-            'woocommerce_pro' => $this->t('capability_woo_pro'),
-            'woocommerce_order_tracking' => $this->t('capability_order_tracking'),
         );
+        if ($this->is_woocommerce_active()) {
+            $items['woocommerce_basic'] = $this->t('capability_woo_basic');
+            $items['woocommerce_pro'] = $this->t('capability_woo_pro');
+            $items['woocommerce_order_tracking'] = $this->t('capability_order_tracking');
+        }
         ?>
         <div class="tsai-card">
             <h3><?php echo esc_html($this->t('capabilities_heading')); ?></h3>
+            <?php if (!$this->is_woocommerce_active()): ?>
+                <p class="mb-inline-notice info"><?php echo esc_html($this->t('woocommerce_optional_note')); ?></p>
+            <?php endif; ?>
             <?php if ($this->capability_lease_expired($options)): ?>
                 <p><span class="tsai-badge tsai-fail"><?php echo esc_html($this->t('capability_expired')); ?></span></p>
             <?php endif; ?>
@@ -2549,11 +2260,15 @@ final class MetisBot_AI_Connector
     }
     private function render_woocommerce_tab($options)
     {
+        if (!$this->is_woocommerce_active()) {
+            echo '<div class="mb-card"><p class="mb-inline-notice info">' . esc_html($this->t('woocommerce_not_available')) . '</p></div>';
+            return;
+        }
+
         $products_endpoint = rest_url('metisbot/v1/products');
         $single_endpoint = rest_url('metisbot/v1/products/{id}');
         $status_endpoint = rest_url('metisbot/v1/status');
         $health_endpoint = rest_url('metisbot/v1/health');
-        $dotnet_key = 'metisbot:' . $options['integration_token'];
         $product_state = $this->get_feature_gate_state('woocommerce_products', $options);
         $woo_allowed = $product_state['plan'] && $product_state['panel'] && $this->is_woocommerce_active();
         $this->open_form('woocommerce');
@@ -2568,8 +2283,6 @@ final class MetisBot_AI_Connector
                 <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>
                 <p class="mb-inline-notice warning"><?php echo esc_html($this->t('security_warning')); ?></p>
                 <table class="form-table" role="presentation">
-                    <tr><th scope="row"><?php echo esc_html($this->t('integration_token')); ?></th><td><input id="metisbot-token" type="text" class="large-text code" value="<?php echo esc_attr($options['integration_token']); ?>" readonly /><p><label><input data-metisbot-confirm="<?php echo esc_attr($this->t('regenerate_confirm')); ?>" type="checkbox" name="metisbot_ai[regenerate_token]" value="1" /> <?php echo esc_html($this->t('regenerate_token')); ?></label></p></td></tr>
-                    <tr><th scope="row"><?php echo esc_html($this->t('dotnet_key')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_attr($dotnet_key); ?>" readonly /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('products_endpoint')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_url($products_endpoint); ?>" readonly /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('single_product_endpoint')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_url($single_endpoint); ?>" readonly /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('status_endpoint')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_url($status_endpoint); ?>" readonly /></td></tr>
@@ -2609,6 +2322,10 @@ final class MetisBot_AI_Connector
         if (empty($subscriptions[$key])) {
             return false;
         }
+        if (in_array($key, array('variation_changed', 'related_changed'), true)
+            && !$this->capability_enabled('woocommerce_pro', $options)) {
+            return false;
+        }
 
         $policy_map = array(
             'product_created' => 'product_created_enabled',
@@ -2627,14 +2344,17 @@ final class MetisBot_AI_Connector
 
     private function render_webhooks_tab($options)
     {
-        $logs = get_option(self::LOG_OPTION, array());
+        $logs = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, array());
         if (!is_array($logs)) $logs = array();
         $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
         $has_push_capability = !empty($policy['master_enabled']) && ($this->capability_enabled('wordpress_content', $options) || $this->capability_enabled('woocommerce_basic', $options));
-        $woo_allowed = $this->capability_enabled('woocommerce_basic', $options) && $this->remote_policy_enabled('woocommerce_products_enabled', $options);
+        $woo_active = $this->is_woocommerce_active();
+        $woo_allowed = $woo_active && $this->capability_enabled('woocommerce_basic', $options) && $this->remote_policy_enabled('woocommerce_products_enabled', $options);
         $woo_pro_allowed = $this->capability_enabled('woocommerce_pro', $options) && $woo_allowed;
         $queue_status = class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::get_status() : array();
         $queued_items = isset($queue_status['queuedItems']) && is_array($queue_status['queuedItems']) ? $queue_status['queuedItems'] : array();
+        $queued_items = array_values(array_filter($queued_items, static function ($item) { return !is_array($item) || !isset($item['status']) || $item['status'] !== 'failed'; }));
+        $failed_items = class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::get_queue_items(50, 'failed') : array();
         $unsynced_items = isset($queue_status['unsyncedItems']) && is_array($queue_status['unsyncedItems']) ? $queue_status['unsyncedItems'] : array();
         $by_status = isset($queue_status['byStatus']) && is_array($queue_status['byStatus']) ? $queue_status['byStatus'] : array();
         $this->open_form('webhooks');
@@ -2643,6 +2363,7 @@ final class MetisBot_AI_Connector
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('webhooks_heading')); ?></h2><p><?php echo esc_html($this->t('sync_explanation')); ?></p></div></div>
             <table class="form-table" role="presentation">
                 <tr><th scope="row"><?php echo esc_html($this->t('enable_webhooks')); ?></th><td><label><input type="checkbox" name="metisbot_ai[webhook_enabled]" value="1" <?php checked($options['webhook_enabled'], '1'); ?> <?php disabled(!$has_push_capability); ?> /> <?php echo esc_html($this->t('enable_webhooks_desc')); ?></label></td></tr>
+                <?php if ($woo_active): ?>
                 <tr><th scope="row"><?php echo esc_html($this->t('webhook_events_to_send')); ?></th><td><div class="mb-feature-list">
                     <?php
                     $event_options = array(
@@ -2661,15 +2382,16 @@ final class MetisBot_AI_Connector
                         <label class="mb-feature"><span class="mb-feature-title"><input type="checkbox" name="metisbot_ai[<?php echo esc_attr($event_option[0]); ?>]" value="1" <?php checked($options[$event_option[0]], '1'); ?> <?php disabled(!$allowed); ?> /> <?php echo esc_html($this->t($event_option[1])); ?></span><span class="mb-badge <?php echo $allowed ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($allowed ? $this->t('gate_allowed') : $this->t('gate_blocked')); ?></span></label>
                     <?php endforeach; ?>
                 </div></td></tr>
+                <?php else: ?>
+                    <tr><th scope="row"><?php echo esc_html($this->t('wordpress_sync_delivery')); ?></th><td><p class="mb-inline-notice info"><?php echo esc_html($this->t('wordpress_only_sync_note')); ?></p></td></tr>
+                <?php endif; ?>
             </table>
             <details class="mb-advanced">
                 <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>
                 <p><?php echo esc_html($this->t('advanced_settings_desc')); ?></p>
                 <table class="form-table" role="presentation">
-                    <tr><th scope="row"><label for="metisbot-ai-webhook-url"><?php echo esc_html($this->t('webhook_url')); ?></label></th><td><input type="url" class="large-text code" id="metisbot-ai-webhook-url" name="metisbot_ai[webhook_url]" value="<?php echo esc_attr($options['webhook_url']); ?>" /><p class="description"><?php echo esc_html($this->t('webhook_desc')); ?></p></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('local_logs')); ?></th><td><label><input type="checkbox" name="metisbot_ai[local_logging_enabled]" value="1" <?php checked($options['local_logging_enabled'], '1'); ?> /> <?php echo esc_html($this->t('local_logs_desc')); ?></label></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('remote_logs')); ?></th><td><label><input type="checkbox" name="metisbot_ai[remote_logging_enabled]" value="1" <?php checked($options['remote_logging_enabled'], '1'); ?> /> <?php echo esc_html($this->t('remote_logs_desc')); ?></label></td></tr>
-                    <tr><th scope="row"><label for="metisbot-ai-remote-log-url"><?php echo esc_html($this->t('remote_log_url')); ?></label></th><td><input type="url" class="large-text code" id="metisbot-ai-remote-log-url" name="metisbot_ai[remote_log_url]" value="<?php echo esc_attr($options['remote_log_url']); ?>" /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('log_level')); ?></th><td><select name="metisbot_ai[log_level]"><option value="error" <?php selected($options['log_level'], 'error'); ?>><?php echo esc_html($this->t('log_error')); ?></option><option value="info" <?php selected($options['log_level'], 'info'); ?>><?php echo esc_html($this->t('log_info')); ?></option><option value="debug" <?php selected($options['log_level'], 'debug'); ?>><?php echo esc_html($this->t('log_debug')); ?></option></select></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('queue_status')); ?></th><td><label><input type="checkbox" name="metisbot_ai[queue_enabled]" value="1" <?php checked($options['queue_enabled'], '1'); ?> /> <?php echo esc_html($this->t('queue_enabled')); ?></label><p class="description"><?php echo esc_html($this->t('queue_desc')); ?></p></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('dedicated_worker')); ?></th><td><label><input type="checkbox" name="metisbot_ai[self_runner_enabled]" value="1" <?php checked($options['self_runner_enabled'], '1'); ?> /> <?php echo esc_html($this->t('self_runner_enabled_label')); ?></label><p class="description"><?php echo esc_html($this->t('self_runner_desc')); ?></p></td></tr>
@@ -2692,19 +2414,39 @@ final class MetisBot_AI_Connector
         </div>
 
         <div class="mb-card">
+            <div class="mb-card-header"><div><h3><?php echo esc_html($this->t('dlq_heading')); ?></h3><p><?php echo esc_html($this->t('dlq_desc')); ?></p></div><?php if (!empty($failed_items)): ?><div class="mb-actions"><form method="post" action="" onsubmit="return confirm('<?php echo esc_js($this->t('retry_all_confirm')); ?>');"><?php wp_nonce_field('metisbot_ai_admin_action', 'metisbot_ai_nonce'); ?><input type="hidden" name="metisbot_ai_action" value="retry_all_failed" /><input type="hidden" name="metisbot_ai_tab" value="webhooks" /><?php submit_button($this->t('retry_all_failed'), 'secondary', 'submit', false); ?></form></div><?php endif; ?></div>
+            <?php $this->render_failed_items_table($failed_items); ?>
+        </div>
+
+        <div class="mb-card">
             <div class="mb-card-header"><div><h3><?php echo esc_html($this->t('recent_logs')); ?></h3><p><?php echo esc_html($this->t('local_logs_desc')); ?></p></div><div class="mb-actions">
                 <form method="post" action=""><?php wp_nonce_field('metisbot_ai_admin_action', 'metisbot_ai_nonce'); ?><input type="hidden" name="metisbot_ai_action" value="send_test_log" /><input type="hidden" name="metisbot_ai_tab" value="webhooks" /><?php submit_button($this->t('send_test_log'), 'secondary', 'submit', false); ?></form>
                 <form method="post" action=""><?php wp_nonce_field('metisbot_ai_admin_action', 'metisbot_ai_nonce'); ?><input type="hidden" name="metisbot_ai_action" value="clear_logs" /><input type="hidden" name="metisbot_ai_tab" value="webhooks" /><?php submit_button($this->t('clear_logs'), 'delete', 'submit', false); ?></form>
             </div></div>
             <?php if (empty($logs)): ?><div class="mb-empty"><?php echo esc_html($this->t('no_logs')); ?></div><?php else: ?>
                 <div class="mb-table-wrap"><table class="widefat striped"><thead><tr><th><?php echo esc_html($this->t('time_gmt')); ?></th><th><?php echo esc_html($this->t('level')); ?></th><th><?php echo esc_html($this->t('message')); ?></th><th><?php echo esc_html($this->t('context')); ?></th></tr></thead><tbody>
-                <?php foreach (array_slice(array_reverse($logs), 0, 30) as $entry): ?><tr><td><?php echo esc_html($this->format_admin_time(isset($entry['time_gmt']) ? $entry['time_gmt'] : '')); ?></td><td><?php echo esc_html(isset($entry['level']) ? strtoupper($entry['level']) : ''); ?></td><td><?php echo esc_html($this->humanize_log_message(isset($entry['message']) ? $entry['message'] : '')); ?></td><td><details><summary><?php echo esc_html($this->t('logs_context_hidden')); ?></summary><code><?php echo esc_html(wp_json_encode(isset($entry['context']) ? $entry['context'] : array(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?></code></details></td></tr><?php endforeach; ?>
+                <?php foreach (array_slice(array_reverse($logs), 0, 30) as $entry): ?><tr><td><?php echo esc_html($this->format_admin_time(isset($entry['time_gmt']) ? $entry['time_gmt'] : '')); ?></td><td><?php echo esc_html(isset($entry['level']) ? $this->friendly_log_level($entry['level']) : '—'); ?></td><td><?php echo esc_html($this->humanize_log_message(isset($entry['message']) ? $entry['message'] : '')); ?></td><td><details><summary><?php echo esc_html($this->t('logs_context_hidden')); ?></summary><code><?php echo esc_html(wp_json_encode(isset($entry['context']) ? $entry['context'] : array(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?></code></details></td></tr><?php endforeach; ?>
                 </tbody></table></div>
             <?php endif; ?>
         </div>
         <?php $this->render_help_box(array('help_sync_1', 'help_sync_2')); ?>
         <?php
     }
+    private function humanize_sync_error($error)
+    {
+        $error = is_scalar($error) ? trim((string) $error) : '';
+        if ($error === '') {
+            return '—';
+        }
+        if ($error === 'Never queued for synchronization.') {
+            return $this->t('human_status_not_queued');
+        }
+        if ($this->current_language() === 'fa' && preg_match('/[A-Za-z]{3,}/', $error)) {
+            return 'آخرین تلاش با خطا روبه‌رو شد؛ جزئیات فنی در گزارش عیب‌یابی موجود است.';
+        }
+        return $error;
+    }
+
     private function render_sync_items_table($items, $sync_state = false)
     {
         if (empty($items)) {
@@ -2720,27 +2462,158 @@ final class MetisBot_AI_Connector
                 $event = isset($item['last_event_name']) ? $item['last_event_name'] : (isset($item['event_name']) ? $item['event_name'] : '');
                 $status = isset($item['status']) ? $item['status'] : '';
                 $updated = isset($item['updated_at_gmt']) ? $item['updated_at_gmt'] : '';
-                $error = isset($item['last_error']) ? (string) $item['last_error'] : '';
-                if ($error === 'Never queued for synchronization.') $error = $this->t('human_status_not_queued');
+                $error = isset($item['last_error']) && is_scalar($item['last_error']) ? (string) $item['last_error'] : '';
+                $error = $this->humanize_sync_error($error);
                 ?>
                 <tr>
-                    <td><div class="mb-object"><?php if ($display['url'] !== ''): ?><a href="<?php echo esc_url($display['url']); ?>"><strong><?php echo esc_html($display['title']); ?></strong></a><?php else: ?><strong><?php echo esc_html($display['title']); ?></strong><?php endif; ?><code><?php echo esc_html($display['technical']); ?></code></div></td>
+                    <td><div class="mb-object"><?php if ($display['url'] !== ''): ?><a href="<?php echo esc_url($display['url']); ?>"><strong><?php echo esc_html($display['title']); ?></strong></a><?php else: ?><strong><?php echo esc_html($display['title']); ?></strong><?php endif; ?><details class="mb-technical-inline"><summary><?php echo esc_html($this->t('technical_id')); ?></summary><code><?php echo esc_html($display['technical']); ?></code></details></div></td>
                     <td><?php echo esc_html($this->friendly_event($event)); ?></td>
                     <td><span class="mb-badge <?php echo esc_attr($this->status_badge_class($status)); ?>"><?php echo esc_html($this->friendly_status($status)); ?></span></td>
                     <td><?php echo esc_html($this->format_admin_time($updated)); ?></td>
-                    <td><?php echo esc_html($error !== '' ? $error : '—'); ?></td>
+                    <td><?php echo esc_html($error); ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
         </table></div>
         <?php
     }
+    private function render_failed_items_table($items)
+    {
+        if (empty($items)) {
+            echo '<div class="mb-empty">' . esc_html($this->t('no_failed_items')) . '</div>';
+            return;
+        }
+        ?>
+        <div class="mb-table-wrap"><table class="widefat striped">
+            <thead><tr><th><?php echo esc_html($this->t('item_title')); ?></th><th><?php echo esc_html($this->t('event_label')); ?></th><th><?php echo esc_html($this->t('attempts_label')); ?></th><th><?php echo esc_html($this->t('updated_gmt_label')); ?></th><th><?php echo esc_html($this->t('error_label')); ?></th><th></th></tr></thead>
+            <tbody>
+            <?php foreach (array_slice($items, 0, 50) as $item):
+                $display = $this->get_sync_object_display($item);
+                $event = isset($item['event_name']) && is_scalar($item['event_name']) ? (string) $item['event_name'] : '';
+                $error = $this->humanize_sync_error(isset($item['last_error']) && is_scalar($item['last_error']) ? (string) $item['last_error'] : '');
+                ?>
+                <tr>
+                    <td><div class="mb-object"><?php if ($display['url'] !== ''): ?><a href="<?php echo esc_url($display['url']); ?>"><strong><?php echo esc_html($display['title']); ?></strong></a><?php else: ?><strong><?php echo esc_html($display['title']); ?></strong><?php endif; ?><details class="mb-technical-inline"><summary><?php echo esc_html($this->t('technical_id')); ?></summary><code><?php echo esc_html($display['technical']); ?></code></details></div></td>
+                    <td><?php echo esc_html($this->friendly_event($event)); ?></td>
+                    <td><?php echo esc_html(number_format_i18n(absint(isset($item['attempts']) && is_scalar($item['attempts']) ? $item['attempts'] : 0))); ?></td>
+                    <td><?php echo esc_html($this->format_admin_time(isset($item['updated_at_gmt']) ? $item['updated_at_gmt'] : '')); ?></td>
+                    <td><?php echo esc_html($error); ?></td>
+                    <td><form method="post" action="" onsubmit="return confirm('<?php echo esc_js($this->t('retry_confirm')); ?>');"><?php wp_nonce_field('metisbot_ai_admin_action', 'metisbot_ai_nonce'); ?><input type="hidden" name="metisbot_ai_action" value="retry_failed_item" /><input type="hidden" name="metisbot_ai_tab" value="webhooks" /><input type="hidden" name="queue_id" value="<?php echo esc_attr(absint(isset($item['id']) && is_scalar($item['id']) ? $item['id'] : 0)); ?>" /><?php submit_button($this->t('retry_item'), 'secondary small', 'submit', false); ?></form></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table></div>
+        <?php
+    }
+
+    private function render_operational_status($options, $queue)
+    {
+        $runtime = class_exists('MetisBot_AI_Runtime_Diagnostics') ? MetisBot_AI_Runtime_Diagnostics::snapshot() : array();
+        $runtime = is_array($runtime) ? $runtime : array();
+        $connection = isset($runtime['connection']) && is_array($runtime['connection']) ? $runtime['connection'] : array();
+        $connection_status = isset($connection['status']) ? sanitize_key((string) $connection['status']) : 'not_checked';
+        $connection_map = array(
+            'verified' => array('connection_verified', 'mb-success'),
+            'auth_failed' => array('connection_auth_failed', 'mb-danger'),
+            'unreachable' => array('connection_unreachable', 'mb-warning'),
+            'config_incomplete' => array('connection_config_incomplete', 'mb-danger'),
+            'not_checked' => array('connection_not_checked', 'mb-neutral'),
+        );
+        $connection_view = isset($connection_map[$connection_status]) ? $connection_map[$connection_status] : $connection_map['not_checked'];
+
+        $by_status = isset($queue['byStatus']) && is_array($queue['byStatus']) ? $queue['byStatus'] : array();
+        $pending = absint(isset($by_status['pending']) ? $by_status['pending'] : 0) + absint(isset($by_status['processing']) ? $by_status['processing'] : 0);
+        $failed = absint(isset($by_status['failed']) ? $by_status['failed'] : 0);
+        $last_sent = isset($queue['lastSentGmt']) ? (string) $queue['lastSentGmt'] : '';
+        $oldest_pending = isset($queue['oldestPendingGmt']) ? (string) $queue['oldestPendingGmt'] : '';
+
+        $worker = isset($runtime['worker']) && is_array($runtime['worker']) ? $runtime['worker'] : array();
+        $last_worker_success = absint(isset($worker['lastSuccessAt']) ? $worker['lastSuccessAt'] : 0);
+        $worker_healthy = $last_worker_success > 0 && (time() - $last_worker_success) <= HOUR_IN_SECONDS;
+
+        $circuit = class_exists('MetisBot_AI_Circuit_Breaker') ? MetisBot_AI_Circuit_Breaker::get_state() : array();
+        $circuit_state = isset($circuit['state']) ? sanitize_key((string) $circuit['state']) : 'closed';
+        if ($circuit_state === 'open' && !empty($circuit['openUntil']) && absint($circuit['openUntil']) <= time()) {
+            $circuit_state = 'half_open';
+        }
+        $circuit_map = array(
+            'closed' => array('circuit_closed', 'mb-success'),
+            'open' => array('circuit_open', 'mb-warning'),
+            'half_open' => array('circuit_half_open', 'mb-warning'),
+        );
+        $circuit_view = isset($circuit_map[$circuit_state]) ? $circuit_map[$circuit_state] : $circuit_map['closed'];
+
+        $counters = isset($runtime['counters']) && is_array($runtime['counters']) ? $runtime['counters'] : array();
+        $transport = isset($runtime['transport']) && is_array($runtime['transport']) ? $runtime['transport'] : array();
+        $transport_count = absint(isset($transport['count']) ? $transport['count'] : 0);
+        $avg_transport = $transport_count > 0 ? (int) round(absint(isset($transport['totalMs']) ? $transport['totalMs'] : 0) / $transport_count) : 0;
+        $actions = array();
+        if ($connection_status === 'auth_failed' || $connection_status === 'config_incomplete') {
+            $actions[] = $this->t('action_auth_failed');
+        }
+        if ($failed > 0) {
+            $actions[] = $this->t('action_failed_items');
+        }
+        if ($circuit_state !== 'closed') {
+            $actions[] = $this->t('action_circuit_open');
+        }
+        if (!$worker_healthy && ($pending > 0 || $failed > 0)) {
+            $actions[] = $this->t('action_worker_unknown');
+        }
+        ?>
+        <div class="mb-card">
+            <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('system_status_heading')); ?></h2><p><?php echo esc_html($this->t('system_status_desc')); ?></p></div><span class="mb-small mb-muted"><?php echo esc_html($this->t('platform_fixed_note', array(class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::origin() : 'https://metisbot.ir'))); ?></span></div>
+            <?php if (!empty($actions)): ?><div class="mb-inline-notice warning"><strong><?php echo esc_html($this->t('action_required')); ?>:</strong><ul><?php foreach (array_unique($actions) as $action): ?><li><?php echo esc_html($action); ?></li><?php endforeach; ?></ul></div><?php endif; ?>
+            <div class="mb-grid">
+                <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('connection_auth_status')); ?></div><div><span class="mb-badge <?php echo esc_attr($connection_view[1]); ?>"><?php echo esc_html($this->t($connection_view[0])); ?></span></div><div class="mb-stat-meta"><?php echo esc_html($this->t('last_verified') . ': ' . (!empty($connection['checkedAtGmt']) ? $this->format_admin_time($connection['checkedAtGmt']) : '—')); ?></div></div>
+                <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('pending_delivery')); ?></div><div class="mb-stat-value"><?php echo esc_html(number_format_i18n($pending)); ?></div><div class="mb-stat-meta"><?php echo esc_html($this->t('oldest_pending') . ': ' . ($oldest_pending !== '' ? $this->format_admin_time($oldest_pending) : '—')); ?></div></div>
+                <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('failed_delivery')); ?></div><div class="mb-stat-value"><?php echo esc_html(number_format_i18n($failed)); ?></div><div class="mb-stat-meta"><?php echo esc_html($this->t('last_successful_delivery') . ': ' . ($last_sent !== '' ? $this->format_admin_time($last_sent) : '—')); ?></div></div>
+                <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('worker_status')); ?></div><div><span class="mb-badge <?php echo $worker_healthy ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($this->t($worker_healthy ? 'worker_healthy' : 'worker_unknown')); ?></span></div><div class="mb-stat-meta"><?php echo esc_html($last_worker_success > 0 ? $this->format_admin_time(gmdate('c', $last_worker_success)) : '—'); ?></div></div>
+                <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('circuit_status')); ?></div><div><span class="mb-badge <?php echo esc_attr($circuit_view[1]); ?>"><?php echo esc_html($this->t($circuit_view[0])); ?></span></div><div class="mb-stat-meta"><?php echo esc_html($circuit_state === 'open' && !empty($circuit['openUntil']) ? $this->format_admin_time(gmdate('c', absint($circuit['openUntil']))) : ''); ?></div></div>
+                <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('operational_metrics')); ?></div><div class="mb-stat-meta"><?php echo esc_html($this->t('sent_24h') . ': ' . number_format_i18n(absint(isset($counters['sent']) ? $counters['sent'] : 0))); ?><br /><?php echo esc_html($this->t('failed_24h') . ': ' . number_format_i18n(absint(isset($counters['terminal_failed']) ? $counters['terminal_failed'] : 0))); ?></div></div>
+            </div>
+            <details class="mb-advanced"><summary><?php echo esc_html($this->t('operational_metrics')); ?></summary><div class="mb-table-wrap"><table class="widefat striped"><tbody>
+                <tr><th><?php echo esc_html($this->t('worker_runs_24h')); ?></th><td><?php echo esc_html(number_format_i18n(absint(isset($worker['runs']) ? $worker['runs'] : 0))); ?></td></tr>
+                <tr><th><?php echo esc_html($this->t('sent_24h')); ?></th><td><?php echo esc_html(number_format_i18n(absint(isset($counters['sent']) ? $counters['sent'] : 0))); ?></td></tr>
+                <tr><th><?php echo esc_html($this->t('failed_24h')); ?></th><td><?php echo esc_html(number_format_i18n(absint(isset($counters['terminal_failed']) ? $counters['terminal_failed'] : 0))); ?></td></tr>
+                <tr><th><?php echo esc_html($this->t('recovered_24h')); ?></th><td><?php echo esc_html(number_format_i18n(absint(isset($counters['recovered_processing']) ? $counters['recovered_processing'] : 0))); ?></td></tr>
+                <tr><th><?php echo esc_html($this->t('manual_retries_24h')); ?></th><td><?php echo esc_html(number_format_i18n(absint(isset($counters['manual_retries']) ? $counters['manual_retries'] : 0))); ?></td></tr>
+                <tr><th><?php echo esc_html($this->t('avg_transport')); ?></th><td><?php echo esc_html(number_format_i18n($avg_transport) . ' ' . $this->t('milliseconds')); ?></td></tr>
+                <tr><th><?php echo esc_html($this->t('max_transport')); ?></th><td><?php echo esc_html(number_format_i18n(absint(isset($transport['maxMs']) ? $transport['maxMs'] : 0)) . ' ' . $this->t('milliseconds')); ?></td></tr>
+            </tbody></table></div></details>
+        </div>
+        <?php
+    }
+
+    private function render_build_integrity_card($status = null)
+    {
+        if (!is_array($status)) {
+            $status = class_exists('MetisBot_AI_Build_Integrity') ? MetisBot_AI_Build_Integrity::current(self::VERSION) : array();
+        }
+        $runtime = isset($status['runtimeVersion']) ? $status['runtimeVersion'] : '—';
+        $file = isset($status['fileVersion']) ? $status['fileVersion'] : '—';
+        $database = isset($status['databaseVersion']) ? $status['databaseVersion'] : '—';
+        $ok = !empty($status['allMatch']);
+        ?>
+        <div class="mb-card mb-build-integrity">
+            <div class="mb-card-header"><div><h3><?php echo esc_html($this->t('build_version_heading')); ?></h3><p><?php echo esc_html($this->t('build_version_desc')); ?></p></div><span class="mb-badge <?php echo esc_attr($ok ? 'mb-success' : 'mb-danger'); ?>"><?php echo esc_html($this->t($ok ? 'build_integrity_good' : 'build_integrity_bad')); ?></span></div>
+            <div class="mb-grid">
+                <div class="mb-col-4"><strong><?php echo esc_html($this->t('runtime_version')); ?></strong><div class="mb-stat-meta" dir="ltr"><?php echo esc_html($runtime); ?></div></div>
+                <div class="mb-col-4"><strong><?php echo esc_html($this->t('file_version')); ?></strong><div class="mb-stat-meta" dir="ltr"><?php echo esc_html($file); ?></div></div>
+                <div class="mb-col-4"><strong><?php echo esc_html($this->t('database_version')); ?></strong><div class="mb-stat-meta" dir="ltr"><?php echo esc_html($database); ?></div></div>
+            </div>
+            <?php if (!$ok): ?><div class="mb-inline-notice error"><?php echo esc_html($this->t('build_integrity_reload')); ?></div><?php endif; ?>
+        </div>
+        <?php
+    }
+
     private function render_health_tab($options)
     {
-        $result = get_transient(self::HEALTH_TRANSIENT_PREFIX . get_current_user_id());
+        $result = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::HEALTH_RESULT_PREFIX . absint(get_current_user_id()), false);
         $queue = class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::get_status(10, true) : array();
-        $initial_sync = get_option('metisbot_ai_initial_sync_state', array());
+        $initial_sync = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
         $sync_running = is_array($initial_sync) && (!empty($initial_sync['content_done']) === false || !empty($initial_sync['product_done']) === false || !empty($initial_sync['taxonomy_done']) === false) && !empty($initial_sync);
+        $this->render_operational_status($options, $queue);
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('health_heading')); ?></h2><p><?php echo esc_html($this->t('diagnostic_desc')); ?></p></div><div class="mb-actions">
@@ -2763,7 +2636,7 @@ final class MetisBot_AI_Connector
                 <details class="mb-advanced"><summary><?php echo esc_html($this->t('technical_details')); ?></summary><pre class="code-block"><?php echo esc_html(wp_json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)); ?></pre></details>
             <?php endif; ?>
         </div>
-        <details class="mb-card mb-advanced"><summary><?php echo esc_html($this->t('technical_details')); ?></summary><pre class="code-block"><?php echo esc_html(wp_json_encode(array('subscription' => $options['last_platform_status'], 'capabilities' => $options['capabilities'], 'policy' => $options['remote_policy'], 'initialSync' => $initial_sync, 'queue' => $queue), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)); ?></pre></details>
+        <details class="mb-card mb-advanced"><summary><?php echo esc_html($this->t('technical_details')); ?></summary><pre class="code-block"><?php echo esc_html(wp_json_encode(array('subscription' => $options['last_platform_status'], 'capabilities' => $options['capabilities'], 'policy' => $options['remote_policy'], 'initialSync' => $initial_sync, 'queue' => $queue, 'runtime' => class_exists('MetisBot_AI_Runtime_Diagnostics') ? MetisBot_AI_Runtime_Diagnostics::snapshot() : array(), 'circuit' => class_exists('MetisBot_AI_Circuit_Breaker') ? MetisBot_AI_Circuit_Breaker::get_state() : array()), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)); ?></pre></details>
         <?php $this->render_help_box(array('help_diagnostics_1', 'help_diagnostics_2')); ?>
         <?php
     }
@@ -2782,8 +2655,8 @@ final class MetisBot_AI_Connector
         </div>
         <div class="tsai-card">
             <h3><?php echo esc_html($this->t('cron_php_only_runner')); ?></h3>
-            <p class="description"><?php echo esc_html($this->t('cron_php_only_runner_desc')); ?></p>
-            <pre class="code-block"><?php echo esc_html(plugin_dir_path(__FILE__) . 'cron-runner.php'); ?></pre>
+            <p class="description"><?php echo esc_html($this->t('cron_path_note')); ?></p>
+            <pre class="code-block"><?php echo esc_html($wp_path); ?>/wp-cron.php</pre>
         </div>
         <div class="tsai-card">
             <h3><?php echo esc_html($this->t('cron_cpanel_url')); ?></h3>
@@ -2801,27 +2674,36 @@ final class MetisBot_AI_Connector
 
     private function render_language_tab($options)
     {
+        if ($this->current_language($options) === 'fa') {
+            ?>
+            <div class="mb-card">
+                <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('persian_language_locked')); ?></h2><p><?php echo esc_html($this->t('persian_language_locked_desc')); ?></p></div></div>
+            </div>
+            <?php
+            return;
+        }
         $this->open_form('language');
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('language_heading')); ?></h2><p><?php echo esc_html($this->t('language_help')); ?></p></div></div>
-            <table class="form-table" role="presentation"><tr><th scope="row"><?php echo esc_html($this->t('ui_language')); ?></th><td><select name="metisbot_ai[ui_language]"><option value="auto" <?php selected($options['ui_language'], 'auto'); ?>><?php echo esc_html($this->t('lang_auto')); ?></option><option value="en" <?php selected($options['ui_language'], 'en'); ?>><?php echo esc_html($this->t('lang_en')); ?></option><option value="fa" <?php selected($options['ui_language'], 'fa'); ?>><?php echo esc_html($this->t('lang_fa')); ?></option><option value="fr" <?php selected($options['ui_language'], 'fr'); ?>><?php echo esc_html($this->t('lang_fr')); ?></option></select></td></tr></table>
+            <table class="form-table" role="presentation"><tr><th scope="row"><?php echo esc_html($this->t('ui_language')); ?></th><td><select name="metisbot_ai[ui_language]"><option value="auto" <?php selected($options['ui_language'], 'auto'); ?>><?php echo esc_html($this->t('lang_auto')); ?></option><?php foreach (self::admin_languages() as $code) : ?><option value="<?php echo esc_attr($code); ?>" lang="<?php echo esc_attr($code); ?>" <?php selected($options['ui_language'], $code); ?>><?php echo esc_html(isset(MetisBot_AI_Admin_Localization::NATIVE_NAMES[$code]) ? MetisBot_AI_Admin_Localization::NATIVE_NAMES[$code] : $code); ?></option><?php endforeach; ?></select><p class="description"><?php echo esc_html($this->t('language_native_note')); ?></p></td></tr></table>
         </div>
         <?php $this->close_form(); ?>
         <?php
     }
     private function get_widget_script_src($options = null)
     {
-        $options = $options ? $options : $this->get_options();
+        $options = is_array($options) ? $options : $this->get_options();
+        $api_key = isset($options['api_key']) && is_scalar($options['api_key']) ? trim((string) $options['api_key']) : '';
 
-        if (empty($options['server_url']) || empty($options['api_key'])) {
+        if ($api_key === '') {
             return '';
         }
 
         return add_query_arg(
             'apiKey',
-            $options['api_key'],
-            trailingslashit($options['server_url']) . 'Widget/download/LoaderV3.js'
+            $api_key,
+            trailingslashit(MetisBot_AI_Platform::origin()) . 'Widget/download/LoaderV3.js'
         );
     }
 
@@ -2861,6 +2743,7 @@ final class MetisBot_AI_Connector
             $attrs['data-no-defer'] = '1';
             $attrs['data-no-minify'] = '1';
             $attrs['data-litespeed-no-optimize'] = '1';
+            $attrs['data-nowprocket'] = '1';
         }
 
         $attribute_string = '';
@@ -2881,6 +2764,49 @@ final class MetisBot_AI_Connector
         return str_replace(' src=', $attribute_string . ' src=', $tag);
     }
 
+    private function widget_cache_fingerprint($options)
+    {
+        $options = is_array($options) ? $options : array();
+        $keys = array('widget_enabled', 'api_key', 'load_mode', 'anti_optimization_attrs', 'exclude_cart', 'exclude_checkout', 'exclude_my_account', 'excluded_paths');
+        $render = array();
+        foreach ($keys as $key) {
+            $value = array_key_exists($key, $options) && is_scalar($options[$key]) ? (string) $options[$key] : '';
+            $render[$key] = $value;
+        }
+        $json = wp_json_encode($render, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        return is_string($json) ? hash('sha256', $json) : '';
+    }
+
+    private function purge_widget_page_cache()
+    {
+        try {
+            if (function_exists('rocket_clean_domain')) {
+                rocket_clean_domain();
+            }
+        } catch (Throwable $e) {
+            // Cache invalidation is best-effort and must never roll back saved MetisBot configuration.
+        }
+        try {
+            do_action('litespeed_purge_all', 'MetisBot widget configuration changed'); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's own public purge hook.
+        } catch (Throwable $e) {
+            // See above: third-party cache failures are isolated from the connector configuration transaction.
+        }
+        try {
+            if (function_exists('w3tc_flush_all')) {
+                w3tc_flush_all();
+            }
+        } catch (Throwable $e) {
+            // W3 Total Cache is optional; cache failures do not invalidate the saved connector configuration.
+        }
+        try {
+            if (function_exists('wp_cache_clear_cache')) {
+                wp_cache_clear_cache();
+            }
+        } catch (Throwable $e) {
+            // WP Super Cache is optional; cache failures do not invalidate the saved connector configuration.
+        }
+    }
+
     private function should_load_widget_globally()
     {
         $options = $this->get_options();
@@ -2898,11 +2824,12 @@ final class MetisBot_AI_Connector
 
     private function should_load_widget_on_current_request($options)
     {
-        if (is_admin() || wp_doing_ajax() || wp_is_json_request() || is_feed()) {
+        if (!is_array($options) || is_admin() || wp_doing_ajax() || wp_is_json_request() || is_feed()) {
             return false;
         }
 
-        if (empty($options['server_url']) || empty($options['api_key'])) {
+        $api_key = isset($options['api_key']) && is_scalar($options['api_key']) ? trim((string) $options['api_key']) : '';
+        if ($api_key === '') {
             return false;
         }
 
@@ -2918,10 +2845,13 @@ final class MetisBot_AI_Connector
             return false;
         }
 
-        $excluded_paths = $this->parse_excluded_paths($options['excluded_paths']);
+        $excluded_paths = $this->parse_excluded_paths(isset($options['excluded_paths']) ? $options['excluded_paths'] : '');
         if (!empty($excluded_paths)) {
-            $current_path = isset($_SERVER['REQUEST_URI']) ? wp_parse_url(esc_url_raw(wp_unslash($_SERVER['REQUEST_URI'])), PHP_URL_PATH) : '';
-            $current_path = '/' . ltrim((string) $current_path, '/');
+            if (isset($_SERVER['REQUEST_URI']) && !is_scalar($_SERVER['REQUEST_URI'])) {
+                return false;
+            }
+            $current_path = isset($_SERVER['REQUEST_URI']) ? wp_parse_url(esc_url_raw(wp_unslash((string) $_SERVER['REQUEST_URI'])), PHP_URL_PATH) : '';
+            $current_path = '/' . ltrim(is_scalar($current_path) ? (string) $current_path : '', '/');
             foreach ($excluded_paths as $path) {
                 if ($path !== '/' && strpos($current_path, $path) === 0) {
                     return false;
@@ -2934,6 +2864,9 @@ final class MetisBot_AI_Connector
 
     private function parse_excluded_paths($raw)
     {
+        if (!is_scalar($raw)) {
+            return array();
+        }
         $raw = (string) $raw;
         if ($raw === '') {
             return array();
@@ -3022,25 +2955,28 @@ final class MetisBot_AI_Connector
     public function rest_token_permission_check($request)
     {
         $options = $this->get_options();
-        $expected = (string) $options['integration_token'];
+        $expected = isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '';
 
         if ($expected === '') {
             return new WP_Error('metisbot_ai_no_token', 'Integration token is not configured.', array('status' => 403));
         }
 
         $provided = $request->get_header('x-metisbot-key');
+        $provided = is_string($provided) ? trim($provided) : '';
 
-        if (!$provided) {
+        if ($provided === '') {
             $authorization = $request->get_header('authorization');
-            if ($authorization && stripos($authorization, 'bearer ') === 0) {
+            if (is_string($authorization) && stripos($authorization, 'bearer ') === 0) {
                 $provided = trim(substr($authorization, 7));
             }
         }
 
-        $provided = is_string($provided) ? trim($provided) : '';
-
         if ($provided === '' || !hash_equals($expected, $provided)) {
-            $this->log('error', 'REST authentication failed.', array('route' => $request->get_route(), 'ip' => $this->get_client_ip()), false);
+            // Never persist attacker-controlled authentication failures. These
+            // public REST routes can be probed without a valid token; writing a
+            // durable log entry for every rejection would turn unauthenticated
+            // traffic into database write amplification. Web-server/WAF access
+            // logs remain the appropriate boundary for rejected requests.
             return new WP_Error('metisbot_ai_forbidden', 'Invalid MetisBot integration token.', array('status' => 401));
         }
 
@@ -3106,7 +3042,7 @@ final class MetisBot_AI_Connector
             return new WP_Error('metisbot_ai_worker_unavailable', 'MetisBot webhook worker store is not available.', array('status' => 503));
         }
 
-        $source = sanitize_key((string) $request->get_param('source'));
+        $source = sanitize_key((string) $this->rest_scalar_param($request, 'source', ''));
         if ($source === '') {
             $source = 'rest-worker';
         }
@@ -3120,7 +3056,56 @@ final class MetisBot_AI_Connector
     public function rest_status($request)
     {
         $options = $this->get_options();
-        return rest_ensure_response(array(
+        $last_health_report_gmt = isset($options['last_health_report_gmt']) && is_scalar($options['last_health_report_gmt']) ? sanitize_text_field((string) $options['last_health_report_gmt']) : '';
+        $platform_status_raw = isset($options['last_platform_status']) && is_array($options['last_platform_status']) ? $options['last_platform_status'] : array();
+        $platform_status = $this->sanitize_platform_status($platform_status_raw);
+
+        $capabilities_raw = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
+        $capabilities = array();
+        foreach (array('wordpress_content', 'woocommerce_basic', 'woocommerce_pro', 'woocommerce_order_tracking', 'auto_learning') as $key) {
+            $capabilities[$key] = isset($capabilities_raw[$key]) && $capabilities_raw[$key] === true;
+        }
+        $capabilities['issued_at_gmt'] = isset($capabilities_raw['issued_at_gmt']) && is_scalar($capabilities_raw['issued_at_gmt']) ? sanitize_text_field((string) $capabilities_raw['issued_at_gmt']) : '';
+        $capabilities['expires_at_gmt'] = isset($capabilities_raw['expires_at_gmt']) && is_scalar($capabilities_raw['expires_at_gmt']) ? sanitize_text_field((string) $capabilities_raw['expires_at_gmt']) : '';
+        $capabilities['refresh_after_seconds'] = isset($capabilities_raw['refresh_after_seconds']) && is_scalar($capabilities_raw['refresh_after_seconds']) ? min(3600, max(0, absint($capabilities_raw['refresh_after_seconds']))) : 0;
+
+        $policy_raw = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
+        $remote_policy = array();
+        foreach (array('master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled', 'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled', 'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled', 'related_changed_enabled') as $key) {
+            $remote_policy[$key] = isset($policy_raw[$key]) && $policy_raw[$key] === true;
+        }
+        $remote_policy['issued_at_gmt'] = isset($policy_raw['issued_at_gmt']) && is_scalar($policy_raw['issued_at_gmt']) ? sanitize_text_field((string) $policy_raw['issued_at_gmt']) : '';
+        $remote_policy['expires_at_gmt'] = isset($policy_raw['expires_at_gmt']) && is_scalar($policy_raw['expires_at_gmt']) ? sanitize_text_field((string) $policy_raw['expires_at_gmt']) : '';
+        $remote_policy['refresh_after_seconds'] = isset($policy_raw['refresh_after_seconds']) && is_scalar($policy_raw['refresh_after_seconds']) ? min(3600, max(0, absint($policy_raw['refresh_after_seconds']))) : 0;
+        $remote_policy['version'] = isset($policy_raw['version']) && is_scalar($policy_raw['version']) ? absint($policy_raw['version']) : 0;
+
+        $initial_raw = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
+        $initial_raw = is_array($initial_raw) ? $initial_raw : array();
+        $initial_sync = array();
+        foreach (array('content_page', 'product_page', 'taxonomy_index', 'taxonomy_offset') as $key) {
+            $initial_sync[$key] = isset($initial_raw[$key]) && is_scalar($initial_raw[$key]) ? absint($initial_raw[$key]) : 0;
+        }
+        foreach (array('content_done', 'product_done', 'taxonomy_done') as $key) {
+            $initial_sync[$key] = isset($initial_raw[$key]) && $initial_raw[$key] === true;
+        }
+        $initial_sync['product_event'] = isset($initial_raw['product_event']) && is_scalar($initial_raw['product_event']) ? self::sanitize_product_snapshot_event($initial_raw['product_event']) : '';
+        $initial_sync['taxonomy_names'] = array();
+        if (isset($initial_raw['taxonomy_names']) && is_array($initial_raw['taxonomy_names'])) {
+            foreach (array_slice($initial_raw['taxonomy_names'], 0, 50) as $taxonomy) {
+                if (!is_scalar($taxonomy)) {
+                    continue;
+                }
+                $taxonomy = sanitize_key((string) $taxonomy);
+                if ($taxonomy !== '') {
+                    $initial_sync['taxonomy_names'][] = $taxonomy;
+                }
+            }
+            $initial_sync['taxonomy_names'] = array_values(array_unique($initial_sync['taxonomy_names']));
+        }
+        foreach (array('started_at_gmt', 'updated_at_gmt') as $key) {
+            $initial_sync[$key] = isset($initial_raw[$key]) && is_scalar($initial_raw[$key]) ? sanitize_text_field((string) $initial_raw[$key]) : '';
+        }
+        $response = rest_ensure_response(array(
             'ok' => true,
             'plugin' => 'metisbot-ai-connector',
             'version' => self::VERSION,
@@ -3132,38 +3117,45 @@ final class MetisBot_AI_Connector
             'product_endpoint_enabled' => $options['woo_endpoint_enabled'] === '1',
             'webhook_enabled' => $options['webhook_enabled'] === '1',
             'remote_logging_enabled' => $options['remote_logging_enabled'] === '1',
-            'server_url' => $options['server_url'],
+            'platform_url' => MetisBot_AI_Platform::origin(),
             'currency' => $this->is_woocommerce_active() ? get_woocommerce_currency() : null,
             'health_report_enabled' => $this->get_remote_health_url($options) !== '',
-            'last_health_report_gmt' => isset($options['last_health_report_gmt']) ? $options['last_health_report_gmt'] : '',
+            'last_health_report_gmt' => $last_health_report_gmt,
             'next_health_report_gmt' => $this->get_next_health_report_gmt(),
-            'platform_subscription_status' => isset($options['last_platform_status']) ? $options['last_platform_status'] : array(),
-            'capabilities' => isset($options['capabilities']) ? $options['capabilities'] : array(),
-            'connector_policy' => isset($options['remote_policy']) ? $options['remote_policy'] : array(),
+            'platform_subscription_status' => $platform_status,
+            'capabilities' => $capabilities,
+            'connector_policy' => $remote_policy,
             'effective_sync' => array('wordpressContent' => $this->effective_wordpress_content_enabled($options), 'wordpressTaxonomies' => $this->effective_wordpress_taxonomy_enabled($options), 'woocommerce' => $this->effective_woocommerce_enabled($options)),
-            'initial_sync' => get_option('metisbot_ai_initial_sync_state', array()),
+            'initial_sync' => $initial_sync,
             'webhook_queue' => class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::get_status() : array(),
             'webhook_event_subscriptions' => $this->get_webhook_event_subscriptions($options),
             'compatibility_risks' => $this->detect_compatibility_risks(),
             'time_gmt' => gmdate('c'),
         ));
+        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        return $response;
     }
 
     public function rest_health($request)
     {
-        $deep = $request->get_param('deep') === '1' || $request->get_param('deep') === 'true';
-        return rest_ensure_response($this->run_health_check($deep));
+        $deep_param = $this->rest_scalar_param($request, 'deep', '');
+        $deep = $deep_param === '1' || $deep_param === 'true';
+        $response = rest_ensure_response($this->run_health_check($deep));
+        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        return $response;
     }
 
     public function rest_diagnostic($request)
     {
-        return rest_ensure_response($this->build_diagnostic_report(false));
+        $response = rest_ensure_response($this->build_diagnostic_report(false));
+        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        return $response;
     }
 
     public function rest_products($request)
     {
-        $page = max(1, absint($request->get_param('page')));
-        $per_page = absint($request->get_param('per_page'));
+        $page = max(1, absint($this->rest_scalar_param($request, 'page', 1)));
+        $per_page = absint($this->rest_scalar_param($request, 'per_page', 50));
         if ($per_page < 1) {
             $per_page = 50;
         }
@@ -3173,25 +3165,25 @@ final class MetisBot_AI_Connector
 
         $options = $this->get_options();
         $statuses = $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish');
-        $requested_status = sanitize_text_field((string) $request->get_param('status'));
+        $requested_status = sanitize_text_field((string) $this->rest_scalar_param($request, 'status', ''));
         if ($requested_status !== '') {
             $requested = array_filter(array_map('sanitize_key', array_map('trim', explode(',', $requested_status))));
             $allowed = $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish');
-            $statuses = array_values(array_intersect($requested, $allowed));
+            $statuses = array_values(array_unique(array_intersect($requested, $allowed)));
             if (empty($statuses)) {
                 $statuses = $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish');
             }
         }
 
         $post_types = array('product');
-        $include_variations = in_array(strtolower((string) $request->get_param('include_variations')), array('1', 'true', 'yes'), true);
+        $include_variations = in_array(strtolower((string) $this->rest_scalar_param($request, 'include_variations', '')), array('1', 'true', 'yes'), true);
         if ($include_variations && $this->capability_enabled('woocommerce_pro', $options)) {
             $post_types[] = 'product_variation';
         }
 
         $date_query = array();
-        $modified_after = $this->normalize_gmt_datetime($request->get_param('modified_after'));
-        $modified_before = $this->normalize_gmt_datetime($request->get_param('modified_before'));
+        $modified_after = $this->normalize_gmt_datetime($this->rest_scalar_param($request, 'modified_after', ''));
+        $modified_before = $this->normalize_gmt_datetime($this->rest_scalar_param($request, 'modified_before', ''));
         if ($modified_after) {
             $date_query[] = array('column' => 'post_modified_gmt', 'after' => $modified_after, 'inclusive' => false);
         }
@@ -3199,12 +3191,12 @@ final class MetisBot_AI_Connector
             $date_query[] = array('column' => 'post_modified_gmt', 'before' => $modified_before, 'inclusive' => true);
         }
 
-        $orderby = sanitize_key((string) $request->get_param('orderby'));
+        $orderby = sanitize_key((string) $this->rest_scalar_param($request, 'orderby', ''));
         $orderby = in_array($orderby, array('ID', 'id', 'modified', 'date', 'title'), true) ? $orderby : 'ID';
         if ($orderby === 'id') {
             $orderby = 'ID';
         }
-        $order = strtoupper(sanitize_key((string) $request->get_param('order')));
+        $order = strtoupper(sanitize_key((string) $this->rest_scalar_param($request, 'order', '')));
         $order = in_array($order, array('ASC', 'DESC'), true) ? $order : 'ASC';
 
         try {
@@ -3258,7 +3250,7 @@ final class MetisBot_AI_Connector
 
     public function rest_product($request)
     {
-        $product_id = absint($request['id']);
+        $product_id = absint($this->rest_scalar_param($request, 'id', 0));
 
         try {
             $product = wc_get_product($product_id);
@@ -3290,29 +3282,37 @@ final class MetisBot_AI_Connector
             return new WP_Error('metisbot_ai_woocommerce_missing', 'WooCommerce is not active.', array('status' => 503));
         }
 
-        $order_id = absint($request['id']);
-        $customer = sanitize_text_field((string) $request->get_param('customer'));
+        $order_id = absint($this->rest_scalar_param($request, 'id', 0));
+        $customer = sanitize_text_field((string) $this->rest_scalar_param($request, 'customer', ''));
 
         if (!$order_id || $customer === '') {
             return new WP_Error('metisbot_ai_order_bad_request', 'Order id and customer verifier are required.', array('status' => 400));
         }
 
-        $order = wc_get_order($order_id);
-        if (!$order) {
-            return new WP_Error('metisbot_ai_order_not_found', 'Order not found.', array('status' => 404));
-        }
+        try {
+            $order = wc_get_order($order_id);
+            if (!$order) {
+                return new WP_Error('metisbot_ai_order_not_found', 'Order not found.', array('status' => 404));
+            }
 
-        if (!$this->is_order_tracking_customer_authorized($order, $customer)) {
-            return new WP_Error('metisbot_ai_order_forbidden', 'Order verification failed.', array('status' => 403));
-        }
+            if (!$this->is_order_tracking_customer_authorized($order, $customer)) {
+                return new WP_Error('metisbot_ai_order_forbidden', 'Order verification failed.', array('status' => 403));
+            }
 
-        $response = rest_ensure_response($this->map_order_for_ai($order));
-        $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-        return $response;
+            $response = rest_ensure_response($this->map_order_for_ai($order));
+            $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            return $response;
+        } catch (Throwable $e) {
+            $this->log('error', 'Order endpoint failed.', array('order_id' => $order_id, 'error' => $e->getMessage()));
+            return new WP_Error('metisbot_ai_order_failed', 'Order endpoint failed.', array('status' => 500));
+        }
     }
 
     private function is_order_tracking_customer_authorized($order, $customer)
     {
+        if (!is_scalar($customer)) {
+            return false;
+        }
         $customer = trim((string) $customer);
         if ($customer === '') {
             return false;
@@ -3320,9 +3320,12 @@ final class MetisBot_AI_Connector
 
         $normalized = strtolower($customer);
         $digits = preg_replace('/\D+/', '', $customer);
-        $billing_email = strtolower((string) $order->get_billing_email());
-        $billing_phone = preg_replace('/\D+/', '', (string) $order->get_billing_phone());
-        $order_key = (string) $order->get_order_key();
+        $billing_email_raw = $order->get_billing_email();
+        $billing_phone_raw = $order->get_billing_phone();
+        $order_key_raw = $order->get_order_key();
+        $billing_email = is_scalar($billing_email_raw) ? strtolower((string) $billing_email_raw) : '';
+        $billing_phone = is_scalar($billing_phone_raw) ? preg_replace('/\D+/', '', (string) $billing_phone_raw) : '';
+        $order_key = is_scalar($order_key_raw) ? (string) $order_key_raw : '';
 
         if ($billing_email !== '' && hash_equals($billing_email, $normalized)) {
             return true;
@@ -3341,27 +3344,37 @@ final class MetisBot_AI_Connector
 
     private function map_order_for_ai($order)
     {
+        $string_value = static function ($value) {
+            return is_scalar($value) ? (string) $value : '';
+        };
+        $int_value = static function ($value) {
+            return is_scalar($value) && is_numeric($value) ? (int) $value : 0;
+        };
+        $float_value = static function ($value) {
+            return is_scalar($value) && is_numeric($value) ? (float) $value : 0.0;
+        };
+
         $items = array();
         foreach ($order->get_items() as $item) {
             $product = $item->get_product();
             $items[] = array(
-                'name'     => $item->get_name(),
-                'sku'      => $product ? $product->get_sku() : '',
-                'quantity' => (int) $item->get_quantity(),
-                'total'    => (float) $item->get_total(),
+                'name'     => $string_value($item->get_name()),
+                'sku'      => $product ? $string_value($product->get_sku()) : '',
+                'quantity' => $int_value($item->get_quantity()),
+                'total'    => $float_value($item->get_total()),
             );
         }
 
-        $tracking_number = (string) $order->get_meta('_tracking_number', true);
-        $tracking_url = (string) $order->get_meta('_tracking_url', true);
+        $tracking_number = $string_value($order->get_meta('_tracking_number', true));
+        $tracking_url = $string_value($order->get_meta('_tracking_url', true));
         $shipment_items = $order->get_meta('_wc_shipment_tracking_items', true);
         if (is_array($shipment_items) && !empty($shipment_items)) {
             $first = reset($shipment_items);
             if (is_array($first)) {
-                if ($tracking_number === '' && !empty($first['tracking_number'])) {
+                if ($tracking_number === '' && isset($first['tracking_number']) && is_scalar($first['tracking_number'])) {
                     $tracking_number = (string) $first['tracking_number'];
                 }
-                if ($tracking_url === '' && !empty($first['tracking_url'])) {
+                if ($tracking_url === '' && isset($first['tracking_url']) && is_scalar($first['tracking_url'])) {
                     $tracking_url = (string) $first['tracking_url'];
                 }
             }
@@ -3373,13 +3386,13 @@ final class MetisBot_AI_Connector
             'found'          => true,
             'authorized'     => true,
             'order_id'       => (int) $order->get_id(),
-            'order_number'   => (string) $order->get_order_number(),
-            'status'         => (string) $order->get_status(),
+            'order_number'   => $string_value($order->get_order_number()),
+            'status'         => $string_value($order->get_status()),
             'created_at_utc' => $created ? $created->date('c') : null,
-            'total'          => (float) $order->get_total(),
-            'currency'       => (string) $order->get_currency(),
-            'payment_method' => (string) $order->get_payment_method_title(),
-            'customer_name'  => trim($order->get_billing_first_name() . ' ' . $order->get_billing_last_name()),
+            'total'          => $float_value($order->get_total()),
+            'currency'       => $string_value($order->get_currency()),
+            'payment_method' => $string_value($order->get_payment_method_title()),
+            'customer_name'  => trim($string_value($order->get_billing_first_name()) . ' ' . $string_value($order->get_billing_last_name())),
             'tracking_number'=> $tracking_number,
             'tracking_url'   => $tracking_url,
             'items'          => $items,
@@ -3388,6 +3401,21 @@ final class MetisBot_AI_Connector
 
     private function map_product_for_ai($product)
     {
+        $string_value = static function ($value) {
+            return is_scalar($value) ? (string) $value : '';
+        };
+        $numeric_or_null = static function ($value) {
+            return is_scalar($value) && is_numeric($value) ? $value + 0 : null;
+        };
+        $int_list = static function ($values) {
+            $result = array();
+            foreach (is_array($values) ? $values : array() as $value) {
+                if (is_scalar($value) && absint($value) > 0) {
+                    $result[] = absint($value);
+                }
+            }
+            return array_values(array_unique($result));
+        };
         $product_id = $product->get_id();
         $is_variation = $product instanceof WC_Product_Variation;
         $woo_pro = $this->capability_enabled('woocommerce_pro');
@@ -3427,8 +3455,8 @@ final class MetisBot_AI_Connector
             $images[] = array(
                 'id'       => (int) $image_id,
                 'src'      => esc_url_raw($src),
-                'name'     => get_the_title($image_id),
-                'alt'      => get_post_meta($image_id, '_wp_attachment_image_alt', true),
+                'name'     => $string_value(get_the_title($image_id)),
+                'alt'      => $string_value(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
                 'position' => $position,
             );
             $position++;
@@ -3437,14 +3465,14 @@ final class MetisBot_AI_Connector
         $attributes = array();
         if ($is_variation) {
             foreach ($product->get_variation_attributes() as $raw_name => $raw_value) {
-                $taxonomy = str_replace('attribute_', '', (string) $raw_name);
-                $value = (string) $raw_value;
-                $label = wc_attribute_label($taxonomy);
+                $taxonomy = is_scalar($raw_name) ? str_replace('attribute_', '', (string) $raw_name) : '';
+                $value = is_scalar($raw_value) ? (string) $raw_value : '';
+                $label = $taxonomy !== '' ? $string_value(wc_attribute_label($taxonomy)) : '';
 
                 if (taxonomy_exists($taxonomy)) {
                     $term = get_term_by('slug', $raw_value, $taxonomy);
                     if ($term && !is_wp_error($term)) {
-                        $value = $term->name;
+                        $value = isset($term->name) && is_scalar($term->name) ? (string) $term->name : '';
                     }
                 }
 
@@ -3461,24 +3489,36 @@ final class MetisBot_AI_Connector
                     continue;
                 }
 
-                $attribute_slug = $attribute->get_name();
-                $name = wc_attribute_label($attribute_slug);
+                $attribute_slug_raw = $attribute->get_name();
+                $attribute_slug = is_scalar($attribute_slug_raw) ? (string) $attribute_slug_raw : '';
+                if ($attribute_slug === '') {
+                    continue;
+                }
+                $name = $string_value(wc_attribute_label($attribute_slug));
                 $attr_options = array();
 
                 if (method_exists($attribute, 'is_taxonomy') && $attribute->is_taxonomy()) {
                     $terms = wc_get_product_terms($product_id, $attribute_slug, array('fields' => 'names'));
                     if (is_array($terms)) {
-                        $attr_options = array_values($terms);
+                        foreach ($terms as $term_name) {
+                            if (is_scalar($term_name) && (string) $term_name !== '') {
+                                $attr_options[] = (string) $term_name;
+                            }
+                        }
                     }
                 } elseif (method_exists($attribute, 'get_options')) {
                     $raw_options = $attribute->get_options();
                     if (is_array($raw_options)) {
-                        $attr_options = array_map('strval', $raw_options);
+                        foreach ($raw_options as $raw_option) {
+                            if (is_scalar($raw_option) && (string) $raw_option !== '') {
+                                $attr_options[] = (string) $raw_option;
+                            }
+                        }
                     }
                 }
 
                 $attributes[] = array(
-                    'id'      => method_exists($attribute, 'get_id') ? (int) $attribute->get_id() : 0,
+                    'id'      => method_exists($attribute, 'get_id') && is_scalar($attribute->get_id()) ? absint($attribute->get_id()) : 0,
                     'name'    => $name,
                     'slug'    => $attribute_slug,
                     'options' => array_values(array_filter($attr_options, 'strlen')),
@@ -3490,7 +3530,10 @@ final class MetisBot_AI_Connector
         $terms = wp_get_post_terms($taxonomy_source_id, 'product_cat');
         if (!is_wp_error($terms)) {
             foreach ($terms as $term) {
-                $categories[] = array('id' => (int) $term->term_id, 'name' => $term->name, 'menu_order' => 0);
+                if (!is_object($term) || !isset($term->term_id, $term->name) || !is_scalar($term->term_id) || !is_scalar($term->name)) {
+                    continue;
+                }
+                $categories[] = array('id' => absint($term->term_id), 'name' => (string) $term->name, 'menu_order' => 0);
             }
         }
 
@@ -3498,7 +3541,10 @@ final class MetisBot_AI_Connector
         $tag_terms = wp_get_post_terms($taxonomy_source_id, 'product_tag');
         if (!is_wp_error($tag_terms)) {
             foreach ($tag_terms as $term) {
-                $tags[] = array('id' => (int) $term->term_id, 'name' => $term->name, 'menu_order' => 0);
+                if (!is_object($term) || !isset($term->term_id, $term->name) || !is_scalar($term->term_id) || !is_scalar($term->name)) {
+                    continue;
+                }
+                $tags[] = array('id' => absint($term->term_id), 'name' => (string) $term->name, 'menu_order' => 0);
             }
         }
 
@@ -3507,26 +3553,26 @@ final class MetisBot_AI_Connector
         $payload = array(
             'id'                => (int) $product_id,
             'parent_id'         => $parent_id ?: null,
-            'parent_name'       => $parent_product ? $parent_product->get_name() : '',
-            'name'              => $product->get_name(),
-            'slug'              => $product->get_slug(),
+            'parent_name'       => $parent_product ? $string_value($parent_product->get_name()) : '',
+            'name'              => $string_value($product->get_name()),
+            'slug'              => $string_value($product->get_slug()),
             'permalink'         => get_permalink($product_id),
-            'type'              => $product->get_type(),
+            'type'              => $string_value($product->get_type()),
             'status'            => get_post_status($product_id),
             'modified_gmt'      => get_post_modified_time('c', true, $product_id),
-            'short_description' => wp_kses_post($product->get_short_description()),
-            'description'       => wp_kses_post($product->get_description()),
-            'sku'               => $product->get_sku(),
-            'price'             => (string) $product->get_price(),
-            'regular_price'     => (string) $product->get_regular_price(),
-            'sale_price'        => (string) $product->get_sale_price(),
-            'currency'          => get_woocommerce_currency(),
+            'short_description' => wp_kses_post($string_value($product->get_short_description())),
+            'description'       => wp_kses_post($string_value($product->get_description())),
+            'sku'               => $string_value($product->get_sku()),
+            'price'             => $string_value($product->get_price()),
+            'regular_price'     => $string_value($product->get_regular_price()),
+            'sale_price'        => $string_value($product->get_sale_price()),
+            'currency'          => $string_value(get_woocommerce_currency()),
             'on_sale'           => (bool) $product->is_on_sale(),
-            'stock_status'      => $product->get_stock_status(),
-            'stock_quantity'    => $product->managing_stock() ? $product->get_stock_quantity() : null,
-            'related_ids'       => array_map('intval', wc_get_related_products($related_source_id, 10)),
-            'upsell_ids'        => $parent_product ? array_map('intval', $parent_product->get_upsell_ids()) : array_map('intval', $product->get_upsell_ids()),
-            'cross_sell_ids'    => $parent_product ? array_map('intval', $parent_product->get_cross_sell_ids()) : array_map('intval', $product->get_cross_sell_ids()),
+            'stock_status'      => $string_value($product->get_stock_status()),
+            'stock_quantity'    => $product->managing_stock() ? $numeric_or_null($product->get_stock_quantity()) : null,
+            'related_ids'       => $int_list(wc_get_related_products($related_source_id, 10)),
+            'upsell_ids'        => $parent_product ? $int_list($parent_product->get_upsell_ids()) : $int_list($product->get_upsell_ids()),
+            'cross_sell_ids'    => $parent_product ? $int_list($parent_product->get_cross_sell_ids()) : $int_list($product->get_cross_sell_ids()),
             'images'            => $images,
             'attributes'        => $attributes,
             'categories'        => $categories,
@@ -3582,27 +3628,36 @@ final class MetisBot_AI_Connector
 
     private function map_taxonomy_term_for_ai($term, $taxonomy)
     {
-        $term = $term instanceof WP_Term ? $term : get_term(absint($term), $taxonomy);
-        if (!$term instanceof WP_Term || is_wp_error($term)) {
+        $taxonomy = is_scalar($taxonomy) ? sanitize_key((string) $taxonomy) : '';
+        $term = $term instanceof WP_Term ? $term : get_term(is_scalar($term) ? absint($term) : 0, $taxonomy);
+        if (!$term instanceof WP_Term || is_wp_error($term) || $taxonomy === '') {
             return null;
         }
 
-        $taxonomy = sanitize_key((string) $taxonomy);
-        $url = get_term_link($term);
-        if (is_wp_error($url)) {
-            $url = '';
+        $name = isset($term->name) && is_scalar($term->name) ? sanitize_text_field((string) $term->name) : '';
+        $slug = isset($term->slug) && is_scalar($term->slug) ? sanitize_title((string) $term->slug) : '';
+        $description = isset($term->description) && is_scalar($term->description) ? wp_kses_post((string) $term->description) : '';
+        $term_id = isset($term->term_id) && is_scalar($term->term_id) ? absint($term->term_id) : 0;
+        $parent_id = isset($term->parent) && is_scalar($term->parent) ? absint($term->parent) : 0;
+        $count = isset($term->count) && is_scalar($term->count) ? (int) $term->count : 0;
+        $url = '';
+        if ($term_id > 0 && $slug !== '') {
+            $candidate_url = get_term_link($term);
+            if (!is_wp_error($candidate_url) && is_scalar($candidate_url)) {
+                $url = esc_url_raw((string) $candidate_url);
+            }
         }
 
         $payload = array(
-            'id' => (int) $term->term_id,
+            'id' => $term_id,
             'taxonomy' => $taxonomy,
             'scope' => $this->is_woocommerce_taxonomy($taxonomy) ? 'woocommerce' : 'wordpress',
-            'name' => sanitize_text_field($term->name),
-            'slug' => sanitize_title($term->slug),
-            'description' => wp_kses_post((string) $term->description),
-            'parent_id' => (int) $term->parent,
-            'count' => (int) $term->count,
-            'url' => $url ? esc_url_raw($url) : '',
+            'name' => $name,
+            'slug' => $slug,
+            'description' => $description,
+            'parent_id' => $parent_id,
+            'count' => $count,
+            'url' => $url,
             'modified_gmt' => gmdate('c'),
         );
         $payload['checksum'] = hash('sha256', wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -3623,12 +3678,20 @@ final class MetisBot_AI_Connector
             }
             $result[$taxonomy] = array();
             foreach ($terms as $term) {
+                if (!is_object($term)
+                    || !isset($term->term_id, $term->name, $term->slug, $term->parent)
+                    || !is_scalar($term->term_id) || !is_scalar($term->name) || !is_scalar($term->slug) || !is_scalar($term->parent)) {
+                    continue;
+                }
                 $result[$taxonomy][] = array(
-                    'id' => (int) $term->term_id,
-                    'name' => sanitize_text_field($term->name),
-                    'slug' => sanitize_title($term->slug),
-                    'parent_id' => (int) $term->parent,
+                    'id' => absint($term->term_id),
+                    'name' => sanitize_text_field((string) $term->name),
+                    'slug' => sanitize_title((string) $term->slug),
+                    'parent_id' => absint($term->parent),
                 );
+            }
+            if (empty($result[$taxonomy])) {
+                unset($result[$taxonomy]);
             }
         }
         return $result;
@@ -3636,16 +3699,33 @@ final class MetisBot_AI_Connector
 
     private function is_syncable_wordpress_post($post)
     {
-        if (!$post instanceof WP_Post) {
+        if (!$post instanceof WP_Post
+            || !isset($post->ID, $post->post_type)
+            || !is_scalar($post->ID) || absint($post->ID) < 1
+            || !is_scalar($post->post_type)) {
             return false;
         }
-        return in_array($post->post_type, $this->get_syncable_wordpress_post_types(), true) && !wp_is_post_revision($post->ID) && !wp_is_post_autosave($post->ID);
+        $post_id = absint($post->ID);
+        $post_type = (string) $post->post_type;
+        return in_array($post_type, $this->get_syncable_wordpress_post_types(), true) && !wp_is_post_revision($post_id) && !wp_is_post_autosave($post_id);
     }
 
-    private function map_wordpress_content_for_ai($post)
+    /**
+     * Password-protected posts are private to readers who know the password, so the
+     * public assistant must never learn them.
+     */
+    private function is_password_protected_post($post)
+    {
+        return $post instanceof WP_Post && isset($post->post_password) && is_scalar($post->post_password) && (string) $post->post_password !== '';
+    }
+
+    private function map_wordpress_content_for_ai($post, $for_delete = false)
     {
         $post = $post instanceof WP_Post ? $post : get_post(absint($post));
         if (!$this->is_syncable_wordpress_post($post)) {
+            return null;
+        }
+        if ($this->is_password_protected_post($post) && !$for_delete) {
             return null;
         }
 
@@ -3654,8 +3734,10 @@ final class MetisBot_AI_Connector
             return null;
         }
 
-        $content = wp_kses_post((string) $post->post_content);
-        $excerpt = wp_strip_all_tags((string) $post->post_excerpt, true);
+        $content_raw = isset($post->post_content) && is_scalar($post->post_content) ? (string) $post->post_content : '';
+        $excerpt_raw = isset($post->post_excerpt) && is_scalar($post->post_excerpt) ? (string) $post->post_excerpt : '';
+        $content = $for_delete ? '' : wp_kses_post(self::clean_content_for_ai($content_raw, $this->elementor_text_for_post($post)));
+        $excerpt = $for_delete ? '' : wp_strip_all_tags($excerpt_raw, true);
         $max_chars = 250000;
         if (function_exists('mb_substr')) {
             $content = mb_substr($content, 0, $max_chars);
@@ -3665,22 +3747,111 @@ final class MetisBot_AI_Connector
             $excerpt = substr($excerpt, 0, 20000);
         }
 
-        $modified_gmt = $post->post_modified_gmt && $post->post_modified_gmt !== '0000-00-00 00:00:00'
-            ? mysql2date('c', $post->post_modified_gmt, false)
-            : gmdate('c');
+        $modified_raw = isset($post->post_modified_gmt) && is_scalar($post->post_modified_gmt) ? trim((string) $post->post_modified_gmt) : '';
+        $modified_time = $modified_raw !== '' && $modified_raw !== '0000-00-00 00:00:00' ? get_post_modified_time('c', true, $post) : false;
+        $modified_gmt = is_string($modified_time) && $modified_time !== '' ? $modified_time : gmdate('c');
+        $title_raw = get_the_title($post);
         $payload = array(
-            'id' => (int) $post->ID,
-            'post_type' => sanitize_key($post->post_type),
-            'status' => sanitize_key($post->post_status),
-            'title' => get_the_title($post),
+            'id' => absint($post->ID),
+            'post_type' => sanitize_key((string) $post->post_type),
+            'status' => isset($post->post_status) && is_scalar($post->post_status) ? sanitize_key((string) $post->post_status) : '',
+            'title' => is_scalar($title_raw) ? (string) $title_raw : '',
             'excerpt' => $excerpt,
             'content' => $content,
-            'taxonomies' => $this->get_post_taxonomy_payload($post->ID),
+            // Always a JSON object: an empty PHP array would encode as [] and the platform
+            // expects a map of taxonomy => terms.
+            'taxonomies' => (object) $this->get_post_taxonomy_payload($post->ID),
             'url' => esc_url_raw($url),
             'modified_gmt' => $modified_gmt,
         );
         $payload['checksum'] = hash('sha256', wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         return $payload;
+    }
+
+    /**
+     * Content as the assistant should learn it: block-editor comments and shortcode tags
+     * are removed (the text inside enclosing shortcodes is kept, which covers Divi and
+     * WPBakery), and Elementor text is used when the page was built with Elementor.
+     */
+    public static function clean_content_for_ai($content, $builder_text = '')
+    {
+        $content = is_scalar($content) ? (string) $content : '';
+        $builder_text = is_scalar($builder_text) ? trim((string) $builder_text) : '';
+        $content = preg_replace('/<!--\s*\/?wp:[^>]*?-->/s', '', $content);
+        $content = is_string($content) ? $content : '';
+        $content = preg_replace('/\[\/?[A-Za-z][A-Za-z0-9_\-]*(?:\s[^\[\]]*)?\/?\]/u', ' ', $content);
+        $content = is_string($content) ? trim($content) : '';
+        if ($builder_text === '') {
+            return $content;
+        }
+        $plain = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($content, true)));
+        $builder_plain = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($builder_text, true)));
+        // Elementor also writes a simplified copy to post_content; keep whichever
+        // carries more text so nothing the visitor sees is lost.
+        return self::text_length($builder_plain) >= self::text_length($plain) ? $builder_text : $content;
+    }
+
+    private static function text_length($text)
+    {
+        return function_exists('mb_strlen') ? mb_strlen((string) $text, 'UTF-8') : strlen((string) $text);
+    }
+
+    /**
+     * Visible text of an Elementor page, as simple HTML paragraphs, or an empty string.
+     */
+    private function elementor_text_for_post($post)
+    {
+        if (!$post instanceof WP_Post || get_post_meta($post->ID, '_elementor_edit_mode', true) !== 'builder') {
+            return '';
+        }
+        return self::elementor_text_from_data(get_post_meta($post->ID, '_elementor_data', true));
+    }
+
+    /**
+     * Extracts visible text from Elementor's JSON element tree (headings, text editors,
+     * buttons, lists, tabs, accordions, testimonials...). Bounded in depth and size.
+     */
+    public static function elementor_text_from_data($raw)
+    {
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+        if (!is_array($raw)) {
+            return '';
+        }
+        $parts = array();
+        $budget = 250000;
+        $walk = function ($node, $depth) use (&$walk, &$parts, &$budget) {
+            if ($depth > 40 || $budget <= 0 || !is_array($node)) {
+                return;
+            }
+            foreach ($node as $key => $value) {
+                if ($budget <= 0) {
+                    return;
+                }
+                if (is_array($value)) {
+                    $walk($value, $depth + 1);
+                    continue;
+                }
+                if (!is_string($value) || !is_string($key) || $value === '') {
+                    continue;
+                }
+                if (!preg_match('/(^|_)(title|editor|text|description|content|heading|caption|question|answer|label|subtitle|prefix|suffix)$/', $key)) {
+                    continue;
+                }
+                if (preg_match('/^(https?:|#|\{|var\(|[0-9.]+(px|em|rem|%)?$)/i', trim($value))) {
+                    continue;
+                }
+                $text = trim(wp_strip_all_tags($value, false));
+                if ($text === '') {
+                    continue;
+                }
+                $budget -= strlen($text);
+                $parts[] = '<p>' . esc_html($text) . '</p>';
+            }
+        };
+        $walk($raw, 0);
+        return implode("\n", $parts);
     }
 
     public function handle_wordpress_content_transition($new_status, $old_status, $post)
@@ -3689,33 +3860,50 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        if ($new_status === 'publish') {
+        if ($new_status === 'publish' && $this->is_password_protected_post($post)) {
+            // A post that became password-protected is removed from the knowledge base.
+            $payload = $this->map_wordpress_content_for_ai($post, true);
+            if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
+                if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-password-protected', $payload)) {
+                    $this->log('error', 'Removal of a password-protected post could not be durably queued.', array('post_id' => absint($post->ID)), false);
+                }
+            }
+        } elseif ($new_status === 'publish') {
             $event = $old_status === 'publish' ? 'wordpress.content.updated' : 'wordpress.content.created';
             $payload = $this->map_wordpress_content_for_ai($post);
             if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-                MetisBot_AI_Webhook_Store::enqueue_content_event($event, $post->ID, 'wordpress-transition', $payload);
+                if (!MetisBot_AI_Webhook_Store::enqueue_content_event($event, $post->ID, 'wordpress-transition', $payload)) {
+                    $this->log('error', 'WordPress content transition could not be durably queued.', array('event' => $event, 'post_id' => absint($post->ID)), false);
+                }
             }
         } elseif ($old_status === 'publish') {
-            $payload = $this->map_wordpress_content_for_ai($post);
+            $payload = $this->map_wordpress_content_for_ai($post, true);
             if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-                MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-transition-delete', $payload);
+                if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-transition-delete', $payload)) {
+                    $this->log('error', 'WordPress content transition delete could not be durably queued.', array('post_id' => absint($post->ID)), false);
+                }
             }
         }
     }
 
     public function send_wordpress_content_deleted($post_id)
     {
-        if (!$this->effective_wordpress_content_enabled()) {
+        if (!is_scalar($post_id) || !$this->effective_wordpress_content_enabled()) {
             return;
         }
         $post = get_post(absint($post_id));
         if (!$this->is_syncable_wordpress_post($post) || $post->post_status !== 'publish') {
             return;
         }
-        $payload = $this->map_wordpress_content_for_ai($post);
+        $payload = $this->map_wordpress_content_for_ai($post, true);
         if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-            MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-delete', $payload);
+            if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-delete', $payload)) {
+                $this->log('error', 'WordPress content delete could not be durably queued.', array('post_id' => absint($post->ID)), false);
+                return false;
+            }
+            return true;
         }
+        return false;
     }
 
     public function handle_taxonomy_created($term_id, $tt_id, $taxonomy)
@@ -3732,12 +3920,23 @@ final class MetisBot_AI_Connector
     {
         $this->handle_taxonomy_change('deleted', $term_id, $taxonomy, $deleted_term);
         if (is_array($object_ids) && !empty($object_ids)) {
-            $this->enqueue_taxonomy_affected_objects($taxonomy, array_map('absint', array_slice($object_ids, 0, 500)), 'taxonomy-delete-fanout');
+            $safe_object_ids = array();
+            foreach (array_slice($object_ids, 0, 500) as $object_id) {
+                if (is_scalar($object_id) && absint($object_id) > 0) {
+                    $safe_object_ids[] = absint($object_id);
+                }
+            }
+            if (!empty($safe_object_ids) && !$this->enqueue_taxonomy_affected_objects($taxonomy, $safe_object_ids, 'taxonomy-delete-fanout')) {
+                $this->log('error', 'Taxonomy delete affected-object fanout could not be fully queued.', array('taxonomy' => sanitize_key((string) $taxonomy), 'term_id' => absint($term_id)), false);
+            }
         }
     }
 
     public function handle_taxonomy_meta_changed($meta_id, $term_id, $meta_key, $meta_value)
     {
+        if (!is_scalar($term_id)) {
+            return;
+        }
         $term_id = absint($term_id);
         if (!$term_id) {
             return;
@@ -3751,6 +3950,9 @@ final class MetisBot_AI_Connector
 
     private function handle_taxonomy_change($operation, $term_id, $taxonomy, $deleted_term = null)
     {
+        if (!is_scalar($term_id) || !is_scalar($taxonomy)) {
+            return;
+        }
         $taxonomy = sanitize_key((string) $taxonomy);
         $term_id = absint($term_id);
         if (!$term_id || $taxonomy === '') {
@@ -3792,10 +3994,22 @@ final class MetisBot_AI_Connector
         }
 
         $event = ($is_woo ? 'woocommerce.taxonomy.' : 'wordpress.taxonomy.') . sanitize_key($operation);
-        MetisBot_AI_Webhook_Store::enqueue_taxonomy_event($event, $taxonomy, $term_id, 'taxonomy-hook', $payload);
+        if (!MetisBot_AI_Webhook_Store::enqueue_taxonomy_event($event, $taxonomy, $term_id, 'taxonomy-hook', $payload)) {
+            $this->log('error', 'Taxonomy event could not be durably queued.', array('event' => $event, 'taxonomy' => $taxonomy, 'term_id' => $term_id), false);
+        }
 
         if ($operation !== 'deleted') {
-            wp_schedule_single_event(time() + 5, self::TAXONOMY_FANOUT_HOOK, array($taxonomy, $term_id, 1));
+            if (!$this->persist_taxonomy_fanout_item($taxonomy, $term_id, 1)) {
+                $this->log('error', 'Taxonomy fanout checkpoint could not be persisted; fanout was not scheduled.', array('taxonomy' => $taxonomy, 'term_id' => $term_id), false);
+                return;
+            }
+            if (!$this->schedule_wp_single_event_verified(self::TAXONOMY_FANOUT_HOOK, array($taxonomy, $term_id, 1), 5)) {
+                $this->log('error', 'Taxonomy fanout scheduling failed; durable checkpoint will be recovered on init.', array('taxonomy' => $taxonomy, 'term_id' => $term_id), false);
+            }
+        } else {
+            if (!$this->remove_taxonomy_fanout_item($taxonomy, $term_id)) {
+                $this->log('error', 'Deleted taxonomy fanout checkpoint could not be removed; recovery cleanup remains pending.', array('taxonomy' => $taxonomy, 'term_id' => $term_id), false);
+            }
         }
     }
 
@@ -3804,7 +4018,16 @@ final class MetisBot_AI_Connector
         $taxonomy = sanitize_key((string) $taxonomy);
         $term_id = absint($term_id);
         $page = max(1, absint($page));
-        if (!$term_id || !taxonomy_exists($taxonomy)) {
+        if (!$term_id || $taxonomy === '') {
+            return;
+        }
+        if (!taxonomy_exists($taxonomy)) {
+            $this->remove_taxonomy_fanout_item($taxonomy, $term_id);
+            return;
+        }
+
+        if (!$this->persist_taxonomy_fanout_item($taxonomy, $term_id, $page)) {
+            $this->log('error', 'Taxonomy fanout slice could not establish a durable checkpoint.', array('taxonomy' => $taxonomy, 'term_id' => $term_id, 'page' => $page), false);
             return;
         }
 
@@ -3812,40 +4035,66 @@ final class MetisBot_AI_Connector
             ? array('product', 'product_variation')
             : $this->get_syncable_wordpress_post_types();
 
-        $query = new WP_Query(array(
-            'post_type' => $post_types,
-            'post_status' => array('publish'),
-            'posts_per_page' => 50,
-            'paged' => $page,
-            'fields' => 'ids',
-            'orderby' => 'ID',
-            'order' => 'ASC',
-            'no_found_rows' => false,
-            'tax_query' => array(array(
-                'taxonomy' => $taxonomy,
-                'field' => 'term_id',
-                'terms' => array($term_id),
-                'include_children' => false,
-            )),
-        ));
+        try {
+            $query = new WP_Query(array(
+                'post_type' => $post_types,
+                'post_status' => array('publish'),
+                'posts_per_page' => 50,
+                'paged' => $page,
+                'fields' => 'ids',
+                'orderby' => 'ID',
+                'order' => 'ASC',
+                'no_found_rows' => false,
+                'tax_query' => array(array(
+                    'taxonomy' => $taxonomy,
+                    'field' => 'term_id',
+                    'terms' => array($term_id),
+                    'include_children' => false,
+                )),
+            ));
+        } catch (Throwable $e) {
+            $this->log('error', 'Taxonomy fanout query failed; durable checkpoint remains pending.', array('taxonomy' => $taxonomy, 'term_id' => $term_id, 'page' => $page, 'error' => $e->getMessage()), false);
+            $this->schedule_wp_single_event_verified(self::TAXONOMY_FANOUT_HOOK, array($taxonomy, $term_id, $page), 30);
+            return;
+        }
 
-        $this->enqueue_taxonomy_affected_objects($taxonomy, $query->posts, 'taxonomy-update-fanout');
+        if (!$this->enqueue_taxonomy_affected_objects($taxonomy, $query->posts, 'taxonomy-update-fanout')) {
+            $this->log('error', 'Taxonomy fanout enqueue failed; the current durable page will be replayed.', array('taxonomy' => $taxonomy, 'term_id' => $term_id, 'page' => $page), false);
+            $this->schedule_wp_single_event_verified(self::TAXONOMY_FANOUT_HOOK, array($taxonomy, $term_id, $page), 30);
+            return;
+        }
         if ($page < (int) $query->max_num_pages) {
-            wp_schedule_single_event(time() + 5, self::TAXONOMY_FANOUT_HOOK, array($taxonomy, $term_id, $page + 1));
+            $next_page = $page + 1;
+            if (!$this->persist_taxonomy_fanout_item($taxonomy, $term_id, $next_page)) {
+                $this->log('error', 'Taxonomy fanout next-page checkpoint could not be persisted.', array('taxonomy' => $taxonomy, 'term_id' => $term_id, 'page' => $next_page), false);
+                return;
+            }
+            if (!$this->schedule_wp_single_event_verified(self::TAXONOMY_FANOUT_HOOK, array($taxonomy, $term_id, $next_page), 5)) {
+                $this->log('error', 'Taxonomy fanout continuation scheduling failed; durable checkpoint will be recovered on init.', array('taxonomy' => $taxonomy, 'term_id' => $term_id, 'page' => $next_page), false);
+            }
+        } else {
+            if (!$this->remove_taxonomy_fanout_item($taxonomy, $term_id)) {
+                $this->log('error', 'Taxonomy fanout completion checkpoint cleanup failed; the final page may be replayed safely.', array('taxonomy' => $taxonomy, 'term_id' => $term_id), false);
+            }
         }
     }
 
     private function enqueue_taxonomy_affected_objects($taxonomy, $object_ids, $source)
     {
+        $all_enqueued = true;
         foreach (array_unique(array_map('absint', is_array($object_ids) ? $object_ids : array())) as $object_id) {
             if (!$object_id) {
                 continue;
             }
             if ($this->is_woocommerce_taxonomy($taxonomy)) {
                 if (get_post_type($object_id) === 'product_variation') {
-                    $this->schedule_variation_updated_webhook($object_id);
+                    if ($this->is_webhook_subscription_enabled('variation_changed') && !$this->schedule_variation_updated_webhook($object_id)) {
+                        $all_enqueued = false;
+                    }
                 } elseif (get_post_type($object_id) === 'product') {
-                    $this->enqueue_dedicated_product_event('product.taxonomy_changed', $object_id, $source);
+                    if (!$this->enqueue_dedicated_product_event('product.taxonomy_changed', $object_id, $source)) {
+                        $all_enqueued = false;
+                    }
                 }
                 continue;
             }
@@ -3854,10 +4103,13 @@ final class MetisBot_AI_Connector
             if ($this->effective_wordpress_content_enabled() && $this->is_syncable_wordpress_post($post) && $post->post_status === 'publish') {
                 $payload = $this->map_wordpress_content_for_ai($post);
                 if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-                    MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $object_id, $source, $payload);
+                    if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $object_id, $source, $payload)) {
+                        $all_enqueued = false;
+                    }
                 }
             }
         }
+        return $all_enqueued;
     }
 
 
@@ -3961,21 +4213,39 @@ final class MetisBot_AI_Connector
             'taxonomy_done' => empty($this->get_initial_sync_taxonomies($options)),
             'started_at_gmt' => gmdate('c'),
             'updated_at_gmt' => gmdate('c'),
+            'completion_pending' => false,
         );
-        update_option('metisbot_ai_initial_sync_state', $state, false);
+        if (!$this->persist_option_verified(self::INITIAL_SYNC_STATE_OPTION, $state, false)) {
+            $this->log('error', 'Initial synchronization state could not be persisted; synchronization was not started.', array(), false);
+            return false;
+        }
         wp_clear_scheduled_hook(self::INITIAL_SYNC_HOOK);
-        wp_schedule_single_event(time() + 5, self::INITIAL_SYNC_HOOK);
+        if (!$this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 5)) {
+            $this->log('error', 'Initial synchronization scheduling failed; durable state will be recovered on init.', array(), false);
+            return false;
+        }
+        return true;
     }
 
     public function run_initial_sync_slice()
     {
         $token = class_exists('MetisBot_AI_Lock') ? MetisBot_AI_Lock::acquire('initial_sync', 90) : false;
         if (!$token) {
+            if (class_exists('MetisBot_AI_Lock') && MetisBot_AI_Lock::last_failure_was_db_error()) {
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::increment('db_failures');
+                }
+                $state = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
+                if (is_array($state) && !empty($state)) {
+                    $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                }
+                $this->log('error', 'Initial synchronization lock database operation failed; the slice was deferred.', array(), false);
+            }
             return;
         }
 
         try {
-            $state = get_option('metisbot_ai_initial_sync_state', array());
+            $state = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
             if (!is_array($state) || empty($state)) {
                 return;
             }
@@ -3998,7 +4268,11 @@ final class MetisBot_AI_Connector
                 foreach ($query->posts as $post_id) {
                     $payload = $this->map_wordpress_content_for_ai($post_id);
                     if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-                        MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $post_id, 'initial-sync', $payload);
+                        if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $post_id, 'initial-sync', $payload)) {
+                            $this->log('error', 'Initial WordPress content enqueue failed; the current durable page will be replayed.', array('post_id' => absint($post_id), 'page' => absint($state['content_page'])), false);
+                            $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                            return;
+                        }
                     }
                 }
                 $state['content_done'] = count($query->posts) < $batch || absint($state['content_page']) >= (int) $query->max_num_pages;
@@ -4031,8 +4305,10 @@ final class MetisBot_AI_Connector
                     $event_name = get_post_type($product_id) === 'product_variation'
                         ? 'product.variation_changed'
                         : $product_snapshot_event;
-                    if ($event_name !== '') {
-                        $this->enqueue_dedicated_product_event($event_name, $product_id, 'initial-sync');
+                    if ($event_name !== '' && !$this->enqueue_dedicated_product_event($event_name, $product_id, 'initial-sync')) {
+                        $this->log('error', 'Initial WooCommerce product enqueue failed; the current durable page will be replayed.', array('product_id' => absint($product_id), 'page' => absint($state['product_page']), 'event' => $event_name), false);
+                        $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                        return;
                     }
                 }
                 $state['product_done'] = count($query->posts) < $batch || absint($state['product_page']) >= (int) $query->max_num_pages;
@@ -4050,12 +4326,22 @@ final class MetisBot_AI_Connector
                     $taxonomy = sanitize_key($taxonomy_names[$taxonomy_index]);
                     $offset = absint(isset($state['taxonomy_offset']) ? $state['taxonomy_offset'] : 0);
                     $terms = get_terms(array('taxonomy' => $taxonomy, 'hide_empty' => false, 'number' => $batch, 'offset' => $offset, 'orderby' => 'term_id', 'order' => 'ASC'));
-                    if (is_wp_error($terms)) { $terms = array(); }
+                    if (is_wp_error($terms)) {
+                        $this->log('error', 'Initial taxonomy sync query failed.', array('taxonomy' => $taxonomy, 'error' => $terms->get_error_message()), false);
+                        $state['updated_at_gmt'] = gmdate('c');
+                        $this->persist_option_verified(self::INITIAL_SYNC_STATE_OPTION, $state, false);
+                        $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                        return;
+                    }
                     foreach ((array) $terms as $term) {
                         $payload = $this->map_taxonomy_term_for_ai($term, $taxonomy);
                         if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
                             $prefix = $this->is_woocommerce_taxonomy($taxonomy) ? 'woocommerce' : 'wordpress';
-                            MetisBot_AI_Webhook_Store::enqueue_taxonomy_event($prefix . '.taxonomy.updated', $taxonomy, $term->term_id, 'initial-sync', $payload);
+                            if (!MetisBot_AI_Webhook_Store::enqueue_taxonomy_event($prefix . '.taxonomy.updated', $taxonomy, $term->term_id, 'initial-sync', $payload)) {
+                                $this->log('error', 'Initial taxonomy enqueue failed; the current durable offset will be replayed.', array('taxonomy' => $taxonomy, 'term_id' => absint($term->term_id), 'offset' => $offset), false);
+                                $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                                return;
+                            }
                         }
                     }
                     if (count($terms) < $batch) {
@@ -4069,24 +4355,58 @@ final class MetisBot_AI_Connector
             }
 
             $state['updated_at_gmt'] = gmdate('c');
-            update_option('metisbot_ai_initial_sync_state', $state, false);
+            $unfinished = empty($state['content_done']) || empty($state['product_done']) || empty($state['taxonomy_done']);
+            $state['completion_pending'] = !$unfinished;
+            if (!$this->persist_option_verified(self::INITIAL_SYNC_STATE_OPTION, $state, false)) {
+                $this->log('error', 'Initial synchronization checkpoint persistence failed; progress will be retried from the last durable checkpoint.', array(), false);
+                return;
+            }
 
-            if (empty($state['content_done']) || empty($state['product_done']) || empty($state['taxonomy_done'])) {
-                wp_schedule_single_event(time() + 5, self::INITIAL_SYNC_HOOK);
+            if ($unfinished) {
+                if (!$this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 5)) {
+                    $this->log('error', 'Initial synchronization continuation scheduling failed; durable state will be recovered on init.', array(), false);
+                }
             } else {
                 $options['last_initial_sync_gmt'] = gmdate('c');
-                update_option(self::OPTION_NAME, $options, false);
+                if ($this->persist_option_verified(self::OPTION_NAME, $options, false)) {
+                    $state['completion_pending'] = false;
+                    $state['updated_at_gmt'] = gmdate('c');
+                    $this->persist_option_verified(self::INITIAL_SYNC_STATE_OPTION, $state, false);
+                } else {
+                    $this->log('error', 'Initial synchronization completed but completion metadata could not be persisted; completion will be retried.', array(), false);
+                    $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                }
+            }
+        } catch (Throwable $e) {
+            $this->log('error', 'Initial synchronization slice failed and will be retried.', array('error' => $e->getMessage()), false);
+            $failed_state = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
+            if (is_array($failed_state) && !empty($failed_state)) {
+                $failed_state['updated_at_gmt'] = gmdate('c');
+                $this->persist_option_verified(self::INITIAL_SYNC_STATE_OPTION, $failed_state, false);
+                $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
             }
         } finally {
             if (class_exists('MetisBot_AI_Lock')) {
-                MetisBot_AI_Lock::release('initial_sync', $token);
+                $released = MetisBot_AI_Lock::release('initial_sync', $token);
+                if (!$released && MetisBot_AI_Lock::last_failure_was_db_error()) {
+                    if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                        MetisBot_AI_Runtime_Diagnostics::increment('db_failures');
+                    }
+                    $state = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
+                    $unfinished = is_array($state) && !empty($state)
+                        && (empty($state['content_done']) || empty($state['product_done']) || empty($state['taxonomy_done']));
+                    if ($unfinished) {
+                        $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                    }
+                    $this->log('error', 'Initial synchronization lock release hit a database error; recovery remains lease-based.', array(), false);
+                }
             }
         }
     }
 
     public function schedule_product_created_webhook($product_id)
     {
-        if (!$this->is_woocommerce_active()) {
+        if (!is_scalar($product_id) || !$this->is_woocommerce_active()) {
             return;
         }
 
@@ -4108,7 +4428,7 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_updated_webhook($product_id)
     {
-        if (!$this->is_woocommerce_active()) {
+        if (!is_scalar($product_id) || !$this->is_woocommerce_active()) {
             return;
         }
 
@@ -4131,25 +4451,25 @@ final class MetisBot_AI_Connector
 
     public function schedule_variation_updated_webhook($product_id)
     {
-        if (!$this->is_woocommerce_active()) {
-            return;
+        if (!is_scalar($product_id) || !$this->is_woocommerce_active()) {
+            return false;
         }
 
         $product_id = absint($product_id);
         if (!$product_id || get_post_type($product_id) !== 'product_variation') {
-            return;
+            return false;
         }
 
         if (!$this->is_webhook_subscription_enabled('variation_changed')) {
-            return;
+            return false;
         }
 
-        $this->enqueue_dedicated_product_event('product.variation_changed', $product_id, 'woo-variation-hook');
+        return $this->enqueue_dedicated_product_event('product.variation_changed', $product_id, 'woo-variation-hook');
     }
 
     public function schedule_product_content_webhook($post_id, $post_after, $post_before)
     {
-        if (!$this->is_woocommerce_active()) {
+        if (!is_scalar($post_id) || !$this->is_woocommerce_active()) {
             return;
         }
 
@@ -4182,7 +4502,7 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_meta_webhook($meta_id, $object_id, $meta_key, $meta_value)
     {
-        if (!$this->is_woocommerce_active()) {
+        if (!is_scalar($object_id) || !is_scalar($meta_key) || !$this->is_woocommerce_active()) {
             return;
         }
 
@@ -4232,6 +4552,9 @@ final class MetisBot_AI_Connector
 
     public function schedule_product_terms_webhook($object_id, $terms, $tt_ids, $taxonomy, $append, $old_tt_ids)
     {
+        if (!is_scalar($object_id) || !is_scalar($taxonomy)) {
+            return;
+        }
         $object_id = absint($object_id);
         if (!$object_id) {
             return;
@@ -4265,7 +4588,9 @@ final class MetisBot_AI_Connector
         }
         $payload = $this->map_wordpress_content_for_ai($post);
         if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-            MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $object_id, 'wp-terms-hook', $payload);
+            if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $object_id, 'wp-terms-hook', $payload)) {
+                $this->log('error', 'WordPress content taxonomy assignment could not be durably queued.', array('post_id' => $object_id, 'taxonomy' => $taxonomy), false);
+            }
         }
     }
 
@@ -4281,10 +4606,10 @@ final class MetisBot_AI_Connector
     private function enqueue_dedicated_product_event($event_name, $product_id, $source)
     {
         if (!$this->effective_woocommerce_enabled()) {
-            return;
+            return false;
         }
         if ((strpos($event_name, 'variation') !== false || strpos($event_name, 'related') !== false) && !$this->capability_enabled('woocommerce_pro')) {
-            return;
+            return false;
         }
         if (class_exists('MetisBot_AI_Webhook_Store')) {
             $product_payload = null;
@@ -4299,26 +4624,33 @@ final class MetisBot_AI_Connector
 
             if (!$product_payload) {
                 $this->log('error', 'Dedicated product webhook skipped because product payload could not be built.', array('event' => $event_name, 'product_id' => $product_id, 'source' => $source));
-                return;
+                return false;
             }
 
-            MetisBot_AI_Webhook_Store::enqueue_product_event($event_name, $product_id, $source, $product_payload);
+            if (!MetisBot_AI_Webhook_Store::enqueue_product_event($event_name, $product_id, $source, $product_payload)) {
+                $this->log('error', 'Dedicated product webhook queue persistence failed.', array('event' => $event_name, 'product_id' => $product_id, 'source' => $source), false);
+                return false;
+            }
             $this->log('debug', 'Dedicated product webhook queued with pushed product payload.', array('event' => $event_name, 'product_id' => $product_id, 'source' => $source));
-            return;
+            return true;
         }
 
         $options = $this->get_options();
         if ($options['webhook_enabled'] !== '1' || empty($options['webhook_url'])) {
-            return;
+            return false;
         }
 
-        $this->schedule_single_action(self::CRON_HOOK, array($event_name, $product_id), 15);
-        $this->log('debug', 'Product webhook scheduled.', array('event' => $event_name, 'product_id' => $product_id, 'source' => $source));
+        if ($this->schedule_single_action(self::CRON_HOOK, array($event_name, $product_id), 15)) {
+            $this->log('debug', 'Product webhook scheduled.', array('event' => $event_name, 'product_id' => $product_id, 'source' => $source));
+            return true;
+        }
+        $this->log('error', 'Product webhook scheduling failed.', array('event' => $event_name, 'product_id' => $product_id, 'source' => $source), false);
+        return false;
     }
 
     public function send_scheduled_product_webhook($event_name, $product_id)
     {
-        if (!$this->is_woocommerce_active()) {
+        if (!is_scalar($event_name) || !is_scalar($product_id) || !$this->is_woocommerce_active()) {
             return;
         }
 
@@ -4340,12 +4672,12 @@ final class MetisBot_AI_Connector
             'product'     => $this->map_product_for_ai($product),
         );
 
-        $this->enqueue_signed_payload('webhook', $payload);
+        return $this->enqueue_signed_payload('webhook', $payload);
     }
 
     public function send_product_deleted_webhook($post_id)
     {
-        if (!$this->is_woocommerce_active()) {
+        if (!is_scalar($post_id) || !$this->is_woocommerce_active()) {
             return;
         }
 
@@ -4362,9 +4694,12 @@ final class MetisBot_AI_Connector
         }
 
         if (class_exists('MetisBot_AI_Webhook_Store')) {
-            MetisBot_AI_Webhook_Store::enqueue_deleted_product($post_id, 'woo-delete-hook');
-            $this->log('debug', 'Dedicated product delete webhook queued.', array('event' => 'product.deleted', 'product_id' => $post_id));
-            return;
+            if (MetisBot_AI_Webhook_Store::enqueue_deleted_product($post_id, 'woo-delete-hook')) {
+                $this->log('debug', 'Dedicated product delete webhook queued.', array('event' => 'product.deleted', 'product_id' => $post_id));
+                return true;
+            }
+            $this->log('error', 'Dedicated product delete webhook queue persistence failed.', array('event' => 'product.deleted', 'product_id' => $post_id), false);
+            return false;
         }
 
         $options = $this->get_options();
@@ -4380,7 +4715,7 @@ final class MetisBot_AI_Connector
             'product'     => array('id' => (int) $post_id, 'name' => get_the_title($post_id), 'permalink' => get_permalink($post_id), 'status' => get_post_status($post_id)),
         );
 
-        $this->enqueue_signed_payload('webhook', $payload);
+        return $this->enqueue_signed_payload('webhook', $payload);
     }
 
     private function schedule_single_action($hook, $args = array(), $delay = 0)
@@ -4389,15 +4724,17 @@ final class MetisBot_AI_Connector
         $group = 'metisbot-ai';
 
         if (function_exists('as_next_scheduled_action') && function_exists('as_schedule_single_action')) {
-            if (!as_next_scheduled_action($hook, $args, $group)) {
-                as_schedule_single_action($timestamp, $hook, $args, $group);
+            if (as_next_scheduled_action($hook, $args, $group)) {
+                return true;
             }
-            return;
+            $scheduled = as_schedule_single_action($timestamp, $hook, $args, $group);
+            return is_int($scheduled) ? $scheduled > 0 : (bool) $scheduled;
         }
 
-        if (!wp_next_scheduled($hook, $args)) {
-            wp_schedule_single_event($timestamp, $hook, $args);
+        if (wp_next_scheduled($hook, $args)) {
+            return true;
         }
+        return wp_schedule_single_event($timestamp, $hook, $args) !== false;
     }
 
     private function enqueue_signed_payload($target, $payload, $delay = 0, $attempt = 1)
@@ -4414,7 +4751,10 @@ final class MetisBot_AI_Connector
             'created_at_gmt' => gmdate('c'),
         );
 
-        $this->schedule_single_action(self::QUEUE_HOOK, array($job), $delay);
+        if (!$this->schedule_single_action(self::QUEUE_HOOK, array($job), $delay)) {
+            $this->log('error', 'Outbound HTTP job scheduling failed.', array('target' => $target, 'attempt' => $attempt), false);
+            return false;
+        }
         $this->log('debug', 'Outbound HTTP job queued.', array('target' => $target, 'attempt' => $attempt), false);
         return true;
     }
@@ -4426,63 +4766,92 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        $target = isset($job['target']) ? sanitize_key($job['target']) : '';
+        $target = isset($job['target']) && is_scalar($job['target']) ? sanitize_key((string) $job['target']) : '';
         $payload = isset($job['payload']) && is_array($job['payload']) ? $job['payload'] : array();
-        $attempt = isset($job['attempt']) ? max(1, absint($job['attempt'])) : 1;
-
-        if ($target === '' || empty($payload)) {
+        $attempt = isset($job['attempt']) && is_scalar($job['attempt']) ? max(1, absint($job['attempt'])) : 0;
+        if (!in_array($target, array('webhook', 'remote_log', 'health'), true) || empty($payload) || $attempt < 1) {
             $this->log('error', 'Queued HTTP job skipped because target or payload is missing.', array('target' => $target), false);
             return;
         }
 
-        $ok = $this->post_signed_payload($target, $payload);
-        if ($ok) {
+        $result = $this->post_signed_payload_result($target, $payload);
+        if (!empty($result['success'])) {
             return;
         }
 
-        if ($attempt >= 5) {
-            $this->log('error', 'Queued HTTP job permanently failed.', array('target' => $target, 'attempt' => $attempt), false);
+        $options = $this->get_options();
+        $max_attempts = isset($options['webhook_max_attempts']) && is_scalar($options['webhook_max_attempts'])
+            ? min(20, max(1, absint($options['webhook_max_attempts'])))
+            : 5;
+        $retryable = !empty($result['retryable']);
+        if (!$retryable || $attempt >= $max_attempts) {
+            $this->log('error', 'Queued HTTP job permanently failed.', array('target' => $target, 'attempt' => $attempt, 'status' => isset($result['status']) ? absint($result['status']) : 0), false);
             return;
         }
 
-        $delay = min(3600, 60 * (int) pow(2, $attempt - 1));
+        $retry_after = isset($result['retryAfter']) ? min(3600, max(0, absint($result['retryAfter']))) : 0;
+        $delay = $retry_after > 0 ? $retry_after : min(3600, 60 * (int) pow(2, $attempt - 1));
         $job['attempt'] = $attempt + 1;
-        $this->schedule_single_action(self::QUEUE_HOOK, array($job), $delay);
-        $this->log('error', 'Queued HTTP job failed and was rescheduled.', array('target' => $target, 'attempt' => $attempt, 'next_delay_seconds' => $delay), false);
+        if ($this->schedule_single_action(self::QUEUE_HOOK, array($job), $delay)) {
+            $this->log('error', 'Queued HTTP job failed and was rescheduled.', array('target' => $target, 'attempt' => $attempt, 'next_delay_seconds' => $delay), false);
+        } else {
+            $this->log('error', 'Queued HTTP job retry scheduling failed.', array('target' => $target, 'attempt' => $attempt, 'next_delay_seconds' => $delay), false);
+        }
     }
 
     private function post_signed_payload($target, $payload)
     {
+        $result = $this->post_signed_payload_result($target, $payload);
+        return !empty($result['success']);
+    }
+
+    private function post_signed_payload_result($target, $payload)
+    {
+        if (!is_scalar($target) || !is_array($payload)) {
+            return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
+        }
+        $target = sanitize_key((string) $target);
         $options = $this->get_options();
         $url = '';
         if ($target === 'webhook') {
             if ($options['webhook_enabled'] !== '1') {
-                return false;
+                return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
             }
             $url = $options['webhook_url'];
         } elseif ($target === 'remote_log') {
             if ($options['remote_logging_enabled'] !== '1') {
-                return false;
+                return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
             }
             $url = $options['remote_log_url'];
         } elseif ($target === 'health') {
             $url = $this->get_remote_health_url($options);
+        } else {
+            return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
         }
 
-        if (empty($url)) {
-            return false;
+        if (!is_scalar($url) || trim((string) $url) === '') {
+            return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
+        }
+        $url = trim((string) $url);
+
+        $integration_token = isset($options['integration_token']) && is_scalar($options['integration_token'])
+            ? trim((string) $options['integration_token'])
+            : '';
+        $integration_id = isset($options['integration_account_id']) ? self::normalize_integration_id($options['integration_account_id']) : '';
+        if ($integration_token === '' || $integration_id === '') {
+            return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
         }
 
         $body = wp_json_encode($payload);
         if (!$body) {
             $this->log('error', 'Could not JSON encode payload.', array('target' => $target), false);
-            return false;
+            return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
         }
 
         $timestamp = (string) time();
-        $signature = hash_hmac('sha256', $timestamp . '.' . $body, (string) $options['integration_token']);
+        $signature = hash_hmac('sha256', $timestamp . '.' . $body, $integration_token);
 
-        $response = wp_remote_post($url, array(
+        $response = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::post($url, array(
             'timeout'     => 8,
             'redirection' => 2,
             'blocking'    => true,
@@ -4492,19 +4861,22 @@ final class MetisBot_AI_Connector
                 'X-MetisBot-Signature'       => 'sha256=' . $signature,
                 'X-MetisBot-Site'            => home_url('/'),
                 'X-MetisBot-Plugin'          => self::VERSION,
+                'X-MetisBot-Integration-Id'  => $integration_id,
             ),
             'body'        => $body,
-        ));
+        ), true) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
 
         if (is_wp_error($response)) {
             $this->log('error', 'Signed HTTP request failed.', array('target' => $target, 'url' => $url, 'error' => $response->get_error_message()), false);
-            return false;
+            $meta = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::failure_meta($response) : array('status' => 0, 'retryable' => true, 'retryAfter' => 0);
+            return array('success' => false, 'retryable' => !empty($meta['retryable']), 'retryAfter' => isset($meta['retryAfter']) ? absint($meta['retryAfter']) : 0, 'status' => isset($meta['status']) ? absint($meta['status']) : 0);
         }
 
         $code = (int) wp_remote_retrieve_response_code($response);
         if ($code < 200 || $code >= 300) {
             $this->log('error', 'Signed HTTP request returned non-2xx status.', array('target' => $target, 'url' => $url, 'status' => $code), false);
-            return false;
+            $meta = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::failure_meta($response) : array('status' => $code, 'retryable' => $code === 408 || $code === 429 || $code >= 500, 'retryAfter' => 0);
+            return array('success' => false, 'retryable' => !empty($meta['retryable']), 'retryAfter' => isset($meta['retryAfter']) ? absint($meta['retryAfter']) : 0, 'status' => $code);
         }
 
         if ($target === 'health') {
@@ -4512,7 +4884,7 @@ final class MetisBot_AI_Connector
         }
 
         $this->log('info', 'Signed HTTP request succeeded.', array('target' => $target, 'status' => $code), false);
-        return true;
+        return array('success' => true, 'retryable' => false, 'retryAfter' => 0, 'status' => $code);
     }
 
     private function run_health_check($deep = false)
@@ -4524,10 +4896,13 @@ final class MetisBot_AI_Connector
         $checks[] = $this->health_item('health_php', version_compare(PHP_VERSION, '7.4', '>=') ? 'pass' : 'fail', 'PHP ' . PHP_VERSION);
         $checks[] = $this->health_item('health_rest', function_exists('rest_url') ? 'pass' : 'fail', rest_url('metisbot/v1/status'));
 
-        if (!empty($options['server_url']) && !empty($options['api_key'])) {
-            $checks[] = $this->health_item('health_widget_config', 'pass', $options['server_url']);
+        $build_integrity = class_exists('MetisBot_AI_Build_Integrity') ? MetisBot_AI_Build_Integrity::current(self::VERSION) : array('allMatch' => false);
+        $checks[] = $this->health_item('health_build_integrity', !empty($build_integrity['allMatch']) ? 'pass' : 'fail', !empty($build_integrity['allMatch']) ? $this->t('build_integrity_good') : $this->t('build_integrity_reload'));
+
+        if (!empty($options['api_key'])) {
+            $checks[] = $this->health_item('health_widget_config', 'pass', MetisBot_AI_Platform::origin());
         } else {
-            $checks[] = $this->health_item('health_widget_config', $options['widget_enabled'] === '1' ? 'fail' : 'warn', 'Server URL or API key is missing.');
+            $checks[] = $this->health_item('health_widget_config', $options['widget_enabled'] === '1' ? 'fail' : 'warn', 'Bot API key is missing.');
         }
 
         $script_src = $this->get_widget_script_src($options);
@@ -4537,7 +4912,8 @@ final class MetisBot_AI_Connector
                 $checks[] = $this->health_item('health_widget_script', $options['widget_enabled'] === '1' ? 'fail' : 'warn', $response->get_error_message());
             } else {
                 $code = (int) wp_remote_retrieve_response_code($response);
-                $checks[] = $this->health_item('health_widget_script', ($code >= 200 && $code < 400) ? 'pass' : 'fail', 'HTTP ' . $code . ' - ' . $script_src);
+                $display_script_src = preg_replace('/[?#].*$/', '', (string) $script_src);
+                $checks[] = $this->health_item('health_widget_script', ($code >= 200 && $code < 400) ? 'pass' : 'fail', 'HTTP ' . $code . ' - ' . $display_script_src);
             }
         } else {
             $checks[] = $this->health_item('health_widget_script', $script_src ? 'warn' : 'fail', $script_src ? 'Deep check not requested.' : 'Widget script URL is not available.');
@@ -4546,6 +4922,18 @@ final class MetisBot_AI_Connector
         $checks[] = $this->health_item('health_woocommerce', $this->is_woocommerce_active() ? 'pass' : 'warn', $this->is_woocommerce_active() ? 'WooCommerce is active.' : 'WooCommerce is not active.');
         $checks[] = $this->health_item('health_product_endpoint', $options['woo_endpoint_enabled'] === '1' ? 'pass' : 'warn', rest_url('metisbot/v1/products'));
         $checks[] = $this->health_item('health_token', !empty($options['integration_token']) ? 'pass' : 'fail', !empty($options['integration_token']) ? 'Token exists.' : 'Token is missing.');
+
+        if ($deep && !empty($options['integration_token'])) {
+            $probe_ok = $this->post_signed_payload('health', array(
+                'event' => 'wordpress.connector.health',
+                'sent_at_gmt' => gmdate('c'),
+                'site_url' => home_url('/'),
+                'health' => array('ok' => true, 'probe' => true, 'pluginVersion' => self::VERSION),
+                'environment' => $this->get_environment_summary(),
+                'recent_logs' => array(),
+            ));
+            $checks[] = $this->health_item('health_platform_auth', $probe_ok ? 'pass' : 'fail', $probe_ok ? $this->t('health_platform_auth_ok') : $this->t('health_platform_auth_fail'));
+        }
 
         $cron_disabled = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON;
         $next_hook = wp_next_scheduled(self::CRON_HOOK);
@@ -4571,7 +4959,7 @@ final class MetisBot_AI_Connector
         $checks[] = $this->health_item('health_compatibility', empty($compatibility_risks) ? 'pass' : 'warn', empty($compatibility_risks) ? 'No known plugin conflict risk detected.' : count($compatibility_risks) . ' possible compatibility risk(s) detected.');
 
         $health_report_url = $this->get_remote_health_url($options);
-        $checks[] = $this->health_item('health_report_status', $health_report_url !== '' ? 'pass' : 'warn', $health_report_url !== '' ? 'Health report URL is configured.' : 'Health report URL is not available until pairing/server URL is configured.');
+        $checks[] = $this->health_item('health_report_status', $health_report_url !== '' ? 'pass' : 'warn', $health_report_url !== '' ? 'Health report URL is configured.' : 'Health report endpoint is not available until site pairing is completed.');
 
         $logging_enabled = $options['local_logging_enabled'] === '1' || $options['remote_logging_enabled'] === '1';
         $checks[] = $this->health_item('health_logging', $logging_enabled ? 'pass' : 'warn', $logging_enabled ? 'Logging is enabled.' : 'All diagnostic logging is disabled.');
@@ -4584,6 +4972,19 @@ final class MetisBot_AI_Connector
             }
         }
 
+        $platform_status = isset($options['last_platform_status']) && is_array($options['last_platform_status']) ? $options['last_platform_status'] : array();
+        $capabilities = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
+        $remote_policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
+        $initial_sync_raw = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, array());
+        $initial_sync_raw = is_array($initial_sync_raw) ? $initial_sync_raw : array();
+        $initial_sync = array();
+        foreach (array('content_done','product_done','taxonomy_done','completion_pending','content_page','product_page','taxonomy_page','started_at_gmt','updated_at_gmt','completed_at_gmt','preferred_product_event') as $initial_sync_key) {
+            if (array_key_exists($initial_sync_key, $initial_sync_raw) && (is_scalar($initial_sync_raw[$initial_sync_key]) || $initial_sync_raw[$initial_sync_key] === null)) {
+                $initial_sync[$initial_sync_key] = $initial_sync_raw[$initial_sync_key];
+            }
+        }
+        $last_health_report_gmt = isset($options['last_health_report_gmt']) && is_scalar($options['last_health_report_gmt']) ? (string) $options['last_health_report_gmt'] : '';
+
         $result = array(
             'ok' => $ok,
             'plugin' => 'metisbot-ai-connector',
@@ -4593,14 +4994,17 @@ final class MetisBot_AI_Connector
             'deep' => (bool) $deep,
             'environment' => $this->get_environment_summary(),
             'compatibility_risks' => $compatibility_risks,
-            'platform_subscription_status' => isset($options['last_platform_status']) ? $options['last_platform_status'] : array(),
-            'capabilities' => isset($options['capabilities']) ? $options['capabilities'] : array(),
-            'connector_policy' => isset($options['remote_policy']) ? $options['remote_policy'] : array(),
+            'platform_subscription_status' => $platform_status,
+            'capabilities' => $capabilities,
+            'connector_policy' => $remote_policy,
             'effective_sync' => array('wordpressContent' => $this->effective_wordpress_content_enabled($options), 'wordpressTaxonomies' => $this->effective_wordpress_taxonomy_enabled($options), 'woocommerce' => $this->effective_woocommerce_enabled($options)),
-            'initial_sync' => get_option('metisbot_ai_initial_sync_state', array()),
+            'initial_sync' => $initial_sync,
             'webhook_event_subscriptions' => $this->get_webhook_event_subscriptions($options),
             'queue_status' => class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::get_status(10, true) : array(),
-            'last_health_report_gmt' => isset($options['last_health_report_gmt']) ? $options['last_health_report_gmt'] : '',
+            'runtime_diagnostics' => class_exists('MetisBot_AI_Runtime_Diagnostics') ? MetisBot_AI_Runtime_Diagnostics::snapshot() : array(),
+            'circuit_breaker' => class_exists('MetisBot_AI_Circuit_Breaker') ? MetisBot_AI_Circuit_Breaker::get_state() : array(),
+            'build_integrity' => $build_integrity,
+            'last_health_report_gmt' => $last_health_report_gmt,
             'next_health_report_gmt' => $this->get_next_health_report_gmt(),
             'checks' => $checks,
         );
@@ -4648,7 +5052,9 @@ final class MetisBot_AI_Connector
         $ok = $this->enqueue_signed_payload('health', $payload);
         if ($ok) {
             $options['last_health_report_gmt'] = gmdate('c');
-            update_option(self::OPTION_NAME, $options, false);
+            if (!$this->persist_option_verified(self::OPTION_NAME, $options, false)) {
+                $this->log('error', 'Health report was sent/queued but its local completion timestamp could not be persisted.', array(), false);
+            }
         }
     }
 
@@ -4657,14 +5063,13 @@ final class MetisBot_AI_Connector
         $options = $options ? $options : $this->get_options();
 
         if (!empty($options['remote_health_url'])) {
-            return $this->sanitize_server_url($options['remote_health_url']);
+            $remote = $this->sanitize_platform_endpoint($options['remote_health_url']);
+            if ($remote !== '') {
+                return $remote;
+            }
         }
 
-        if (!empty($options['server_url'])) {
-            return trailingslashit($this->sanitize_server_url($options['server_url'])) . 'api/integrations/wordpress/health';
-        }
-
-        return '';
+        return $this->sanitize_platform_endpoint('', 'api/integrations/wordpress/health');
     }
 
     private function get_next_health_report_gmt()
@@ -4675,24 +5080,24 @@ final class MetisBot_AI_Connector
 
     private function get_recent_logs_for_report()
     {
-        $logs = get_option(self::LOG_OPTION, array());
+        $logs = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, array());
         if (!is_array($logs)) {
             return array();
         }
 
-        return array_slice($logs, -20);
+        return array_map(array($this, 'sanitize_existing_log_entry'), array_slice($logs, -20));
     }
 
     private function store_platform_status_from_response($response)
     {
         $body = wp_remote_retrieve_body($response);
         if (!$body) {
-            return;
+            return false;
         }
 
         $data = json_decode($body, true);
         if (!is_array($data)) {
-            return;
+            return false;
         }
 
         $options = $this->get_options();
@@ -4711,7 +5116,13 @@ final class MetisBot_AI_Connector
             $remote_changed = $this->apply_remote_policy($remote_policy, $options) || $remote_changed;
         }
 
-        update_option(self::OPTION_NAME, $options, false);
+        if (!$this->persist_option_verified(self::OPTION_NAME, $options, false)) {
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'platform_state_persistence_failed');
+            }
+            $this->log('error', 'Platform capability/policy state could not be persisted; follow-up sync was suppressed.', array(), false);
+            return false;
+        }
         if ($remote_changed && (
             $this->effective_wordpress_content_enabled($options)
             || $this->effective_wordpress_taxonomy_enabled($options)
@@ -4719,6 +5130,7 @@ final class MetisBot_AI_Connector
         )) {
             $this->start_initial_sync();
         }
+        return true;
     }
 
     private function sanitize_platform_status($status)
@@ -4726,10 +5138,19 @@ final class MetisBot_AI_Connector
         if (!is_array($status)) {
             return array();
         }
+        $scalar = static function ($value, $default = '') {
+            return is_scalar($value) ? $value : $default;
+        };
+        $bool = static function ($value) use ($scalar) {
+            $value = $scalar($value, false);
+            if (is_bool($value)) return $value;
+            if (is_int($value) || is_float($value)) return ((int) $value) === 1;
+            return is_string($value) && in_array(strtolower(trim($value)), array('1','true','yes','on'), true);
+        };
 
         $safe = array(
-            'checkedAtUtc' => isset($status['checkedAtUtc']) ? sanitize_text_field((string) $status['checkedAtUtc']) : '',
-            'hasActiveSubscription' => !empty($status['hasActiveSubscription']),
+            'checkedAtUtc' => isset($status['checkedAtUtc']) ? sanitize_text_field((string) $scalar($status['checkedAtUtc'], '')) : '',
+            'hasActiveSubscription' => isset($status['hasActiveSubscription']) ? $bool($status['hasActiveSubscription']) : false,
             'activePlanNames' => array(),
             'activePlans' => array(),
             'recentPlans' => array(),
@@ -4737,10 +5158,17 @@ final class MetisBot_AI_Connector
 
         if (!empty($status['activePlanNames']) && is_array($status['activePlanNames'])) {
             foreach ($status['activePlanNames'] as $name) {
-                $safe['activePlanNames'][] = sanitize_text_field((string) $name);
+                if (!is_scalar($name)) continue;
+                $name = sanitize_text_field((string) $name);
+                if ($name !== '') $safe['activePlanNames'][] = $name;
             }
         }
 
+        // The platform reports the recent subscriptions as "subscriptionSample" (and the
+        // catalog flag as "catalogPlanIsActive"); older answers used "recentPlans".
+        if (empty($status['recentPlans']) && !empty($status['subscriptionSample']) && is_array($status['subscriptionSample'])) {
+            $status['recentPlans'] = $status['subscriptionSample'];
+        }
         foreach (array('activePlans', 'recentPlans') as $key) {
             if (empty($status[$key]) || !is_array($status[$key])) {
                 continue;
@@ -4750,14 +5178,14 @@ final class MetisBot_AI_Connector
                     continue;
                 }
                 $safe[$key][] = array(
-                    'subscriptionId' => isset($plan['subscriptionId']) ? sanitize_text_field((string) $plan['subscriptionId']) : '',
-                    'pricePlanId' => isset($plan['pricePlanId']) ? sanitize_text_field((string) $plan['pricePlanId']) : '',
-                    'pricePlanName' => isset($plan['pricePlanName']) ? sanitize_text_field((string) $plan['pricePlanName']) : '',
-                    'startUtc' => isset($plan['startUtc']) ? sanitize_text_field((string) $plan['startUtc']) : '',
-                    'endUtc' => isset($plan['endUtc']) ? sanitize_text_field((string) $plan['endUtc']) : '',
-                    'isActive' => isset($plan['isActive']) ? (bool) $plan['isActive'] : null,
-                    'planIsActive' => isset($plan['planIsActive']) ? (bool) $plan['planIsActive'] : null,
-                    'isCurrentlyValid' => isset($plan['isCurrentlyValid']) ? (bool) $plan['isCurrentlyValid'] : null,
+                    'subscriptionId' => isset($plan['subscriptionId']) ? sanitize_text_field((string) $scalar($plan['subscriptionId'], '')) : '',
+                    'pricePlanId' => isset($plan['pricePlanId']) ? sanitize_text_field((string) $scalar($plan['pricePlanId'], '')) : '',
+                    'pricePlanName' => isset($plan['pricePlanName']) ? sanitize_text_field((string) $scalar($plan['pricePlanName'], '')) : '',
+                    'startUtc' => isset($plan['startUtc']) ? sanitize_text_field((string) $scalar($plan['startUtc'], '')) : '',
+                    'endUtc' => isset($plan['endUtc']) ? sanitize_text_field((string) $scalar($plan['endUtc'], '')) : '',
+                    'isActive' => isset($plan['isActive']) && is_scalar($plan['isActive']) ? $bool($plan['isActive']) : null,
+                    'planIsActive' => isset($plan['planIsActive']) && is_scalar($plan['planIsActive']) ? $bool($plan['planIsActive']) : (isset($plan['catalogPlanIsActive']) && is_scalar($plan['catalogPlanIsActive']) ? $bool($plan['catalogPlanIsActive']) : null),
+                    'isCurrentlyValid' => isset($plan['isCurrentlyValid']) && is_scalar($plan['isCurrentlyValid']) ? $bool($plan['isCurrentlyValid']) : null,
                 );
             }
         }
@@ -4790,6 +5218,9 @@ final class MetisBot_AI_Connector
         $sitewide = is_multisite() ? array_keys((array) get_site_option('active_sitewide_plugins', array())) : array();
         $active = array_unique(array_merge($active, $sitewide));
         $plugins = function_exists('get_plugins') ? get_plugins() : array();
+        if (!is_array($plugins)) {
+            $plugins = array();
+        }
 
         $known = array(
             'litespeed-cache/litespeed-cache.php' => array('LiteSpeed Cache', 'JS combine/defer/delay or Guest Mode can delay or alter the chatbot loader. Keep no-optimize attributes enabled and exclude the widget URL if needed.'),
@@ -4811,7 +5242,15 @@ final class MetisBot_AI_Connector
 
         $risks = array();
         foreach ($active as $basename) {
-            $name = isset($plugins[$basename]['Name']) ? $plugins[$basename]['Name'] : $basename;
+            if (!is_scalar($basename)) {
+                continue;
+            }
+            $basename = (string) $basename;
+            $plugin_data = isset($plugins[$basename]) && is_array($plugins[$basename]) ? $plugins[$basename] : array();
+            $name = isset($plugin_data['Name']) && is_scalar($plugin_data['Name']) ? trim((string) $plugin_data['Name']) : $basename;
+            if ($name === '') {
+                $name = $basename;
+            }
             $risk = null;
             if (isset($known[$basename])) {
                 $risk = $known[$basename];
@@ -4839,6 +5278,9 @@ final class MetisBot_AI_Connector
 
     private function normalize_gmt_datetime($value)
     {
+        if (!is_scalar($value)) {
+            return '';
+        }
         $value = trim((string) $value);
         if ($value === '') {
             return '';
@@ -4846,6 +5288,10 @@ final class MetisBot_AI_Connector
 
         try {
             $dt = new DateTime($value);
+            $errors = DateTime::getLastErrors();
+            if (is_array($errors) && ((int) $errors['warning_count'] > 0 || (int) $errors['error_count'] > 0)) {
+                return '';
+            }
             $dt->setTimezone(new DateTimeZone('UTC'));
             return $dt->format('Y-m-d H:i:s');
         } catch (Exception $e) {
@@ -4853,37 +5299,107 @@ final class MetisBot_AI_Connector
         }
     }
 
+    /**
+     * Lower-case GUID of the platform integration account, or an empty string.
+     */
+    public static function normalize_integration_id($value)
+    {
+        if (!is_scalar($value)) {
+            return '';
+        }
+        $value = strtolower(trim((string) $value, " \t\n\r\0\x0B{}"));
+        return preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $value) === 1 && $value !== '00000000-0000-0000-0000-000000000000' ? $value : '';
+    }
+
+    /**
+     * Maps a platform pairing error to a stable kind the admin notice can explain.
+     */
+    public static function pairing_error_kind($status, $error)
+    {
+        $error = is_scalar($error) ? sanitize_key((string) $error) : '';
+        $map = array(
+            'pairing_not_available' => 'pairing_closed',
+            'missing_pairing_code' => 'code_invalid',
+            'invalid_pairing_code' => 'code_invalid',
+            'pairing_code_not_found' => 'code_invalid',
+            'pairing_code_already_used' => 'code_used',
+            'pairing_ip_rate_limited' => 'rate_limited',
+            'pairing_code_rate_limited' => 'rate_limited',
+            'integration_inactive' => 'bot_not_ready',
+            'integration_bot_not_attached' => 'bot_not_ready',
+            'integration_bot_not_ready' => 'bot_not_ready',
+            'pairing_rate_limit_unavailable' => 'platform_busy',
+            'pairing_capabilities_unavailable' => 'platform_busy',
+        );
+        if (isset($map[$error])) {
+            return $map[$error];
+        }
+        $status = (int) $status;
+        if ($status === 429) {
+            return 'rate_limited';
+        }
+        if ($status === 404) {
+            return 'pairing_closed';
+        }
+        if ($status >= 500 || $status === 0) {
+            return 'platform_busy';
+        }
+        return 'unknown';
+    }
+
+    /**
+     * Admin text for a failed pairing: one message per platform error kind
+     * (pairing_error_kind()), with the wait time when the platform asked to retry later.
+     */
+    private function pairing_failure_message($kind, $retry_minutes = '')
+    {
+        $kind = is_scalar($kind) ? sanitize_key((string) $kind) : '';
+        $known = array('pairing_closed', 'code_invalid', 'code_used', 'rate_limited', 'bot_not_ready', 'platform_busy', 'payload');
+        if (!in_array($kind, $known, true)) {
+            return $this->t('pairing_failed');
+        }
+        $message = $this->t('pairing_error_' . $kind);
+        $minutes = is_scalar($retry_minutes) ? absint($retry_minutes) : 0;
+        if ($minutes > 0 && in_array($kind, array('rate_limited', 'platform_busy'), true)) {
+            $message .= ' ' . $this->t('pairing_retry_after_minutes', array($minutes));
+        }
+        return $message;
+    }
+
     private function resolve_pairing_code($options)
     {
-        $server_url = isset($options['server_url']) ? $this->sanitize_server_url($options['server_url']) : '';
-        $pairing_code = isset($options['pairing_code']) ? sanitize_text_field($options['pairing_code']) : '';
+        $pairing_code = isset($options['pairing_code']) && is_scalar($options['pairing_code']) ? sanitize_text_field((string) $options['pairing_code']) : '';
 
-        if ($server_url === '' || $pairing_code === '') {
+        if ($pairing_code === '') {
             return array('ok' => false, 'error' => 'missing_config');
         }
 
-        $endpoint = untrailingslashit($server_url) . '/api/integrations/wordpress/pairing/resolve';
+        $endpoint = $this->sanitize_platform_endpoint('', 'api/integrations/wordpress/pairing/exchange');
         $payload = array(
             'pairingCode' => $pairing_code,
             'siteUrl' => home_url('/'),
             'restUrl' => rest_url('metisbot/v1/'),
             'pluginVersion' => self::VERSION,
-            'wordpressVersion' => get_bloginfo('version'),
+            'wordPressVersion' => get_bloginfo('version'),
             'phpVersion' => PHP_VERSION,
-            'woocommerceVersion' => defined('WC_VERSION') ? WC_VERSION : null,
+            'wooCommerceVersion' => defined('WC_VERSION') ? WC_VERSION : null,
             'productsEndpoint' => rest_url('metisbot/v1/products'),
             'healthEndpoint' => rest_url('metisbot/v1/health'),
         );
 
-        $response = wp_remote_post($endpoint, array(
+        // Pairing is a one-off user action: its answers (wrong code, rate limit, pairing
+        // closed) must not open the transport circuit that protects background traffic.
+        $response = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::post($endpoint, array(
             'timeout' => 15,
-            'redirection' => 2,
             'headers' => array('Content-Type' => 'application/json; charset=utf-8', 'Accept' => 'application/json'),
             'body' => wp_json_encode($payload),
-        ));
+        ), false, false) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
 
         if (is_wp_error($response)) {
             $this->log('error', 'Pairing request failed.', array('error' => $response->get_error_message()));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('unreachable', 0, 'pairing_transport_error');
+            }
             return array('ok' => false, 'error' => $response->get_error_message());
         }
 
@@ -4891,18 +5407,67 @@ final class MetisBot_AI_Connector
         $body = wp_remote_retrieve_body($response);
         $data = json_decode($body, true);
 
-        if ($code < 200 || $code >= 300 || !is_array($data) || empty($data['ok'])) {
-            $this->log('error', 'Pairing request returned failure.', array('status' => $code, 'body' => $this->safe_substr((string) $body, 0, 500)));
-            return array('ok' => false, 'error' => 'remote_failure');
+        if ($code < 200 || $code >= 300 || !is_array($data) || !isset($data['ok']) || $data['ok'] !== true) {
+            $remote_error = is_array($data) && isset($data['error']) && is_scalar($data['error']) ? sanitize_key((string) $data['error']) : '';
+            $retry_after = 0;
+            if ($code === 429 || $code === 503) {
+                $retry_after = is_array($data) && isset($data['retryAfterSeconds']) && is_scalar($data['retryAfterSeconds']) ? absint($data['retryAfterSeconds']) : 0;
+                if ($retry_after === 0 && class_exists('MetisBot_AI_Platform')) {
+                    $meta = MetisBot_AI_Platform::failure_meta($response);
+                    $retry_after = absint($meta['retryAfter']);
+                }
+                $retry_after = min(3600, $retry_after);
+            }
+            $this->log('error', 'Pairing request returned failure.', array('status' => $code, 'error' => $remote_error, 'body' => $this->safe_substr((string) $body, 0, 500)));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection(($code === 401 || $code === 403) ? 'auth_failed' : 'not_checked', $code, 'pairing_rejected');
+            }
+            return array('ok' => false, 'error' => 'remote_failure', 'remote_error' => $this->pairing_error_kind($code, $remote_error), 'retry_after' => $retry_after);
+        }
+
+        foreach (array('webhookUrl', 'remoteLogUrl', 'healthReportUrl', 'apiKey', 'connectorToken', 'integrationAccountId') as $scalar_key) {
+            if (array_key_exists($scalar_key, $data) && $data[$scalar_key] !== null && !is_scalar($data[$scalar_key])) {
+                $this->log('error', 'Pairing response contained malformed scalar data.', array('field' => $scalar_key));
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'pairing_payload_rejected');
+                }
+                return array('ok' => false, 'error' => 'invalid_pairing_payload');
+            }
+        }
+
+        // The connector token and integration id are issued only by the platform. Without
+        // both, every signed call would be rejected, so pairing fails instead of keeping a
+        // locally generated token and reporting success.
+        $connector_token = isset($data['connectorToken']) && is_scalar($data['connectorToken']) ? trim((string) $data['connectorToken']) : '';
+        $integration_id = isset($data['integrationAccountId']) && is_scalar($data['integrationAccountId']) ? self::normalize_integration_id($data['integrationAccountId']) : '';
+        if ($connector_token === '' || strlen($connector_token) > 256 || preg_match('/[^\x21-\x7E]/', $connector_token) || $integration_id === '') {
+            $this->log('error', 'Pairing response did not contain a usable connector token and integration id.', array('token' => $connector_token !== '', 'integration' => $integration_id !== ''));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'pairing_payload_rejected');
+            }
+            return array('ok' => false, 'error' => 'invalid_pairing_payload');
         }
 
         $current = $this->get_options();
-        $current['server_url'] = !empty($data['serverUrl']) ? $this->sanitize_server_url($data['serverUrl']) : $server_url;
-        $current['api_key'] = !empty($data['apiKey']) ? sanitize_text_field($data['apiKey']) : $current['api_key'];
-        $current['integration_token'] = !empty($data['integrationToken']) ? sanitize_text_field($data['integrationToken']) : $current['integration_token'];
-        $current['webhook_url'] = !empty($data['webhookUrl']) ? $this->sanitize_server_url($data['webhookUrl']) : $current['webhook_url'];
-        $current['remote_log_url'] = !empty($data['remoteLogUrl']) ? $this->sanitize_server_url($data['remoteLogUrl']) : $current['remote_log_url'];
-        $current['remote_health_url'] = !empty($data['healthReportUrl']) ? $this->sanitize_server_url($data['healthReportUrl']) : $this->get_remote_health_url($current);
+        $webhook_value = isset($data['webhookUrl']) && is_scalar($data['webhookUrl']) ? trim((string) $data['webhookUrl']) : '';
+        $remote_log_value = isset($data['remoteLogUrl']) && is_scalar($data['remoteLogUrl']) ? trim((string) $data['remoteLogUrl']) : '';
+        $remote_health_value = isset($data['healthReportUrl']) && is_scalar($data['healthReportUrl']) ? trim((string) $data['healthReportUrl']) : '';
+        $webhook_url = $webhook_value !== '' ? $this->sanitize_platform_endpoint($webhook_value) : $current['webhook_url'];
+        $remote_log_url = $remote_log_value !== '' ? $this->sanitize_platform_endpoint($remote_log_value) : $current['remote_log_url'];
+        $remote_health_url = $remote_health_value !== '' ? $this->sanitize_platform_endpoint($remote_health_value) : $this->get_remote_health_url($current);
+        if (($webhook_value !== '' && $webhook_url === '') || ($remote_log_value !== '' && $remote_log_url === '') || ($remote_health_value !== '' && $remote_health_url === '')) {
+            $this->log('error', 'Pairing response contained an endpoint outside the canonical MetisBot platform origin.', array('platform' => MetisBot_AI_Platform::origin()));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'pairing_endpoint_rejected');
+            }
+            return array('ok' => false, 'error' => 'invalid_platform_endpoint');
+        }
+        $current['api_key'] = isset($data['apiKey']) && is_scalar($data['apiKey']) && trim((string) $data['apiKey']) !== '' ? sanitize_text_field((string) $data['apiKey']) : $current['api_key'];
+        $current['integration_token'] = $connector_token;
+        $current['integration_account_id'] = $integration_id;
+        $current['webhook_url'] = $webhook_url;
+        $current['remote_log_url'] = $remote_log_url;
+        $current['remote_health_url'] = $remote_health_url;
         $current['widget_enabled'] = '1';
         $remote_capabilities = !empty($data['capabilities']) && is_array($data['capabilities']) ? $data['capabilities'] : array();
         $this->apply_remote_capabilities($remote_capabilities, $current, $data);
@@ -4915,8 +5480,25 @@ final class MetisBot_AI_Connector
             $current['remote_logging_enabled'] = '1';
         }
 
-        update_option(self::OPTION_NAME, $current, false);
-        $this->log('info', 'Pairing completed.', array('server_url' => $current['server_url']));
+        if (class_exists('MetisBot_AI_Circuit_Breaker') && !MetisBot_AI_Circuit_Breaker::reset()) {
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'circuit_reset_persistence_failed');
+            }
+            $this->log('error', 'Pairing could not commit because the transport circuit state could not be reset.', array(), false);
+            return array('ok' => false, 'error' => 'circuit_reset_failed');
+        }
+
+        if (!$this->persist_option_verified(self::OPTION_NAME, $current, false)) {
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'pairing_persistence_failed');
+            }
+            $this->log('error', 'Pairing response was valid but credentials could not be persisted.', array(), false);
+            return array('ok' => false, 'error' => 'config_persistence_failed');
+        }
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::record_connection('verified', 200, 'pairing_succeeded');
+        }
+        $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin()));
         $this->start_initial_sync();
         $this->send_periodic_health_report();
         return array('ok' => true);
@@ -4925,7 +5507,7 @@ final class MetisBot_AI_Connector
     private function build_diagnostic_report($deep = false)
     {
         $options = $this->get_options();
-        $logs = get_option(self::LOG_OPTION, array());
+        $logs = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, array());
         if (!is_array($logs)) {
             $logs = array();
         }
@@ -4934,6 +5516,9 @@ final class MetisBot_AI_Connector
             'plugin' => array('name' => 'metisbot-ai-connector', 'version' => self::VERSION),
             'site' => array('home_url' => home_url('/'), 'site_url' => site_url('/'), 'rest_url' => rest_url('metisbot/v1/')),
             'environment' => $this->get_environment_summary(),
+            'runtime_diagnostics' => class_exists('MetisBot_AI_Runtime_Diagnostics') ? MetisBot_AI_Runtime_Diagnostics::snapshot() : array(),
+            'circuit_breaker' => class_exists('MetisBot_AI_Circuit_Breaker') ? MetisBot_AI_Circuit_Breaker::get_state() : array(),
+            'build_integrity' => class_exists('MetisBot_AI_Build_Integrity') ? MetisBot_AI_Build_Integrity::current(self::VERSION) : array(),
             'settings' => $this->redact_options($options),
             'endpoints' => array(
                 'status' => rest_url('metisbot/v1/status'),
@@ -4942,7 +5527,7 @@ final class MetisBot_AI_Connector
                 'diagnostic' => rest_url('metisbot/v1/diagnostic'),
             ),
             'health' => $this->run_health_check((bool) $deep),
-            'recent_logs' => array_slice($logs, -20),
+            'recent_logs' => array_map(array($this, 'sanitize_existing_log_entry'), array_slice($logs, -20)),
             'generated_at_gmt' => gmdate('c'),
         );
     }
@@ -4950,7 +5535,7 @@ final class MetisBot_AI_Connector
     private function redact_options($options)
     {
         $safe = is_array($options) ? $options : array();
-        foreach (array('api_key', 'integration_token', 'pairing_code') as $key) {
+        foreach (array('api_key', 'integration_token', 'integration_account_id', 'pairing_code') as $key) {
             if (isset($safe[$key]) && $safe[$key] !== '') {
                 $safe[$key] = '[redacted]';
             }
@@ -4960,7 +5545,7 @@ final class MetisBot_AI_Connector
 
     private function health_item($label_key, $status, $message)
     {
-        return array('label' => $this->t($label_key), 'status' => $status, 'message' => (string) $message);
+        return array('label' => $this->t($label_key), 'status' => $status, 'message' => $this->redact_sensitive_text((string) $message));
     }
 
     private function log($level, $message, $context = array(), $allow_remote = true)
@@ -4974,14 +5559,14 @@ final class MetisBot_AI_Connector
         $entry = array(
             'time_gmt' => gmdate('c'),
             'level' => $level,
-            'message' => sanitize_text_field((string) $message),
+            'message' => $this->redact_sensitive_text(sanitize_text_field((string) $message)),
             'context' => $this->sanitize_log_context($context),
             'site_url' => home_url('/'),
             'plugin_version' => self::VERSION,
         );
 
         if ($options['local_logging_enabled'] === '1') {
-            $logs = get_option(self::LOG_OPTION, array());
+            $logs = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, array());
             if (!is_array($logs)) {
                 $logs = array();
             }
@@ -4989,7 +5574,7 @@ final class MetisBot_AI_Connector
             if (count($logs) > 100) {
                 $logs = array_slice($logs, -100);
             }
-            update_option(self::LOG_OPTION, $logs, false);
+            $this->persist_option_verified(self::LOG_OPTION, $logs, false);
         }
 
         if ($allow_remote && $options['remote_logging_enabled'] === '1' && !$this->remote_log_guard) {
@@ -5028,14 +5613,71 @@ final class MetisBot_AI_Connector
                 $safe[$key] = '[redacted]';
                 continue;
             }
-            if (is_scalar($value) || $value === null) {
-                $safe[$key] = is_string($value) ? $this->safe_substr(sanitize_text_field($value), 0, 500) : $value;
-            } else {
-                $encoded = wp_json_encode($value);
-                $safe[$key] = $encoded ? $this->safe_substr($encoded, 0, 500) : '[unserializable]';
-            }
+            $safe[$key] = $this->sanitize_log_value($value, 0);
         }
 
+        return $safe;
+    }
+
+    private function sanitize_log_value($value, $depth = 0)
+    {
+        if ($depth >= 4) {
+            return '[bounded]';
+        }
+        if (is_array($value)) {
+            $safe = array();
+            $count = 0;
+            foreach ($value as $key => $item) {
+                if ($count++ >= 25) {
+                    $safe['__truncated'] = true;
+                    break;
+                }
+                $safe_key = sanitize_key((string) $key);
+                if ($safe_key === '') {
+                    continue;
+                }
+                if (preg_match('/token|secret|password|api.?key|authorization/i', $safe_key)) {
+                    $safe[$safe_key] = '[redacted]';
+                } else {
+                    $safe[$safe_key] = $this->sanitize_log_value($item, $depth + 1);
+                }
+            }
+            return $safe;
+        }
+        if (is_object($value)) {
+            return $this->sanitize_log_value((array) $value, $depth + 1);
+        }
+        if ($value === null || is_bool($value) || is_int($value) || is_float($value)) {
+            return $value;
+        }
+        return $this->safe_substr($this->redact_sensitive_text(sanitize_text_field((string) $value)), 0, 500);
+    }
+
+    private function redact_sensitive_text($value)
+    {
+        $value = (string) $value;
+        $value = preg_replace('/\bBearer\s+[A-Za-z0-9._~+\/=:-]+/i', 'Bearer [redacted]', $value);
+        $value = preg_replace('/([?&](?:api[_-]?key|access[_-]?token|token|secret|password|authorization)=)[^&#\s]*/i', '$1[redacted]', $value);
+        $value = preg_replace('/\b((?:api[_-]?key|access[_-]?token|token|secret|password|authorization)\s*[:=]\s*)(?:"[^"]*"|\'[^\']*\'|[^\s,;]+)/i', '$1[redacted]', $value);
+        $value = preg_replace_callback('/\b(api[_-]?key|access[_-]?token|token|secret|password|authorization)\s*[:=]\s*([^\s,;]+)/i', static function ($m) {
+            return $m[1] . '=[redacted]';
+        }, $value);
+        return $value;
+    }
+
+    private function sanitize_existing_log_entry($entry)
+    {
+        if (!is_array($entry)) {
+            return array();
+        }
+        $safe = array(
+            'time_gmt' => isset($entry['time_gmt']) && is_scalar($entry['time_gmt']) ? sanitize_text_field((string) $entry['time_gmt']) : '',
+            'level' => isset($entry['level']) && is_scalar($entry['level']) ? sanitize_key((string) $entry['level']) : 'error',
+            'message' => isset($entry['message']) && is_scalar($entry['message']) ? $this->redact_sensitive_text(sanitize_text_field((string) $entry['message'])) : '',
+            'context' => isset($entry['context']) && is_array($entry['context']) ? $this->sanitize_log_context($entry['context']) : array(),
+            'site_url' => isset($entry['site_url']) && is_scalar($entry['site_url']) ? $this->redact_sensitive_text(sanitize_text_field((string) $entry['site_url'])) : '',
+            'plugin_version' => isset($entry['plugin_version']) && is_scalar($entry['plugin_version']) ? sanitize_text_field((string) $entry['plugin_version']) : '',
+        );
         return $safe;
     }
 
@@ -5051,8 +5693,10 @@ final class MetisBot_AI_Connector
 
     private function get_client_ip()
     {
-        $ip = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
-        return $ip;
+        if (!isset($_SERVER['REMOTE_ADDR']) || !is_scalar($_SERVER['REMOTE_ADDR'])) {
+            return '';
+        }
+        return sanitize_text_field(wp_unslash((string) $_SERVER['REMOTE_ADDR']));
     }
 }
 

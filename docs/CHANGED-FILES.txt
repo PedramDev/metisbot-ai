@@ -11,3 +11,4 @@ metisbot-ai/languages/metisbot-ai-fr_FR.mo
 metisbot-ai/includes/class-metisbot-ai-webhook-store.php
 metisbot-ai/docs/WORDPRESS-WITHOUT-WOOCOMMERCE-v1.8.1-fa.md
 metisbot-ai/docs/QA-REPORT-v1.8.1-WORDPRESS-NO-WOO-fa.md
+metisbot-ai/docs/QA-REPORT-v1.8.2-UI-LOGIC-I18N-fa.md

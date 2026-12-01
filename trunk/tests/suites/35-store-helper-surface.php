@@ -1,0 +1,37 @@
+<?php
+require_once __DIR__.'/../harness/load-plugin.php';
+function shreset($overrides=array()){metisbot_test_reset_all();return metisbot_test_options($overrides);}
+
+test_case('self runner covers disabled missing token dispatch throttle and transport failure',function(){
+    shreset(array('self_runner_enabled'=>'0'));$r=MetisBot_AI_Webhook_Store::kick_self_runner('x');assert_same('disabled',$r['status']);
+    shreset(array('integration_token'=>'','self_runner_enabled'=>'1'));$r=MetisBot_AI_Webhook_Store::kick_self_runner('x');assert_same('missing-token',$r['status']);
+    shreset(array('self_runner_enabled'=>'1','self_runner_min_interval_seconds'=>'3'));$GLOBALS['wp_remote_handler']=fn($u,$a)=>metisbot_test_http_response(200);$r=MetisBot_AI_Webhook_Store::kick_self_runner('event');assert_same('dispatched',$r['status']);assert_count(1,$GLOBALS['wp_remote_calls']);assert_same(0,$GLOBALS['wp_remote_calls'][0]['args']['redirection']);assert_same('1',$GLOBALS['wp_remote_calls'][0]['args']['headers']['X-MetisBot-Self-Runner']);
+    $r=MetisBot_AI_Webhook_Store::kick_self_runner('event');assert_same('throttled',$r['status']);
+    $GLOBALS['wp_remote_handler']=fn($u,$a)=>new WP_Error('down','down');$r=MetisBot_AI_Webhook_Store::kick_self_runner('force',true);assert_same('failed',$r['status']);
+});
+
+test_case('compact status strips surplus data and bounds error text',function(){shreset();$items=array(array('object_key'=>'x','object_id'=>4,'status'=>'failed','last_error'=>str_repeat('E',500),'secret'=>'x'),'bad');$r=invoke_private_static('MetisBot_AI_Webhook_Store','compact_status_items',array($items));assert_count(1,$r);assert_same('x',$r[0]['object_key']);assert_false(isset($r[0]['secret']));assert_true(strlen($r[0]['last_error'])<=300);});
+
+test_case('compact worker result accepts only public scalar summary fields',function(){shreset();$r=invoke_private_static('MetisBot_AI_Webhook_Store','compact_worker_result',array(array('success'=>true,'status'=>'completed','processed'=>2,'queue'=>array('secret'=>1),'extra'=>'x')));assert_same(true,$r['success']);assert_same(2,$r['processed']);assert_false(isset($r['queue']));assert_false(isset($r['extra']));assert_same(array(),invoke_private_static('MetisBot_AI_Webhook_Store','compact_worker_result',array('bad')));});
+
+test_case('unsynced query returns persisted non-synced state and excludes synced state',function(){shreset(array('wordpress_sync_enabled'=>'0','wordpress_taxonomy_sync_enabled'=>'0','woo_endpoint_enabled'=>'0'));$GLOBALS['wpdb']->seedSync(array('object_key'=>'a','status'=>'failed','updated_at_gmt'=>'2026-08-25 00:00:00'));$GLOBALS['wpdb']->seedSync(array('object_key'=>'b','status'=>'synced','updated_at_gmt'=>'2026-08-25 00:01:00'));$r=MetisBot_AI_Webhook_Store::get_unsynced_items(10);assert_count(1,$r);assert_same('a',$r[0]['object_key']);});
+
+test_case('payload checksum is deterministic and changes with material payload',function(){shreset();$a=invoke_private_static('MetisBot_AI_Webhook_Store','payload_checksum',array(array('a'=>1,'b'=>2)));$b=invoke_private_static('MetisBot_AI_Webhook_Store','payload_checksum',array(array('a'=>1,'b'=>2)));$c=invoke_private_static('MetisBot_AI_Webhook_Store','payload_checksum',array(array('a'=>2,'b'=>2)));assert_same($a,$b);assert_true($a!==$c);assert_matches('/^[a-f0-9]{64}$/',$a);});
+
+test_case('find dedupe key is cursor scoped and refuses stale cursor',function(){shreset();$GLOBALS['wpdb']->seedQueue(array('id'=>7,'event_cursor'=>4,'dedupe_key'=>'product:7'));assert_same('product:7',invoke_private_static('MetisBot_AI_Webhook_Store','find_dedupe_key',array(7,4)));assert_same('',invoke_private_static('MetisBot_AI_Webhook_Store','find_dedupe_key',array(7,3)));});
+
+test_case('product event enablement follows both local subscription and remote policy',function(){$o=shreset();assert_true(invoke_private_static('MetisBot_AI_Webhook_Store','product_event_enabled',array($o,'product.updated')));$o['webhook_event_product_updated']='0';assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','product_event_enabled',array($o,'product.updated')));assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','product_event_enabled',array($o,'unknown')));});
+
+test_case('store delivery and product snapshot readiness fail closed',function(){$o=shreset();assert_true(invoke_private_static('MetisBot_AI_Webhook_Store','delivery_is_configured',array($o)));assert_true(invoke_private_static('MetisBot_AI_Webhook_Store','has_product_snapshot_event',array($o)));$o['integration_token']='';assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','delivery_is_configured',array($o)));foreach(array('webhook_event_product_updated','webhook_event_price_changed','webhook_event_stock_changed','webhook_event_product_url_changed','webhook_event_taxonomy_changed','webhook_event_related_changed') as $k)$o[$k]='0';assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','has_product_snapshot_event',array($o)));});
+
+test_case('scheduled and option timestamps are emitted only for positive values',function(){shreset();assert_same('',invoke_private_static('MetisBot_AI_Webhook_Store','next_scheduled_gmt',array('x')));$ts=time()+77;wp_schedule_single_event($ts,'x');assert_same(gmdate('c',$ts),invoke_private_static('MetisBot_AI_Webhook_Store','next_scheduled_gmt',array('x')));assert_same('',invoke_private_static('MetisBot_AI_Webhook_Store','state_time_gmt',array('none')));MetisBot_AI_Storage::set_state('stamp',$ts);assert_same(gmdate('c',$ts),invoke_private_static('MetisBot_AI_Webhook_Store','state_time_gmt',array('stamp')));});
+
+test_case('store write log sanitizes event level message and secret context',function(){shreset();invoke_private_static('MetisBot_AI_Webhook_Store','write_log',array(1,2,'Product UPDATED !!',3,'ERROR!!',str_repeat('M',300),500,4,array('api_key'=>'SECRET','nested'=>array('a'=>1))));assert_count(1,$GLOBALS['wpdb']->logs);$r=$GLOBALS['wpdb']->logs[0];assert_same('productupdated',$r['event_name']);assert_same('error',$r['level']);assert_true(strlen($r['message'])<=255);$ctx=json_decode($r['context'],true);assert_same('[redacted]',$ctx['api_key']);});
+
+test_case('event sanitizer dedupe key and payload subscription map are stable contracts',function(){$o=shreset();assert_same('product.updatedx',invoke_private_static('MetisBot_AI_Webhook_Store','sanitize_event_name',array('Product.UPDATED X!')));assert_same('product:42',invoke_private_static('MetisBot_AI_Webhook_Store','build_dedupe_key',array('product.updated','Product',42)));$m=invoke_private_static('MetisBot_AI_Webhook_Store','get_webhook_event_subscriptions_for_payload',array($o));assert_count(9,$m);assert_true($m['product_updated']);});
+
+test_case('integer options are clamped and invalid context input becomes empty',function(){shreset(array('webhook_worker_batch_size'=>'999'));assert_same(50,invoke_private_static('MetisBot_AI_Webhook_Store','get_int_option',array('webhook_worker_batch_size',10,1,50)));assert_same(array(),invoke_private_static('MetisBot_AI_Webhook_Store','sanitize_context',array('bad')));$ctx=invoke_private_static('MetisBot_AI_Webhook_Store','sanitize_context',array(array('password'=>'x','ok'=>str_repeat('A',700))));assert_same('[redacted]',$ctx['password']);assert_true(strlen($ctx['ok'])<=500);});
+
+test_case('store safe substring respects requested bound',function(){shreset();assert_same('234',invoke_private_static('MetisBot_AI_Webhook_Store','safe_substr',array('123456',1,3)));});
+
+exit(run_registered_tests());

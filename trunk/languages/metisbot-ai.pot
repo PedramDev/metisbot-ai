@@ -1,12 +1,11 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 1.8.1\n"
-"Language: \n"
+"Project-Id-Version: MetisBot AI Connector 1.8.2\n"
+"POT-Creation-Date: 2026-07-29 00:00+0000\n"
+"PO-Revision-Date: 2026-07-29 00:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=2; plural=(n != 1);\n"
-"X-Generator: MetisBot build script\n"
 
 msgid "%d of %d plan capabilities are available"
 msgstr ""
@@ -464,6 +463,9 @@ msgstr ""
 msgid "Not reported yet"
 msgstr ""
 
+msgid "Not required"
+msgstr ""
+
 msgid "Not running"
 msgstr ""
 
@@ -755,6 +757,9 @@ msgstr ""
 msgid "This page shows what is active, what is waiting, and what requires action."
 msgstr ""
 
+msgid "This site does not use WooCommerce. WordPress posts, pages, categories, and taxonomies are controlled from the WordPress Content tab."
+msgstr ""
+
 msgid "Time (GMT)"
 msgstr ""
 
@@ -836,7 +841,16 @@ msgstr ""
 msgid "WooCommerce is not active on this website."
 msgstr ""
 
+msgid "WooCommerce is not active on this website. The chat widget and WordPress content synchronization remain available."
+msgstr ""
+
 msgid "WooCommerce is not active. The chatbot loader can still work, but product endpoints will return an error until WooCommerce is enabled."
+msgstr ""
+
+msgid "WooCommerce is not installed, so only the capabilities relevant to this WordPress site are shown."
+msgstr ""
+
+msgid "WooCommerce is not installed. The chat widget still works normally; only store-specific exclusions and product synchronization are hidden."
 msgstr ""
 
 msgid "WooCommerce page exclusions"
@@ -870,6 +884,12 @@ msgid "WordPress loads this URL automatically through the script enqueue system.
 msgstr ""
 
 msgid "WordPress setting"
+msgstr ""
+
+msgid "WordPress synchronization"
+msgstr ""
+
+msgid "WordPress-only site"
 msgstr ""
 
 msgid "WP-Cron"

@@ -1,0 +1,127 @@
+<?php
+require_once __DIR__.'/../harness/load-plugin.php';
+
+$GLOBALS['metis_cache_calls'] = array('rocket'=>0,'litespeed'=>0,'w3tc'=>0,'supercache'=>0);
+$GLOBALS['metis_cache_throw'] = array('rocket'=>false,'litespeed'=>false,'w3tc'=>false,'supercache'=>false);
+
+if (!function_exists('rocket_clean_domain')) {
+    function rocket_clean_domain() {
+        $GLOBALS['metis_cache_calls']['rocket']++;
+        if (!empty($GLOBALS['metis_cache_throw']['rocket'])) throw new RuntimeException('rocket injected failure');
+        return true;
+    }
+}
+if (!function_exists('w3tc_flush_all')) {
+    function w3tc_flush_all() {
+        $GLOBALS['metis_cache_calls']['w3tc']++;
+        if (!empty($GLOBALS['metis_cache_throw']['w3tc'])) throw new RuntimeException('w3tc injected failure');
+        return true;
+    }
+}
+if (!function_exists('wp_cache_clear_cache')) {
+    function wp_cache_clear_cache() {
+        $GLOBALS['metis_cache_calls']['supercache']++;
+        if (!empty($GLOBALS['metis_cache_throw']['supercache'])) throw new RuntimeException('supercache injected failure');
+        return true;
+    }
+}
+
+function wccd_reset($overrides=array()) {
+    metisbot_test_reset_all();
+    $_POST=array(); $_GET=array(); $_SERVER['REQUEST_METHOD']='GET';
+    $GLOBALS['metis_cache_calls']=array('rocket'=>0,'litespeed'=>0,'w3tc'=>0,'supercache'=>0);
+    $GLOBALS['metis_cache_throw']=array('rocket'=>false,'litespeed'=>false,'w3tc'=>false,'supercache'=>false);
+    add_action('litespeed_purge_all', function($reason){
+        $GLOBALS['metis_cache_calls']['litespeed']++;
+        assert_contains('MetisBot widget configuration changed',(string)$reason);
+        if (!empty($GLOBALS['metis_cache_throw']['litespeed'])) throw new RuntimeException('litespeed injected failure');
+    }, 10, 1);
+    metisbot_test_options($overrides);
+    return metisbot_test_connector();
+}
+function wccd_post_save($connector,$tab,$settings) {
+    $_SERVER['REQUEST_METHOD']='POST';
+    $_POST=array(
+        'metisbot_ai_nonce'=>wp_create_nonce('metisbot_ai_admin_action'),
+        'metisbot_ai_action'=>'save_settings',
+        'metisbot_ai_tab'=>$tab,
+        'metisbot_ai'=>$settings,
+    );
+    $GLOBALS['wp_throw_on_redirect']=true;
+    try { $connector->handle_admin_actions(); fail_test('Expected redirect'); }
+    catch (RuntimeException $e) { assert_contains('METISBOT_TEST_REDIRECT:',$e->getMessage()); }
+    finally { $GLOBALS['wp_throw_on_redirect']=false; $_POST=array(); $_SERVER['REQUEST_METHOD']='GET'; }
+}
+
+test_case('widget loader declares optimizer exclusions including WP Rocket',function(){
+    $c=wccd_reset(array('anti_optimization_attrs'=>'1'));
+    $tag='<script id="metisbot-ai-loader-js" src="https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC"></script>';
+    $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC');
+    foreach(array('data-cfasync="false"','data-no-optimize="1"','data-no-defer="1"','data-no-minify="1"','data-litespeed-no-optimize="1"','data-nowprocket="1"') as $needle) assert_contains($needle,$out);
+});
+
+test_case('widget cache fingerprint changes only for render-affecting settings',function(){
+    $c=wccd_reset();
+    $base=invoke_private($c,'get_options');
+    $same=$base; $same['log_level']='debug'; $same['local_logging_enabled']='0';
+    assert_same(invoke_private($c,'widget_cache_fingerprint',array($base)),invoke_private($c,'widget_cache_fingerprint',array($same)));
+    $alternates=array(
+        'widget_enabled'=>($base['widget_enabled']==='1'?'0':'1'),
+        'api_key'=>($base['api_key']==='PUBLIC-CHANGED'?'PUBLIC-ALT':'PUBLIC-CHANGED'),
+        'load_mode'=>($base['load_mode']==='shortcode'?'global':'shortcode'),
+        'anti_optimization_attrs'=>($base['anti_optimization_attrs']==='1'?'0':'1'),
+        'exclude_cart'=>($base['exclude_cart']==='1'?'0':'1'),
+        'exclude_checkout'=>($base['exclude_checkout']==='1'?'0':'1'),
+        'exclude_my_account'=>($base['exclude_my_account']==='1'?'0':'1'),
+        'excluded_paths'=>($base['excluded_paths']==='/private'?'/other':'/private'),
+    );
+    foreach($alternates as $key=>$value){
+        $changed=$base; $changed[$key]=$value;
+        assert_true(invoke_private($c,'widget_cache_fingerprint',array($base)) !== invoke_private($c,'widget_cache_fingerprint',array($changed)),$key.' must affect widget cache fingerprint');
+    }
+});
+
+test_case('page cache purge integrates with WP Rocket LiteSpeed W3TC and WP Super Cache',function(){
+    $c=wccd_reset();
+    invoke_private($c,'purge_widget_page_cache');
+    assert_same(1,$GLOBALS['metis_cache_calls']['rocket']);
+    assert_same(1,$GLOBALS['metis_cache_calls']['litespeed']);
+    assert_same(1,$GLOBALS['metis_cache_calls']['w3tc']);
+    assert_same(1,$GLOBALS['metis_cache_calls']['supercache']);
+});
+
+test_case('third-party cache purge failures never roll back MetisBot operation',function(){
+    $c=wccd_reset();
+    $GLOBALS['metis_cache_throw']=array('rocket'=>true,'litespeed'=>true,'w3tc'=>true,'supercache'=>true);
+    invoke_private($c,'purge_widget_page_cache');
+    foreach(array('rocket','litespeed','w3tc','supercache') as $key) assert_same(1,$GLOBALS['metis_cache_calls'][$key],$key.' purge should be attempted exactly once');
+});
+
+test_case('actual widget configuration change purges page caches after durable save',function(){
+    $c=wccd_reset(array('api_key'=>'PUBLIC-OLD','widget_enabled'=>'1','load_mode'=>'global'));
+    wccd_post_save($c,'widget',array('api_key'=>'PUBLIC-NEW','widget_enabled'=>'1','load_mode'=>'global'));
+    $saved=invoke_private($c,'get_options');
+    assert_same('PUBLIC-NEW',$saved['api_key']);
+    foreach(array('rocket','litespeed','w3tc','supercache') as $key) assert_same(1,$GLOBALS['metis_cache_calls'][$key],$key.' should purge after render config change');
+});
+
+test_case('unchanged widget render configuration and non-widget save do not purge page cache',function(){
+    $c=wccd_reset(array('api_key'=>'PUBLIC-SAME','widget_enabled'=>'1','load_mode'=>'global','log_level'=>'warning'));
+    wccd_post_save($c,'widget',array('api_key'=>'PUBLIC-SAME','widget_enabled'=>'1','load_mode'=>'global','anti_optimization_attrs'=>'1','exclude_checkout'=>'1'));
+    foreach($GLOBALS['metis_cache_calls'] as $count) assert_same(0,$count);
+
+    $c=wccd_reset(array('api_key'=>'PUBLIC-SAME','log_level'=>'warning'));
+    wccd_post_save($c,'webhooks',array('log_level'=>'debug'));
+    foreach($GLOBALS['metis_cache_calls'] as $count) assert_same(0,$count);
+});
+
+test_case('documentation defines public widget identifier and CSP frame contract',function(){
+    $readme=file_get_contents(dirname(__DIR__,2).'/readme.txt');
+    assert_contains('public, non-privileged bot identifier',$readme);
+    assert_contains('Content-Security-Policy',$readme);
+    assert_contains('script-src',$readme);
+    assert_contains('frame-src',$readme);
+    assert_contains('frame-ancestors',$readme);
+});
+
+exit(run_registered_tests());

@@ -24,27 +24,38 @@ final class MetisBot_AI_Webhook_Store
     const WORKER_REST_ROUTE = 'metisbot/v1/worker/run';
     const STATUS_REST_ROUTE = 'metisbot/v1/webhooks/status';
 
+    private static $database_operation_failed = false;
+
     public static function queue_table()
     {
         global $wpdb;
-        return $wpdb->prefix . 'metisbot_ai_webhook_queue';
+        return $wpdb->prefix . 'metis_webhook_queue';
     }
 
     public static function log_table()
     {
         global $wpdb;
-        return $wpdb->prefix . 'metisbot_ai_webhook_logs';
+        return $wpdb->prefix . 'metis_webhook_logs';
     }
 
     public static function sync_table()
     {
         global $wpdb;
-        return $wpdb->prefix . 'metisbot_ai_sync_state';
+        return $wpdb->prefix . 'metis_sync_state';
     }
 
     public static function install()
     {
         global $wpdb;
+
+        if (!class_exists('MetisBot_AI_Storage') || MetisBot_AI_Storage::maybe_install() === false) {
+            return false;
+        }
+        $stored_version_raw = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY, '');
+        $stored_version = is_scalar($stored_version_raw) ? trim((string) $stored_version_raw) : '';
+        if ($stored_version !== '' && preg_match('/^\d+(?:\.\d+){1,3}$/', $stored_version) && version_compare($stored_version, self::DB_VERSION, '>')) {
+            return false;
+        }
 
         require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
@@ -117,22 +128,52 @@ final class MetisBot_AI_Webhook_Store
             KEY cursor_idx (last_cursor)
         ) {$charset_collate};";
 
-        dbDelta($queue_sql);
-        dbDelta($logs_sql);
-        dbDelta($sync_sql);
-
-        if (!get_option(self::CURSOR_OPTION, null)) {
-            add_option(self::CURSOR_OPTION, 0, '', false);
+        foreach (array($queue_sql, $logs_sql, $sync_sql) as $schema_sql) {
+            if (property_exists($wpdb, 'last_error')) {
+                $wpdb->last_error = '';
+            }
+            dbDelta($schema_sql);
+            if (property_exists($wpdb, 'last_error') && is_string($wpdb->last_error) && trim($wpdb->last_error) !== '') {
+                return false;
+            }
         }
 
-        update_option(self::DB_VERSION_OPTION, self::DB_VERSION, false);
+        if (MetisBot_AI_Storage::legacy_upgrade_detected()) {
+            foreach (array(
+                array(MetisBot_AI_Storage::legacy_queue_table(), $queue),
+                array(MetisBot_AI_Storage::legacy_log_table(), $logs),
+                array(MetisBot_AI_Storage::legacy_sync_table(), $sync),
+            ) as $migration) {
+                self::clear_db_error();
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Idempotent one-time copy from legacy plugin-owned tables.
+                $copied = $wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i SELECT * FROM %i', $migration[1], $migration[0]));
+                if ($copied === false || self::db_error_present()) {
+                    self::record_db_failure('legacy-table-migration');
+                    return false;
+                }
+            }
+        }
+
+        if (!MetisBot_AI_Storage::counter_seed(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY, MetisBot_AI_Storage::counter_get(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY, 0))) {
+            self::record_db_failure('cursor-counter-persist');
+            return false;
+        }
+        if (!MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY, self::DB_VERSION)) {
+            self::record_db_failure('schema-version-persist');
+            return false;
+        }
+        return true;
     }
 
     public static function maybe_install()
     {
-        if (get_option(self::DB_VERSION_OPTION) !== self::DB_VERSION) {
-            self::install();
+        if (!class_exists('MetisBot_AI_Storage') || MetisBot_AI_Storage::maybe_install() === false) {
+            return false;
         }
+        if (MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY, '') !== self::DB_VERSION) {
+            return self::install();
+        }
+        return true;
     }
 
     public static function uninstall()
@@ -143,36 +184,60 @@ final class MetisBot_AI_Webhook_Store
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin-owned table removal is an uninstall-only schema operation and must not be cached.
         $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', self::log_table()));
         $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', self::sync_table()));
-        delete_option(self::CURSOR_OPTION);
-        delete_option(self::DB_VERSION_OPTION);
-        delete_option('metisbot_ai_self_runner_last_kick_at');
-        delete_option('metisbot_ai_self_runner_last_result');
+        if (class_exists('MetisBot_AI_Storage')) {
+            MetisBot_AI_Storage::delete_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY);
+            MetisBot_AI_Storage::counter_delete(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY);
+            MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_KICK_KEY);
+            MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_RESULT_KEY);
+        }
     }
 
     public static function schedule_events()
     {
-        self::ensure_single_event(self::WORKER_HOOK, 60);
-
-        if (!wp_next_scheduled(self::CLEANUP_HOOK)) {
-            wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', self::CLEANUP_HOOK);
+        if (self::maybe_install() === false) {
+            return false;
         }
+        $worker_scheduled = self::ensure_single_event(self::WORKER_HOOK, 60);
+
+        $cleanup_scheduled = true;
+        if (!wp_next_scheduled(self::CLEANUP_HOOK)) {
+            $scheduled = wp_schedule_event(time() + HOUR_IN_SECONDS, 'daily', self::CLEANUP_HOOK);
+            $cleanup_scheduled = $scheduled !== false && !is_wp_error($scheduled);
+            if (!$cleanup_scheduled && class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::increment('scheduler_failures');
+            }
+        }
+        return $worker_scheduled && $cleanup_scheduled;
     }
 
     private static function ensure_single_event($hook, $delay_seconds)
     {
         if (!function_exists('wp_get_scheduled_event')) {
-            return;
+            return false;
         }
 
         $event = wp_get_scheduled_event($hook);
         if ($event && !empty($event->schedule)) {
-            wp_clear_scheduled_hook($hook);
+            $cleared = wp_clear_scheduled_hook($hook);
+            if ($cleared === false || is_wp_error($cleared)) {
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::increment('scheduler_failures');
+                }
+                return false;
+            }
             $event = false;
         }
 
         if (!$event) {
-            wp_schedule_single_event(time() + max(30, absint($delay_seconds)), $hook);
+            $scheduled = wp_schedule_single_event(time() + max(30, absint($delay_seconds)), $hook);
+            if ($scheduled === false || is_wp_error($scheduled)) {
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::increment('scheduler_failures');
+                }
+                return false;
+            }
         }
+        return true;
     }
 
     public static function unschedule_events()
@@ -185,6 +250,13 @@ final class MetisBot_AI_Webhook_Store
 
     public static function enqueue_product_event($event_name, $product_id, $source = 'woo-hook', $product_payload = null)
     {
+        if (!is_scalar($event_name) || !is_scalar($product_id)) {
+            return false;
+        }
+        $event_name = self::sanitize_event_name($event_name);
+        if ($event_name === '') {
+            return false;
+        }
         $product_id = absint($product_id);
         if (!$product_id) {
             return false;
@@ -214,9 +286,15 @@ final class MetisBot_AI_Webhook_Store
             return false;
         }
 
-        self::maybe_install();
+        if (self::maybe_install() === false) {
+            return false;
+        }
 
         $cursor = self::next_cursor();
+        if (!$cursor) {
+            self::record_db_failure('cursor-allocation');
+            return false;
+        }
         $object_type = $post_type === 'product_variation' ? 'variation' : 'product';
         $parent_id = $object_type === 'variation' ? absint(wp_get_post_parent_id($product_id)) : null;
         $dedupe_key = self::build_dedupe_key($event_name, $object_type, $product_id);
@@ -282,14 +360,25 @@ final class MetisBot_AI_Webhook_Store
             return false;
         }
 
+        if (!self::upsert_sync_state($dedupe_key, $object_type, $product_id, $parent_id ? (string) $parent_id : '', $cursor, $event_name, 'queued', self::payload_checksum($payload), '', $now)) {
+            self::quarantine_queue_cursor($queue_id, $cursor, 'Sync-state persistence failed after queue commit; delivery quarantined.', 0, 'pending');
+            self::write_log($queue_id, $cursor, $event_name, $product_id, 'error', 'Webhook queue row was quarantined because sync-state persistence failed.', null, null, array('source' => $source, 'dedupe_key' => $dedupe_key));
+            return false;
+        }
         self::write_log($queue_id, $cursor, $event_name, $product_id, 'info', 'Webhook queue item stored or replaced by the latest product state.', null, null, array('source' => $source, 'dedupe_key' => $dedupe_key));
-        self::upsert_sync_state($dedupe_key, $object_type, $product_id, $parent_id ? (string) $parent_id : '', $cursor, $event_name, 'queued', self::payload_checksum($payload), '', $now);
         self::kick_self_runner('product-event');
         return true;
     }
 
     public static function enqueue_content_event($event_name, $post_id, $source = 'wordpress-hook', $content_payload = null)
     {
+        if (!is_scalar($event_name) || !is_scalar($post_id)) {
+            return false;
+        }
+        $event_name = self::sanitize_event_name($event_name);
+        if ($event_name === '') {
+            return false;
+        }
         $post_id = absint($post_id);
         if (!$post_id) {
             return false;
@@ -307,9 +396,15 @@ final class MetisBot_AI_Webhook_Store
             return false;
         }
 
-        self::maybe_install();
+        if (self::maybe_install() === false) {
+            return false;
+        }
 
         $cursor = self::next_cursor();
+        if (!$cursor) {
+            self::record_db_failure('cursor-allocation');
+            return false;
+        }
         $dedupe_key = self::build_dedupe_key($event_name, 'wordpress_content', $post_id);
         $now = gmdate('Y-m-d H:i:s');
         $delay_seconds = self::get_int_option('webhook_debounce_seconds', 15, 0, 300);
@@ -321,6 +416,18 @@ final class MetisBot_AI_Webhook_Store
             return false;
         }
 
+        $content_url = is_array($content_payload) && isset($content_payload['url']) && is_scalar($content_payload['url'])
+            ? esc_url_raw((string) $content_payload['url'])
+            : '';
+        if ($content_url === '') {
+            $fallback_url = get_permalink($post_id);
+            $content_url = is_scalar($fallback_url) ? esc_url_raw((string) $fallback_url) : '';
+        }
+        $status_raw = get_post_status($post_id);
+        $modified_gmt = is_array($content_payload) && isset($content_payload['modified_gmt']) && is_scalar($content_payload['modified_gmt'])
+            ? (string) $content_payload['modified_gmt']
+            : gmdate('c');
+
         $payload = array(
             'event'       => self::sanitize_event_name($event_name),
             'provider'    => 'wordpress',
@@ -331,9 +438,9 @@ final class MetisBot_AI_Webhook_Store
             'object'      => array(
                 'type' => 'wordpress_content',
                 'id' => $post_id,
-                'url' => is_array($content_payload) && !empty($content_payload['url']) ? esc_url_raw($content_payload['url']) : get_permalink($post_id),
-                'status' => get_post_status($post_id),
-                'modified_gmt' => get_post_modified_time('c', true, $post_id),
+                'url' => $content_url,
+                'status' => is_scalar($status_raw) ? (string) $status_raw : '',
+                'modified_gmt' => $modified_gmt,
             ),
             'plugin'      => array(
                 'name' => 'metisbot-ai-connector',
@@ -367,7 +474,13 @@ final class MetisBot_AI_Webhook_Store
             return false;
         }
 
-        self::upsert_sync_state($dedupe_key, 'wordpress_content', $post_id, isset($content_payload['post_type']) ? (string) $content_payload['post_type'] : '', $cursor, $event_name, 'queued', self::payload_checksum($payload), '', $now);
+        $content_subtype = is_array($content_payload) && isset($content_payload['post_type']) && is_scalar($content_payload['post_type'])
+            ? (string) $content_payload['post_type']
+            : '';
+        if (!self::upsert_sync_state($dedupe_key, 'wordpress_content', $post_id, $content_subtype, $cursor, $event_name, 'queued', self::payload_checksum($payload), '', $now)) {
+            self::quarantine_queue_cursor($queue_id, $cursor, 'Sync-state persistence failed after queue commit; delivery quarantined.', 0, 'pending');
+            return false;
+        }
         self::write_log($queue_id, $cursor, $event_name, $post_id, 'info', 'WordPress content queue item stored.', null, null, array('source' => $source, 'dedupe_key' => $dedupe_key));
         self::kick_self_runner('wordpress-content-event');
         return true;
@@ -376,8 +489,15 @@ final class MetisBot_AI_Webhook_Store
 
     public static function enqueue_taxonomy_event($event_name, $taxonomy, $term_id, $source = 'taxonomy-hook', $term_payload = null)
     {
+        if (!is_scalar($event_name) || !is_scalar($taxonomy) || !is_scalar($term_id)) {
+            return false;
+        }
+        $event_name = self::sanitize_event_name($event_name);
         $taxonomy = sanitize_key((string) $taxonomy);
         $term_id = absint($term_id);
+        if ($event_name === '') {
+            return false;
+        }
         if ($taxonomy === '' || !$term_id) {
             return false;
         }
@@ -396,8 +516,12 @@ final class MetisBot_AI_Webhook_Store
         if (empty($options['webhook_enabled']) || $options['webhook_enabled'] !== '1' || empty($options['webhook_url']) || empty($options['integration_token'])) {
             return false;
         }
-        self::maybe_install();
+        if (self::maybe_install() === false) { return false; }
         $cursor = self::next_cursor();
+        if (!$cursor) {
+            self::record_db_failure('cursor-allocation');
+            return false;
+        }
         $object_type = $is_woo ? 'woocommerce_taxonomy' : 'wordpress_taxonomy';
         $dedupe_key = 'taxonomy:' . $taxonomy . ':' . $term_id;
         $now = gmdate('Y-m-d H:i:s');
@@ -430,7 +554,10 @@ final class MetisBot_AI_Webhook_Store
         if (!$queue_id) {
             return false;
         }
-        self::upsert_sync_state($dedupe_key, $object_type, $term_id, $taxonomy, $cursor, $event_name, 'queued', self::payload_checksum($payload), '', $now);
+        if (!self::upsert_sync_state($dedupe_key, $object_type, $term_id, $taxonomy, $cursor, $event_name, 'queued', self::payload_checksum($payload), '', $now)) {
+            self::quarantine_queue_cursor($queue_id, $cursor, 'Sync-state persistence failed after queue commit; delivery quarantined.', 0, 'pending');
+            return false;
+        }
         self::write_log($queue_id, $cursor, $event_name, $term_id, 'info', 'Taxonomy queue item stored.', null, null, array('source' => $source, 'taxonomy' => $taxonomy));
         self::kick_self_runner('taxonomy-event');
         return true;
@@ -460,6 +587,8 @@ final class MetisBot_AI_Webhook_Store
                 sent_at_gmt=NULL";
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic latest-wins upsert prevents concurrent requests from losing the newest object state.
+        self::clear_db_error();
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
         $result = $wpdb->query($wpdb->prepare(
             $sql,
             absint($row['event_cursor']),
@@ -473,12 +602,69 @@ final class MetisBot_AI_Webhook_Store
             (string) $row['created_at_gmt'],
             (string) $row['updated_at_gmt']
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
-        return $result === false ? 0 : absint($wpdb->insert_id);
+        if ($result === false || self::db_error_present()) {
+            self::record_db_failure('queue-upsert');
+            return 0;
+        }
+        return absint($wpdb->insert_id);
+    }
+
+    /**
+     * Fail closed when a queue row cannot be paired with its durable sync-state row.
+     * This helper intentionally does not touch sync_state; it only prevents HTTP egress
+     * until an operator or a newer latest-wins event repairs the object state.
+     */
+    private static function quarantine_queue_cursor($queue_id, $cursor, $message, $attempts = null, $expected_status = '')
+    {
+        global $wpdb;
+        $queue_id = absint($queue_id);
+        $cursor = absint($cursor);
+        if (!$queue_id || !$cursor) {
+            return false;
+        }
+        $now = gmdate('Y-m-d H:i:s');
+        $data = array(
+            'status' => 'failed',
+            'available_at_gmt' => $now,
+            'locked_until_gmt' => null,
+            'last_error' => self::safe_substr(is_scalar($message) ? (string) $message : 'Queue state quarantined.', 0, 2000),
+            'updated_at_gmt' => $now,
+        );
+        $formats = array('%s','%s','%s','%s','%s');
+        if ($attempts !== null && is_scalar($attempts)) {
+            $data['attempts'] = absint($attempts);
+            $formats[] = '%d';
+        }
+        $where = array('id' => $queue_id, 'event_cursor' => $cursor);
+        $where_formats = array('%d','%d');
+        if (is_scalar($expected_status) && trim((string) $expected_status) !== '') {
+            $where['status'] = sanitize_key((string) $expected_status);
+            $where_formats[] = '%s';
+        }
+
+        self::clear_db_error();
+        $updated = $wpdb->update(self::queue_table(), $data, $where, $formats, $where_formats);
+        if ($updated === false || self::db_error_present()) {
+            self::record_db_failure('queue-quarantine');
+            return false;
+        }
+        if ((int) $updated < 1) {
+            self::record_state_failure('queue-quarantine-cas');
+            return false;
+        }
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('quarantined_queue_rows');
+        }
+        return true;
     }
 
     public static function enqueue_deleted_product($post_id, $source = 'delete-hook')
     {
+        if (!is_scalar($post_id)) {
+            return false;
+        }
         $post_id = absint($post_id);
         if (!$post_id || !in_array(get_post_type($post_id), array('product', 'product_variation'), true)) {
             return false;
@@ -487,17 +673,69 @@ final class MetisBot_AI_Webhook_Store
         return self::enqueue_product_event('product.deleted', $post_id, $source);
     }
 
+    private static function persist_last_worker_result($result)
+    {
+        $result = is_array($result) ? $result : array();
+        $ok = class_exists('MetisBot_AI_Storage') && MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_RESULT_KEY, $result);
+        if (!$ok && class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('db_failures');
+        }
+        return $ok;
+    }
+
     public static function run_worker($source = 'manual')
     {
-        self::maybe_install();
-
-        $source = sanitize_key((string) $source);
+        $source = is_scalar($source) ? self::safe_substr(sanitize_key((string) $source), 0, 64) : 'manual';
+        if ($source === '') {
+            $source = 'manual';
+        }
+        $worker_started = microtime(true);
+        if (self::maybe_install() === false) {
+            $result = array('success' => false, 'status' => 'schema-unavailable', 'source' => $source, 'processed' => 0, 'sent' => 0, 'failed' => 0, 'replacedDuringSend' => 0, 'remainingDue' => 0, 'queue' => array());
+            self::persist_last_worker_result($result);
+            return $result;
+        }
         $lock_name = 'webhook_worker';
         $lock_token = class_exists('MetisBot_AI_Lock') ? MetisBot_AI_Lock::acquire($lock_name, 75) : false;
         if (!$lock_token) {
+            if (class_exists('MetisBot_AI_Lock') && MetisBot_AI_Lock::last_failure_was_db_error()) {
+                self::record_db_failure('worker-lock-acquire');
+                $result = array(
+                    'success' => false,
+                    'status' => 'db-error',
+                    'source' => $source,
+                    'processed' => 0,
+                    'sent' => 0,
+                    'failed' => 0,
+                    'replacedDuringSend' => 0,
+                    'remainingDue' => 0,
+                    'queue' => array(),
+                    'timeGmt' => gmdate('c'),
+                );
+                self::persist_last_worker_result($result);
+                if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                    MetisBot_AI_Runtime_Diagnostics::record_worker((int) round((microtime(true) - $worker_started) * 1000), $result);
+                }
+                return $result;
+            }
             $status = self::get_status(10, true);
-            $result = array('success' => true, 'status' => 'locked', 'source' => $source, 'queue' => $status);
-            update_option('metisbot_ai_self_runner_last_result', $result, false);
+            if (isset($status['databaseHealthy']) && !$status['databaseHealthy']) {
+                $result = array(
+                    'success' => false,
+                    'status' => 'db-error',
+                    'source' => $source,
+                    'processed' => 0,
+                    'sent' => 0,
+                    'failed' => 0,
+                    'replacedDuringSend' => 0,
+                    'remainingDue' => 0,
+                    'queue' => $status,
+                    'timeGmt' => gmdate('c'),
+                );
+            } else {
+                $result = array('success' => true, 'status' => 'locked', 'source' => $source, 'queue' => $status);
+            }
+            self::persist_last_worker_result($result);
             return $result;
         }
 
@@ -505,32 +743,88 @@ final class MetisBot_AI_Webhook_Store
         $failed = 0;
         $sent = 0;
         $replaced_during_send = 0;
+        $db_failed = false;
 
         try {
             $limit = self::get_int_option('webhook_worker_batch_size', 10, 1, 50);
             $jobs = self::claim_due_jobs($limit);
-
-            foreach ($jobs as $job) {
-                if (class_exists('MetisBot_AI_Lock') && !MetisBot_AI_Lock::renew($lock_name, $lock_token, 75)) {
-                    break;
-                }
-                $processed++;
-                $ok = self::send_job($job);
-                if ($ok === 'sent') {
-                    $sent++;
-                } elseif ($ok === 'replaced') {
-                    $replaced_during_send++;
-                } else {
-                    $failed++;
+            if ($jobs === false) {
+                $db_failed = true;
+            } else {
+                foreach ($jobs as $job) {
+                    if (class_exists('MetisBot_AI_Lock') && !MetisBot_AI_Lock::renew($lock_name, $lock_token, 75)) {
+                        if (MetisBot_AI_Lock::last_failure_was_db_error()) {
+                            self::record_db_failure('worker-lock-renew');
+                            $db_failed = true;
+                        }
+                        break;
+                    }
+                    $processed++;
+                    $ok = self::send_job($job);
+                    if ($ok === 'sent') {
+                        $sent++;
+                    } elseif ($ok === 'replaced') {
+                        $replaced_during_send++;
+                    } elseif ($ok === 'db-error') {
+                        $db_failed = true;
+                        $failed++;
+                        break;
+                    } else {
+                        $failed++;
+                    }
                 }
             }
         } finally {
             if (class_exists('MetisBot_AI_Lock')) {
-                MetisBot_AI_Lock::release($lock_name, $lock_token);
+                $released = MetisBot_AI_Lock::release($lock_name, $lock_token);
+                if (!$released && MetisBot_AI_Lock::last_failure_was_db_error()) {
+                    self::record_db_failure('worker-lock-release');
+                    $db_failed = true;
+                }
             }
         }
 
+        if ($db_failed) {
+            $result = array(
+                'success' => false,
+                'status' => 'db-error',
+                'source' => $source,
+                'processed' => $processed,
+                'sent' => $sent,
+                'failed' => $failed,
+                'replacedDuringSend' => $replaced_during_send,
+                'remainingDue' => 0,
+                'queue' => array(),
+                'timeGmt' => gmdate('c'),
+            );
+            self::persist_last_worker_result($result);
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_worker((int) round((microtime(true) - $worker_started) * 1000), $result);
+            }
+            return $result;
+        }
+
         $status = self::get_status(10, true);
+        if (isset($status['databaseHealthy']) && !$status['databaseHealthy']) {
+            $result = array(
+                'success' => false,
+                'status' => 'db-error',
+                'source' => $source,
+                'processed' => $processed,
+                'sent' => $sent,
+                'failed' => $failed,
+                'replacedDuringSend' => $replaced_during_send,
+                'remainingDue' => 0,
+                'queue' => $status,
+                'timeGmt' => gmdate('c'),
+            );
+            self::persist_last_worker_result($result);
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_worker((int) round((microtime(true) - $worker_started) * 1000), $result);
+            }
+            return $result;
+        }
+
         $result = array(
             'success' => true,
             'status' => 'completed',
@@ -544,7 +838,10 @@ final class MetisBot_AI_Webhook_Store
             'timeGmt' => gmdate('c'),
         );
 
-        update_option('metisbot_ai_self_runner_last_result', $result, false);
+        self::persist_last_worker_result($result);
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::record_worker((int) round((microtime(true) - $worker_started) * 1000), $result);
+        }
 
         if (($processed > 0 || $failed > 0) && !empty($status['due'])) {
             self::kick_self_runner('worker-continue');
@@ -562,14 +859,23 @@ final class MetisBot_AI_Webhook_Store
 
         // Recover rows left in processing after a crashed worker. Terminal failed rows remain visible until a newer object event replaces them.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue recovery must inspect live locks.
-        $wpdb->query($wpdb->prepare(
+        self::clear_db_error();
+        $recovered = $wpdb->query($wpdb->prepare(
             "UPDATE %i SET status='pending', locked_until_gmt=NULL, updated_at_gmt=%s WHERE status='processing' AND locked_until_gmt IS NOT NULL AND locked_until_gmt < %s",
             $table,
             $now,
             $now
         ));
+        if ($recovered === false || self::db_error_present()) {
+            self::record_db_failure('claim-recovery');
+            return false;
+        }
+        if ($recovered && class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('recovered_processing', (int) $recovered);
+        }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Worker must claim current pending queue rows.
+        self::clear_db_error();
         $rows = $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT * FROM %i
@@ -586,6 +892,10 @@ final class MetisBot_AI_Webhook_Store
             ARRAY_A
         );
 
+        if ($rows === false || self::db_error_present() || !is_array($rows)) {
+            self::record_db_failure('claim-read');
+            return false;
+        }
         if (empty($rows)) {
             return array();
         }
@@ -593,25 +903,45 @@ final class MetisBot_AI_Webhook_Store
         $claimed = array();
         foreach ($rows as $row) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
+            $row_id = isset($row['id']) && is_scalar($row['id']) ? absint($row['id']) : 0;
+            $row_cursor = isset($row['event_cursor']) && is_scalar($row['event_cursor']) ? absint($row['event_cursor']) : 0;
+            $row_attempts = isset($row['attempts']) && is_scalar($row['attempts']) ? absint($row['attempts']) : 0;
+            $row_dedupe_key = isset($row['dedupe_key']) && is_scalar($row['dedupe_key']) ? trim((string) $row['dedupe_key']) : '';
+            if (!$row_id || !$row_cursor) {
+                continue;
+            }
+            self::clear_db_error();
             $updated = $wpdb->update(
                 $table,
                 array(
                     'status' => 'processing',
-                    'attempts' => absint($row['attempts']) + 1,
+                    'attempts' => $row_attempts + 1,
                     'locked_until_gmt' => $lock_until,
                     'updated_at_gmt' => $now,
                 ),
                 array(
-                    'id' => absint($row['id']),
-                    'event_cursor' => absint($row['event_cursor']),
+                    'id' => $row_id,
+                    'event_cursor' => $row_cursor,
                 ),
                 array('%s','%d','%s','%s'),
                 array('%d','%d')
             );
 
+            if ($updated === false || self::db_error_present()) {
+                self::record_db_failure('claim-write');
+                return false;
+            }
             if ($updated) {
-                self::update_sync_state_for_cursor((string) $row['dedupe_key'], absint($row['event_cursor']), 'sending', '', $now);
-                $row['attempts'] = absint($row['attempts']) + 1;
+                if ($row_dedupe_key === '') {
+                    self::record_state_failure('claim-missing-dedupe-key');
+                    self::quarantine_queue_cursor($row_id, $row_cursor, 'Webhook claim quarantined because durable sync-state ownership could not be identified.', $row_attempts, 'processing');
+                    return false;
+                }
+                if (!self::update_sync_state_for_cursor($row_dedupe_key, $row_cursor, 'sending', '', $now)) {
+                    self::quarantine_queue_cursor($row_id, $row_cursor, 'Webhook claim quarantined because sync-state ownership transition failed.', $row_attempts, 'processing');
+                    return false;
+                }
+                $row['attempts'] = $row_attempts + 1;
                 $claimed[] = $row;
             }
         }
@@ -621,38 +951,90 @@ final class MetisBot_AI_Webhook_Store
 
     private static function send_job($job)
     {
-        $queue_id = absint($job['id']);
-        $cursor = absint($job['event_cursor']);
-        $payload_json = isset($job['payload']) ? (string) $job['payload'] : '';
-        $event_name = isset($job['event_name']) ? (string) $job['event_name'] : '';
-        $object_id = isset($job['object_id']) ? absint($job['object_id']) : 0;
-        $attempt = isset($job['attempts']) ? absint($job['attempts']) : 1;
+        if (!is_array($job)) {
+            return false;
+        }
+        $queue_id = isset($job['id']) && is_scalar($job['id']) ? absint($job['id']) : 0;
+        $cursor = isset($job['event_cursor']) && is_scalar($job['event_cursor']) ? absint($job['event_cursor']) : 0;
+        $payload_json = isset($job['payload']) && is_scalar($job['payload']) ? (string) $job['payload'] : '';
+        $event_name = isset($job['event_name']) && is_scalar($job['event_name']) ? self::sanitize_event_name($job['event_name']) : '';
+        $object_id = isset($job['object_id']) && is_scalar($job['object_id']) ? absint($job['object_id']) : 0;
+        $attempt = isset($job['attempts']) && is_scalar($job['attempts']) ? max(1, absint($job['attempts'])) : 1;
+        $dedupe_key = isset($job['dedupe_key']) && is_scalar($job['dedupe_key']) ? trim((string) $job['dedupe_key']) : '';
+
+        if (!$queue_id || !$cursor || $event_name === '' || $dedupe_key === '') {
+            // A claimed job must retain authoritative queue identity and durable
+            // sync-state ownership before any HTTP egress. If the row identity is
+            // still addressable, quarantine it; malformed detached input is simply
+            // rejected without misclassifying corruption as a database outage.
+            if ($queue_id && $cursor) {
+                $now = gmdate('Y-m-d H:i:s');
+                $quarantined = self::quarantine_queue_cursor(
+                    $queue_id,
+                    $cursor,
+                    'Webhook delivery was quarantined because authoritative queue metadata is invalid.',
+                    $attempt,
+                    'processing'
+                );
+                if (!$quarantined && self::db_error_present()) {
+                    return 'db-error';
+                }
+                // When durable ownership is still identifiable, do not leave its
+                // sync-state stranded in "sending" after quarantining the queue row.
+                if ($quarantined && $dedupe_key !== '' && !self::update_sync_state_for_cursor($dedupe_key, $cursor, 'failed', 'Invalid queue metadata.', $now)) {
+                    if (self::db_error_present()) {
+                        return 'db-error';
+                    }
+                }
+            }
+            return false;
+        }
 
         $payload = json_decode($payload_json, true);
         if (!is_array($payload)) {
-            self::mark_failed($queue_id, $cursor, $event_name, $object_id, $attempt, 'Invalid JSON payload.', null);
-            return false;
+            $marked = self::mark_failed($queue_id, $cursor, $event_name, $object_id, $attempt, 'Invalid JSON payload.', null, false);
+            return $marked ? false : 'db-error';
         }
 
-        $payload['sent_at_gmt'] = gmdate('c');
+        // Queue row identity is authoritative. Persisted payloads can be stale or
+        // corrupted after interrupted upgrades; never let them override the event
+        // identity/cursor used for CAS and delivery evidence.
+        $payload['event'] = $event_name;
+        $payload['cursor'] = $cursor;
+        // The signed body stays byte-identical across retries of the same cursor, so the
+        // platform recognizes a retry after a lost answer as a duplicate. The attempt
+        // number travels in a header instead.
+        if (!isset($payload['sent_at_gmt']) || !is_scalar($payload['sent_at_gmt']) || (string) $payload['sent_at_gmt'] === '') {
+            $payload['sent_at_gmt'] = gmdate('c');
+        }
         $payload['queue'] = array(
             'id' => $queue_id,
             'cursor' => $cursor,
-            'attempt' => $attempt,
         );
 
-        $result = self::post_signed_webhook($payload);
+        $result = self::post_signed_webhook($payload, $attempt);
         if (empty($result['success'])) {
-            self::mark_failed($queue_id, $cursor, $event_name, $object_id, $attempt, isset($result['message']) ? $result['message'] : 'Webhook delivery failed.', isset($result['status']) ? $result['status'] : null);
-            return false;
+            $marked = self::mark_failed(
+                $queue_id,
+                $cursor,
+                $event_name,
+                $object_id,
+                $attempt,
+                isset($result['message']) ? $result['message'] : 'Webhook delivery failed.',
+                isset($result['status']) ? $result['status'] : null,
+                !isset($result['retryable']) || $result['retryable'],
+                isset($result['retryAfter']) ? absint($result['retryAfter']) : 0
+            );
+            return $marked ? false : 'db-error';
         }
 
-        $platform_drop_reason = isset($result['platformDropReason']) ? sanitize_key((string) $result['platformDropReason']) : '';
+        $platform_drop_reason = isset($result['platformDropReason']) && is_scalar($result['platformDropReason']) ? sanitize_key((string) $result['platformDropReason']) : '';
 
         global $wpdb;
         $table = self::queue_table();
         $now = gmdate('Y-m-d H:i:s');
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
+        self::clear_db_error();
         $updated = $wpdb->update(
             $table,
             array(
@@ -667,40 +1049,50 @@ final class MetisBot_AI_Webhook_Store
             array('%d','%d')
         );
 
+        if ($updated === false || self::db_error_present()) {
+            self::record_db_failure('send-commit');
+            return 'db-error';
+        }
         if (!$updated) {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivery succeeded but queue row was replaced by a newer cursor.', isset($result['status']) ? $result['status'] : null, $attempt, array());
             return 'replaced';
         }
 
         $state_status = $platform_drop_reason !== '' ? 'dropped' : 'synced';
-        self::update_sync_state_for_cursor((string) $job['dedupe_key'], $cursor, $state_status, $platform_drop_reason, $now);
+        if ($dedupe_key !== '' && !self::update_sync_state_for_cursor($dedupe_key, $cursor, $state_status, $platform_drop_reason, $now)) {
+            return 'db-error';
+        }
 
         if ($platform_drop_reason === 'webhook_quota_exceeded') {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because the platform monthly webhook quota is exhausted.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } elseif ($platform_drop_reason === 'feature_not_in_plan') {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because the active platform plan does not allow this event.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } elseif ($platform_drop_reason === 'connector_policy_disabled') {
-            self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because this event is disabled in the TopShippingAI connector panel.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
+            self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because this event is disabled in the MetisBot connector panel.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } elseif ($platform_drop_reason === 'integration_disabled') {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because the integration is disabled on the platform.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } else {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivered successfully.', isset($result['status']) ? $result['status'] : null, $attempt, array());
         }
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('sent');
+        }
         return 'sent';
     }
 
-    private static function mark_failed($queue_id, $cursor, $event_name, $object_id, $attempt, $message, $http_status = null)
+    private static function mark_failed($queue_id, $cursor, $event_name, $object_id, $attempt, $message, $http_status = null, $retryable = true, $retry_after = 0)
     {
         global $wpdb;
         $table = self::queue_table();
         $max_attempts = self::get_int_option('webhook_max_attempts', 5, 1, 20);
-        $status = $attempt >= $max_attempts ? 'failed' : 'pending';
-        $delay = min(3600, 60 * (int) pow(2, max(0, $attempt - 1)));
+        $status = (!$retryable || $attempt >= $max_attempts) ? 'failed' : 'pending';
+        $delay = $retry_after > 0 ? min(3600, max(15, absint($retry_after))) : min(3600, 60 * (int) pow(2, max(0, $attempt - 1)));
         $available = gmdate('Y-m-d H:i:s', time() + $delay);
         $now = gmdate('Y-m-d H:i:s');
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
-        $wpdb->update(
+        self::clear_db_error();
+        $updated = $wpdb->update(
             $table,
             array(
                 'status' => $status,
@@ -714,29 +1106,85 @@ final class MetisBot_AI_Webhook_Store
             array('%d','%d')
         );
 
-        self::update_sync_state_for_cursor(self::find_dedupe_key($queue_id, $cursor), $cursor, $status === 'failed' ? 'failed' : 'queued', $message, $now);
-        self::write_log($queue_id, $cursor, $event_name, $object_id, 'error', $message, $http_status, $attempt, array('next_delay_seconds' => $status === 'pending' ? $delay : null, 'status' => $status));
+        if ($updated === false || self::db_error_present()) {
+            self::record_db_failure('failure-commit');
+            return false;
+        }
+
+        $failure_dedupe_key = self::find_dedupe_key($queue_id, $cursor);
+        if ($failure_dedupe_key === false) {
+            // A failed dedupe read is a genuine DB failure. Best-effort quarantine
+            // prevents a retry from escaping if the write path itself is still live,
+            // but the caller must still surface db-error.
+            self::quarantine_queue_cursor($queue_id, $cursor, 'Webhook retry was quarantined because its durable dedupe key could not be read.', $attempt, $status);
+            return false;
+        }
+        if ($failure_dedupe_key === '') {
+            self::record_state_failure('failure-missing-dedupe-key');
+            // Missing ownership is state corruption, not a database outage. A
+            // retryable row must be terminally quarantined; a terminal row is
+            // already fail-closed and only needs observable evidence.
+            if ($status !== 'failed') {
+                $quarantined = self::quarantine_queue_cursor($queue_id, $cursor, 'Webhook retry was quarantined because its durable sync-state owner is missing.', $attempt, $status);
+                if (!$quarantined && self::db_error_present()) {
+                    return false;
+                }
+                $status = 'failed';
+            }
+            self::write_log($queue_id, $cursor, $event_name, $object_id, 'error', $message, $http_status, $attempt, array('next_delay_seconds' => null, 'status' => $status, 'retryable' => false, 'state_incoherent' => true));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::increment('terminal_failed');
+            }
+            return true;
+        }
+        if (!self::update_sync_state_for_cursor($failure_dedupe_key, $cursor, $status === 'failed' ? 'failed' : 'queued', $message, $now)) {
+            $sync_db_failed = self::db_error_present();
+            // If the owner row is missing/stale, quarantine retryable work and
+            // classify it as state incoherence. If the sync write itself failed,
+            // preserve the DB-error signal even when quarantine succeeds.
+            if ($status !== 'failed') {
+                $quarantined = self::quarantine_queue_cursor($queue_id, $cursor, 'Webhook retry was quarantined because sync-state transition failed.', $attempt, $status);
+                if (!$quarantined && self::db_error_present()) {
+                    return false;
+                }
+                $status = 'failed';
+            }
+            if ($sync_db_failed) {
+                return false;
+            }
+            self::write_log($queue_id, $cursor, $event_name, $object_id, 'error', $message, $http_status, $attempt, array('next_delay_seconds' => null, 'status' => $status, 'retryable' => false, 'state_incoherent' => true));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::increment('terminal_failed');
+            }
+            return true;
+        }
+        self::write_log($queue_id, $cursor, $event_name, $object_id, 'error', $message, $http_status, $attempt, array('next_delay_seconds' => $status === 'pending' ? $delay : null, 'status' => $status, 'retryable' => (bool) $retryable));
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment($status === 'failed' ? 'terminal_failed' : 'retry_scheduled');
+        }
+        return true;
     }
 
-    private static function post_signed_webhook($payload)
+    private static function post_signed_webhook($payload, $attempt = 0)
     {
         $options = self::get_options();
-        $url = isset($options['webhook_url']) ? trim((string) $options['webhook_url']) : '';
-        $token = isset($options['integration_token']) ? trim((string) $options['integration_token']) : '';
+        $url = isset($options['webhook_url']) && is_scalar($options['webhook_url']) ? trim((string) $options['webhook_url']) : '';
+        $token = isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '';
+        $integration_id = isset($options['integration_account_id']) && class_exists('MetisBot_AI_Connector') ? MetisBot_AI_Connector::normalize_integration_id($options['integration_account_id']) : '';
 
-        if ($url === '' || $token === '') {
-            return array('success' => false, 'message' => 'Webhook URL or token is missing.');
+        if ($url === '' || $token === '' || $integration_id === '') {
+            return array('success' => false, 'message' => 'Webhook URL, token or integration id is missing. Pair the site again.', 'retryable' => false);
         }
 
         $body = wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if (!$body) {
-            return array('success' => false, 'message' => 'JSON encoding failed.');
+            return array('success' => false, 'message' => 'JSON encoding failed.', 'retryable' => false);
         }
 
         $timestamp = (string) time();
         $signature = hash_hmac('sha256', $timestamp . '.' . $body, $token);
 
-        $response = wp_remote_post($url, array(
+        $response = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::post($url, array(
             'timeout'     => self::get_int_option('webhook_http_timeout_seconds', 8, 1, 30),
             'redirection' => 2,
             'blocking'    => true,
@@ -747,58 +1195,86 @@ final class MetisBot_AI_Webhook_Store
                 'X-MetisBot-Site'            => home_url('/'),
                 'X-MetisBot-Plugin'          => defined('METISBOT_AI_CONNECTOR_VERSION') ? METISBOT_AI_CONNECTOR_VERSION : 'unknown',
                 'X-MetisBot-Webhook-Cursor'  => isset($payload['cursor']) ? (string) $payload['cursor'] : '',
+                'X-MetisBot-Integration-Id'  => $integration_id,
+                'X-MetisBot-Attempt'         => (string) max(1, absint($attempt)),
             ),
             'body'        => $body,
-        ));
+        ), true) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
 
         if (is_wp_error($response)) {
-            return array('success' => false, 'message' => $response->get_error_message());
+            $meta = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::failure_meta($response) : array('retryable' => true, 'retryAfter' => 0);
+            return array(
+                'success' => false,
+                'message' => $response->get_error_message(),
+                'retryable' => !empty($meta['retryable']),
+                'retryAfter' => isset($meta['retryAfter']) ? absint($meta['retryAfter']) : 0,
+            );
         }
 
         $code = (int) wp_remote_retrieve_response_code($response);
         if ($code < 200 || $code >= 300) {
-            $response_body = (string) wp_remote_retrieve_body($response);
-            $decoded = json_decode($response_body, true);
-            if (is_array($decoded) && !empty($decoded['error']) && !empty($decoded['action']) && $decoded['action'] === 'drop') {
-                $drop_reason = sanitize_key((string) $decoded['error']);
-                if (in_array($drop_reason, array('webhook_quota_exceeded', 'feature_not_in_plan', 'connector_policy_disabled', 'integration_disabled'), true)) {
-                    return array(
-                        'success' => true,
-                        'status' => $code,
-                        'platformDropReason' => $drop_reason,
-                        'message' => 'Webhook was intentionally dropped by the platform.',
-                    );
-                }
+            $drop_reason = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::drop_reason($response) : '';
+            if ($drop_reason !== '') {
+                return array(
+                    'success' => true,
+                    'status' => $code,
+                    'platformDropReason' => $drop_reason,
+                    'message' => 'Webhook was intentionally dropped by the platform.',
+                );
             }
-            return array('success' => false, 'status' => $code, 'message' => 'Webhook endpoint returned HTTP ' . $code . '.');
+            $meta = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::failure_meta($response) : array('retryable' => true, 'authFailure' => false);
+            return array(
+                'success' => false,
+                'status' => $code,
+                'message' => !empty($meta['authFailure']) ? 'MetisBot authentication was rejected (HTTP ' . $code . ').' : 'Webhook endpoint returned HTTP ' . $code . '.',
+                'retryable' => !empty($meta['retryable']),
+                'authFailure' => !empty($meta['authFailure']),
+                'retryAfter' => isset($meta['retryAfter']) ? absint($meta['retryAfter']) : 0,
+            );
         }
 
         return array('success' => true, 'status' => $code);
     }
 
+    private static function persist_runtime_state_verified($name, $value)
+    {
+        return class_exists('MetisBot_AI_Storage') && MetisBot_AI_Storage::set_state($name, $value);
+    }
+
     public static function kick_self_runner($reason = 'event', $force = false)
     {
+        if (self::maybe_install() === false) {
+            return array('success' => false, 'status' => 'schema-unavailable');
+        }
         $options = self::get_options();
         if (isset($options['self_runner_enabled']) && $options['self_runner_enabled'] !== '1') {
             return array('success' => true, 'status' => 'disabled');
         }
 
-        $token = isset($options['integration_token']) ? trim((string) $options['integration_token']) : '';
+        $token = isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '';
         if ($token === '') {
             return array('success' => false, 'status' => 'missing-token');
         }
 
         $min_interval = self::get_int_option('self_runner_min_interval_seconds', 3, 0, 60);
-        $last = absint(get_option('metisbot_ai_self_runner_last_kick_at', 0));
+        $last = class_exists('MetisBot_AI_Storage') ? absint(MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_KICK_KEY, 0)) : 0;
         if (!$force && $min_interval > 0 && $last > 0 && (time() - $last) < $min_interval) {
             return array('success' => true, 'status' => 'throttled');
         }
 
-        update_option('metisbot_ai_self_runner_last_kick_at', time(), false);
+        $kick_at = time();
+        if (!self::persist_runtime_state_verified(MetisBot_AI_Storage::SELF_RUNNER_LAST_KICK_KEY, $kick_at)) {
+            self::record_db_failure('self-runner-throttle-persist');
+            return array('success' => false, 'status' => 'db-error');
+        }
 
+        $safe_reason = is_scalar($reason) ? self::safe_substr(sanitize_key((string) $reason), 0, 64) : '';
+        if ($safe_reason === '') {
+            $safe_reason = 'event';
+        }
         $url = add_query_arg(
             array(
-                'source' => sanitize_key((string) $reason),
+                'source' => $safe_reason,
             ),
             rest_url(self::WORKER_REST_ROUTE)
         );
@@ -820,13 +1296,15 @@ final class MetisBot_AI_Webhook_Store
             return array('success' => false, 'status' => 'failed', 'message' => $response->get_error_message());
         }
 
-        self::write_log(null, null, 'self-runner', null, 'debug', 'Self-runner kick dispatched.', null, null, array('reason' => $reason));
+        self::write_log(null, null, 'self-runner', null, 'debug', 'Self-runner kick dispatched.', null, null, array('reason' => $safe_reason));
         return array('success' => true, 'status' => 'dispatched');
     }
 
     public static function cleanup_old_logs()
     {
-        self::maybe_install();
+        if (self::maybe_install() === false) {
+            return array('success' => false, 'status' => 'schema-unavailable', 'deletedLogs' => 0, 'deletedQueue' => 0, 'retentionDays' => self::get_int_option('webhook_log_retention_days', 30, 1, 365));
+        }
         global $wpdb;
         $logs = self::log_table();
         $queue = self::queue_table();
@@ -835,39 +1313,124 @@ final class MetisBot_AI_Webhook_Store
         $limit = self::get_int_option('webhook_cleanup_batch_size', 1000, 100, 5000);
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched deletion from the plugin-owned log table must affect current rows immediately.
+        self::clear_db_error();
         $deleted_logs = $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE created_at_gmt < %s LIMIT %d', $logs, $cutoff, $limit));
+        if ($deleted_logs === false || self::db_error_present()) {
+            self::record_db_failure('cleanup-logs');
+            return array('success' => false, 'status' => 'db-error', 'deletedLogs' => 0, 'deletedQueue' => 0, 'retentionDays' => $days);
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched deletion from the plugin-owned queue table must affect current rows immediately.
+        self::clear_db_error();
         $deleted_queue = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE status = 'sent' AND updated_at_gmt < %s LIMIT %d", $queue, $cutoff, $limit));
+        if ($deleted_queue === false || self::db_error_present()) {
+            self::record_db_failure('cleanup-queue');
+            return array('success' => false, 'status' => 'db-error', 'deletedLogs' => absint($deleted_logs), 'deletedQueue' => 0, 'retentionDays' => $days);
+        }
 
         self::write_log(null, null, 'maintenance.cleanup', null, 'info', 'Webhook log cleanup completed.', null, null, array('retention_days' => $days, 'deleted_logs' => absint($deleted_logs), 'deleted_queue' => absint($deleted_queue)));
 
-        return array('deletedLogs' => absint($deleted_logs), 'deletedQueue' => absint($deleted_queue), 'retentionDays' => $days);
+        return array('success' => true, 'status' => 'completed', 'deletedLogs' => absint($deleted_logs), 'deletedQueue' => absint($deleted_queue), 'retentionDays' => $days);
     }
 
     public static function get_status($item_limit = 50, $compact = false)
     {
-        $item_limit = max(1, min(50, absint($item_limit)));
-        self::maybe_install();
+        self::$database_operation_failed = false;
+        $item_limit = is_scalar($item_limit) ? max(1, min(50, absint($item_limit))) : 50;
+        $compact = is_scalar($compact) ? (bool) $compact : false;
+        if (self::maybe_install() === false) {
+            return array(
+                'enabled' => isset(self::get_options()['webhook_enabled']) && self::get_options()['webhook_enabled'] === '1',
+                'latestCursor' => 0,
+                'due' => 0,
+                'byStatus' => array(),
+                'oldestPendingGmt' => '',
+                'lastSentGmt' => '',
+                'lastFailedGmt' => '',
+                'syncByStatus' => array(),
+                'queuedItems' => array(),
+                'unsyncedItems' => array(),
+                'databaseHealthy' => false,
+                'databaseStatus' => 'schema-unavailable',
+                'workerHookNextGmt' => self::next_scheduled_gmt(self::WORKER_HOOK),
+                'cleanupHookNextGmt' => self::next_scheduled_gmt(self::CLEANUP_HOOK),
+                'lastSelfRunnerKickGmt' => self::state_time_gmt(MetisBot_AI_Storage::SELF_RUNNER_LAST_KICK_KEY),
+                'lastWorkerResult' => self::compact_worker_result(MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_RESULT_KEY, array())),
+            );
+        }
         global $wpdb;
         $table = self::queue_table();
         $now = gmdate('Y-m-d H:i:s');
 
+        self::clear_db_error();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Status must reflect the current queue.
         $counts = $wpdb->get_results($wpdb->prepare('SELECT status, COUNT(*) AS c FROM %i GROUP BY status', $table), ARRAY_A);
+        if ($counts === false || self::db_error_present() || !is_array($counts)) {
+            self::record_db_failure('status-queue-counts');
+            $counts = array();
+        }
         $by_status = array();
-        if (is_array($counts)) {
-            foreach ($counts as $row) {
-                $by_status[(string) $row['status']] = absint($row['c']);
+        foreach ($counts as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $status = isset($row['status']) && is_scalar($row['status']) ? sanitize_key((string) $row['status']) : '';
+            $count = isset($row['c']) && is_scalar($row['c']) ? absint($row['c']) : 0;
+            if ($status !== '') {
+                $by_status[$status] = $count;
             }
         }
 
+        self::clear_db_error();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Status must reflect the current queue.
-        $due = absint($wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE status = 'pending' AND available_at_gmt <= %s", $table, $now)));
-        $latest_cursor = absint(get_option(self::CURSOR_OPTION, 0));
-        $last_result = get_option('metisbot_ai_self_runner_last_result', array());
+        $due_raw = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE status = 'pending' AND available_at_gmt <= %s", $table, $now));
+        if (self::db_error_present() || !is_scalar($due_raw)) {
+            self::record_db_failure('status-due-count');
+            $due_raw = 0;
+        }
+        $due = absint($due_raw);
+
+        self::clear_db_error();
+        $oldest_pending_raw = $wpdb->get_var($wpdb->prepare("SELECT MIN(created_at_gmt) FROM %i WHERE status='pending'", $table));
+        if (self::db_error_present()) {
+            self::record_db_failure('status-oldest-pending');
+            $oldest_pending_raw = null;
+        }
+        self::clear_db_error();
+        $last_sent_raw = $wpdb->get_var($wpdb->prepare("SELECT MAX(sent_at_gmt) FROM %i WHERE status='sent'", $table));
+        if (self::db_error_present()) {
+            self::record_db_failure('status-last-sent');
+            $last_sent_raw = null;
+        }
+        self::clear_db_error();
+        $last_failed_raw = $wpdb->get_var($wpdb->prepare("SELECT MAX(updated_at_gmt) FROM %i WHERE status='failed'", $table));
+        if (self::db_error_present()) {
+            self::record_db_failure('status-last-failed');
+            $last_failed_raw = null;
+        }
+        $oldest_pending = is_scalar($oldest_pending_raw) ? (string) $oldest_pending_raw : '';
+        $last_sent = is_scalar($last_sent_raw) ? (string) $last_sent_raw : '';
+        $last_failed = is_scalar($last_failed_raw) ? (string) $last_failed_raw : '';
+        $latest_cursor_raw = MetisBot_AI_Storage::counter_get(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY, 0);
+        $latest_cursor = is_scalar($latest_cursor_raw) ? absint($latest_cursor_raw) : 0;
+        $last_result = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_RESULT_KEY, array());
+
+        self::clear_db_error();
         $state_counts_raw = $wpdb->get_results($wpdb->prepare('SELECT status, COUNT(*) AS c FROM %i GROUP BY status', self::sync_table()), ARRAY_A);
+        if ($state_counts_raw === false || self::db_error_present() || !is_array($state_counts_raw)) {
+            self::record_db_failure('status-sync-counts');
+            $state_counts_raw = array();
+        }
         $state_counts = array();
-        foreach ((array) $state_counts_raw as $row) { $state_counts[(string) $row['status']] = absint($row['c']); }
+        foreach ($state_counts_raw as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $status = isset($row['status']) && is_scalar($row['status']) ? sanitize_key((string) $row['status']) : '';
+            $count = isset($row['c']) && is_scalar($row['c']) ? absint($row['c']) : 0;
+            if ($status !== '') {
+                $state_counts[$status] = $count;
+            }
+        }
 
         $queued_items = self::get_queue_items($item_limit, 'active');
         $unsynced_items = self::get_unsynced_items($item_limit);
@@ -881,22 +1444,152 @@ final class MetisBot_AI_Webhook_Store
             'latestCursor' => $latest_cursor,
             'due' => $due,
             'byStatus' => $by_status,
+            'oldestPendingGmt' => $oldest_pending,
+            'lastSentGmt' => $last_sent,
+            'lastFailedGmt' => $last_failed,
             'syncByStatus' => $state_counts,
             'queuedItems' => $queued_items,
             'unsyncedItems' => $unsynced_items,
+            'databaseHealthy' => !self::$database_operation_failed,
+            'databaseStatus' => self::$database_operation_failed ? 'db-error' : 'ok',
             'workerHookNextGmt' => self::next_scheduled_gmt(self::WORKER_HOOK),
             'cleanupHookNextGmt' => self::next_scheduled_gmt(self::CLEANUP_HOOK),
-            'lastSelfRunnerKickGmt' => self::option_time_gmt('metisbot_ai_self_runner_last_kick_at'),
+            'lastSelfRunnerKickGmt' => self::state_time_gmt(MetisBot_AI_Storage::SELF_RUNNER_LAST_KICK_KEY),
             'lastWorkerResult' => self::compact_worker_result($last_result),
         );
+    }
+
+    public static function retry_failed_item($queue_id)
+    {
+        if (self::maybe_install() === false) { return false; }
+        global $wpdb;
+        if (!is_scalar($queue_id)) {
+            return false;
+        }
+        $queue_id = absint($queue_id);
+        if (!$queue_id) {
+            return false;
+        }
+
+        $table = self::queue_table();
+        $now = gmdate('Y-m-d H:i:s');
+        self::clear_db_error();
+        $row = $wpdb->get_row($wpdb->prepare("SELECT id,event_cursor,dedupe_key,event_name,object_id,attempts,last_error FROM %i WHERE id=%d AND status='failed' LIMIT 1", $table, $queue_id), ARRAY_A);
+        if (self::db_error_present()) {
+            self::record_db_failure('manual-retry-read');
+            return false;
+        }
+        if (!is_array($row)) {
+            return false;
+        }
+
+        $row_cursor = isset($row['event_cursor']) && is_scalar($row['event_cursor']) ? absint($row['event_cursor']) : 0;
+        $row_dedupe_key = isset($row['dedupe_key']) && is_scalar($row['dedupe_key']) ? trim((string) $row['dedupe_key']) : '';
+        $row_event_name = isset($row['event_name']) && is_scalar($row['event_name']) ? self::sanitize_event_name($row['event_name']) : '';
+        $row_object_id = isset($row['object_id']) && is_scalar($row['object_id']) ? absint($row['object_id']) : 0;
+        $row_attempts = isset($row['attempts']) && is_scalar($row['attempts']) ? absint($row['attempts']) : 0;
+        if (!$row_cursor) {
+            return false;
+        }
+
+        self::clear_db_error();
+        $updated = $wpdb->update(
+            $table,
+            array('status' => 'pending', 'attempts' => 0, 'available_at_gmt' => $now, 'locked_until_gmt' => null, 'last_error' => null, 'updated_at_gmt' => $now),
+            array('id' => $queue_id, 'event_cursor' => $row_cursor, 'status' => 'failed'),
+            array('%s','%d','%s','%s','%s','%s'),
+            array('%d','%d','%s')
+        );
+        if ($updated === false || self::db_error_present()) {
+            self::record_db_failure('manual-retry-queue-update');
+            return false;
+        }
+        if ((int) $updated < 1) {
+            return false;
+        }
+
+        if ($row_dedupe_key !== '' && !self::update_sync_state_for_cursor($row_dedupe_key, $row_cursor, 'queued', '', $now)) {
+            self::quarantine_queue_cursor($queue_id, $row_cursor, 'Manual retry aborted because sync-state transition failed.', $row_attempts, 'pending');
+            return false;
+        }
+        self::write_log($queue_id, $row_cursor, $row_event_name, $row_object_id, 'info', 'Failed webhook was manually returned to the delivery queue.', null, 0, array('previous_attempts' => $row_attempts, 'manual_retry' => true));
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('manual_retries');
+        }
+        self::kick_self_runner('manual-retry', true);
+        return true;
+    }
+
+    public static function retry_all_failed()
+    {
+        if (self::maybe_install() === false) { return 0; }
+        global $wpdb;
+        $table = self::queue_table();
+        $now = gmdate('Y-m-d H:i:s');
+
+        $limit = self::get_int_option('webhook_cleanup_batch_size', 1000, 100, 5000);
+        self::clear_db_error();
+        $failed_rows = $wpdb->get_results($wpdb->prepare("SELECT id,event_cursor,dedupe_key,event_name,object_id,attempts FROM %i WHERE status='failed' ORDER BY event_cursor ASC LIMIT %d", $table, $limit), ARRAY_A);
+        if ($failed_rows === false || self::db_error_present() || !is_array($failed_rows)) {
+            self::record_db_failure('manual-retry-all-read');
+            return false;
+        }
+        if (empty($failed_rows)) {
+            return 0;
+        }
+
+        $retried = 0;
+        foreach ($failed_rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $row_id = isset($row['id']) && is_scalar($row['id']) ? absint($row['id']) : 0;
+            $row_cursor = isset($row['event_cursor']) && is_scalar($row['event_cursor']) ? absint($row['event_cursor']) : 0;
+            $row_attempts = isset($row['attempts']) && is_scalar($row['attempts']) ? absint($row['attempts']) : 0;
+            if (!$row_id || !$row_cursor) {
+                continue;
+            }
+            self::clear_db_error();
+            $updated = $wpdb->update(
+                $table,
+                array('status' => 'pending', 'attempts' => 0, 'available_at_gmt' => $now, 'locked_until_gmt' => null, 'last_error' => null, 'updated_at_gmt' => $now),
+                array('id' => $row_id, 'event_cursor' => $row_cursor, 'status' => 'failed'),
+                array('%s','%d','%s','%s','%s','%s'),
+                array('%d','%d','%s')
+            );
+            if ($updated === false || self::db_error_present()) {
+                self::record_db_failure('manual-retry-all-queue-update');
+                return false;
+            }
+            if ((int) $updated < 1) {
+                continue;
+            }
+            $row_dedupe_key = isset($row['dedupe_key']) && is_scalar($row['dedupe_key']) ? trim((string) $row['dedupe_key']) : '';
+            if ($row_dedupe_key !== '' && !self::update_sync_state_for_cursor($row_dedupe_key, $row_cursor, 'queued', '', $now)) {
+                self::quarantine_queue_cursor($row_id, $row_cursor, 'Bulk retry aborted because sync-state transition failed.', $row_attempts, 'pending');
+                return false;
+            }
+            $retried++;
+        }
+
+        if ($retried > 0) {
+            self::write_log(null, null, 'manual-retry-all', null, 'info', 'Failed webhooks were manually returned to the delivery queue.', null, 0, array('count' => $retried, 'manual_retry' => true));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::increment('manual_retries', $retried);
+            }
+            self::kick_self_runner('manual-retry-all', true);
+        }
+        return $retried;
     }
 
 
     public static function get_queue_items($limit = 50, $status = '')
     {
-        self::maybe_install();
+        if (self::maybe_install() === false) { return array(); }
         global $wpdb;
-        $limit = max(1, min(200, absint($limit)));
+        $limit = is_scalar($limit) ? max(1, min(200, absint($limit))) : 50;
+        $status = is_scalar($status) ? (string) $status : '';
+        self::clear_db_error();
         if ($status === 'active') {
             $rows = $wpdb->get_results($wpdb->prepare("SELECT id,event_cursor,dedupe_key,event_name,object_type,object_id,status,attempts,available_at_gmt,last_error,created_at_gmt,updated_at_gmt,sent_at_gmt FROM %i WHERE status IN ('pending','processing','failed') ORDER BY updated_at_gmt DESC LIMIT %d", self::queue_table(), $limit), ARRAY_A);
         } elseif ($status !== '') {
@@ -905,7 +1598,32 @@ final class MetisBot_AI_Webhook_Store
         } else {
             $rows = $wpdb->get_results($wpdb->prepare('SELECT id,event_cursor,dedupe_key,event_name,object_type,object_id,status,attempts,available_at_gmt,last_error,created_at_gmt,updated_at_gmt,sent_at_gmt FROM %i ORDER BY updated_at_gmt DESC LIMIT %d', self::queue_table(), $limit), ARRAY_A);
         }
-        return is_array($rows) ? $rows : array();
+        if ($rows === false || self::db_error_present() || !is_array($rows)) {
+            self::record_db_failure('queue-list-read');
+            $rows = array();
+        }
+        $safe_rows = array();
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $safe_rows[] = array(
+                'id' => isset($row['id']) && is_scalar($row['id']) ? absint($row['id']) : 0,
+                'event_cursor' => isset($row['event_cursor']) && is_scalar($row['event_cursor']) ? absint($row['event_cursor']) : 0,
+                'dedupe_key' => isset($row['dedupe_key']) && is_scalar($row['dedupe_key']) ? trim((string) $row['dedupe_key']) : '',
+                'event_name' => isset($row['event_name']) && is_scalar($row['event_name']) ? self::sanitize_event_name($row['event_name']) : '',
+                'object_type' => isset($row['object_type']) && is_scalar($row['object_type']) ? sanitize_key((string) $row['object_type']) : '',
+                'object_id' => isset($row['object_id']) && is_scalar($row['object_id']) ? absint($row['object_id']) : 0,
+                'status' => isset($row['status']) && is_scalar($row['status']) ? sanitize_key((string) $row['status']) : '',
+                'attempts' => isset($row['attempts']) && is_scalar($row['attempts']) ? absint($row['attempts']) : 0,
+                'available_at_gmt' => isset($row['available_at_gmt']) && is_scalar($row['available_at_gmt']) ? (string) $row['available_at_gmt'] : '',
+                'last_error' => isset($row['last_error']) && is_scalar($row['last_error']) ? self::safe_substr((string) $row['last_error'], 0, 2000) : '',
+                'created_at_gmt' => isset($row['created_at_gmt']) && is_scalar($row['created_at_gmt']) ? (string) $row['created_at_gmt'] : '',
+                'updated_at_gmt' => isset($row['updated_at_gmt']) && is_scalar($row['updated_at_gmt']) ? (string) $row['updated_at_gmt'] : '',
+                'sent_at_gmt' => isset($row['sent_at_gmt']) && is_scalar($row['sent_at_gmt']) ? (string) $row['sent_at_gmt'] : '',
+            );
+        }
+        return $safe_rows;
     }
 
     private static function compact_status_items($items)
@@ -916,17 +1634,17 @@ final class MetisBot_AI_Webhook_Store
                 continue;
             }
             $result[] = array(
-                'object_key' => isset($item['object_key']) ? (string) $item['object_key'] : '',
-                'dedupe_key' => isset($item['dedupe_key']) ? (string) $item['dedupe_key'] : '',
-                'object_type' => isset($item['object_type']) ? (string) $item['object_type'] : '',
-                'object_id' => isset($item['object_id']) ? absint($item['object_id']) : 0,
-                'event_name' => isset($item['event_name']) ? (string) $item['event_name'] : '',
-                'last_event_name' => isset($item['last_event_name']) ? (string) $item['last_event_name'] : '',
-                'status' => isset($item['status']) ? (string) $item['status'] : '',
-                'event_cursor' => isset($item['event_cursor']) ? absint($item['event_cursor']) : 0,
-                'last_cursor' => isset($item['last_cursor']) ? absint($item['last_cursor']) : 0,
-                'updated_at_gmt' => isset($item['updated_at_gmt']) ? (string) $item['updated_at_gmt'] : '',
-                'last_error' => isset($item['last_error']) ? self::safe_substr((string) $item['last_error'], 0, 300) : '',
+                'object_key' => isset($item['object_key']) && is_scalar($item['object_key']) ? (string) $item['object_key'] : '',
+                'dedupe_key' => isset($item['dedupe_key']) && is_scalar($item['dedupe_key']) ? (string) $item['dedupe_key'] : '',
+                'object_type' => isset($item['object_type']) && is_scalar($item['object_type']) ? (string) $item['object_type'] : '',
+                'object_id' => isset($item['object_id']) && is_scalar($item['object_id']) ? absint($item['object_id']) : 0,
+                'event_name' => isset($item['event_name']) && is_scalar($item['event_name']) ? (string) $item['event_name'] : '',
+                'last_event_name' => isset($item['last_event_name']) && is_scalar($item['last_event_name']) ? (string) $item['last_event_name'] : '',
+                'status' => isset($item['status']) && is_scalar($item['status']) ? (string) $item['status'] : '',
+                'event_cursor' => isset($item['event_cursor']) && is_scalar($item['event_cursor']) ? absint($item['event_cursor']) : 0,
+                'last_cursor' => isset($item['last_cursor']) && is_scalar($item['last_cursor']) ? absint($item['last_cursor']) : 0,
+                'updated_at_gmt' => isset($item['updated_at_gmt']) && is_scalar($item['updated_at_gmt']) ? (string) $item['updated_at_gmt'] : '',
+                'last_error' => isset($item['last_error']) && is_scalar($item['last_error']) ? self::safe_substr((string) $item['last_error'], 0, 300) : '',
             );
         }
         return $result;
@@ -949,11 +1667,15 @@ final class MetisBot_AI_Webhook_Store
 
     public static function get_unsynced_items($limit = 50)
     {
-        self::maybe_install();
+        if (self::maybe_install() === false) { return array(); }
         global $wpdb;
-        $limit = max(1, min(200, absint($limit)));
+        $limit = is_scalar($limit) ? max(1, min(200, absint($limit))) : 50;
+        self::clear_db_error();
         $rows = $wpdb->get_results($wpdb->prepare("SELECT object_key,object_type,object_id,subtype,last_cursor,last_event_name,status,last_checksum,queued_at_gmt,sent_at_gmt,failed_at_gmt,updated_at_gmt,last_error FROM %i WHERE status <> 'synced' ORDER BY updated_at_gmt DESC LIMIT %d", self::sync_table(), $limit), ARRAY_A);
-        $rows = is_array($rows) ? $rows : array();
+        if ($rows === false || self::db_error_present() || !is_array($rows)) {
+            self::record_db_failure('unsynced-list-read');
+            $rows = array();
+        }
         $remaining = max(0, $limit - count($rows));
         if ($remaining > 0) {
             $options = self::get_options();
@@ -964,8 +1686,15 @@ final class MetisBot_AI_Webhook_Store
                     $placeholders = implode(',', array_fill(0, count($post_types), '%s'));
                     $sql = "SELECT CONCAT('wordpress_content:',p.ID) object_key,'wordpress_content' object_type,p.ID object_id,p.post_type subtype,0 last_cursor,'' last_event_name,'not_queued' status,'' last_checksum,NULL queued_at_gmt,NULL sent_at_gmt,NULL failed_at_gmt,p.post_modified_gmt updated_at_gmt,'Never queued for synchronization.' last_error FROM {$wpdb->posts} p LEFT JOIN " . self::sync_table() . " s ON s.object_key=CONCAT('wordpress_content:',p.ID) WHERE p.post_type IN ($placeholders) AND p.post_status='publish' AND s.object_key IS NULL ORDER BY p.ID DESC LIMIT %d";
                     $args = array_values($post_types); $args[] = $remaining;
+                    self::clear_db_error();
+                    // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
                     $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
-                    $rows = array_merge($rows, is_array($never) ? $never : array());
+                    // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+                    if ($never === false || self::db_error_present() || !is_array($never)) {
+                        self::record_db_failure('unsynced-content-never-read');
+                        $never = array();
+                    }
+                    $rows = array_merge($rows, $never);
                 }
             }
             $remaining = max(0, $limit - count($rows));
@@ -993,8 +1722,15 @@ final class MetisBot_AI_Webhook_Store
                     $sql = "SELECT CONCAT('taxonomy:',tt.taxonomy,':',t.term_id) object_key,IF(tt.taxonomy IN ('product_cat','product_tag','product_brand') OR tt.taxonomy LIKE 'pa\_%','woocommerce_taxonomy','wordpress_taxonomy') object_type,t.term_id object_id,tt.taxonomy subtype,0 last_cursor,'' last_event_name,'not_queued' status,'' last_checksum,NULL queued_at_gmt,NULL sent_at_gmt,NULL failed_at_gmt,'' updated_at_gmt,'Never queued for synchronization.' last_error FROM {$wpdb->terms} t INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_id=t.term_id LEFT JOIN " . self::sync_table() . " s ON s.object_key=CONCAT('taxonomy:',tt.taxonomy,':',t.term_id) WHERE tt.taxonomy IN ($placeholders) AND s.object_key IS NULL ORDER BY t.term_id DESC LIMIT %d";
                     $args = $taxonomies;
                     $args[] = $remaining;
+                    self::clear_db_error();
+                    // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
                     $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
-                    $rows = array_merge($rows, is_array($never) ? $never : array());
+                    // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+                    if ($never === false || self::db_error_present() || !is_array($never)) {
+                        self::record_db_failure('unsynced-taxonomy-never-read');
+                        $never = array();
+                    }
+                    $rows = array_merge($rows, $never);
                 }
             }
             $remaining = max(0, $limit - count($rows));
@@ -1010,11 +1746,39 @@ final class MetisBot_AI_Webhook_Store
                 $status_placeholders = implode(',', array_fill(0, count($post_statuses), '%s'));
                 $sql = "SELECT CONCAT(IF(p.post_type='product_variation','variation:','product:'),p.ID) object_key,IF(p.post_type='product_variation','variation','product') object_type,p.ID object_id,p.post_type subtype,0 last_cursor,'' last_event_name,'not_queued' status,'' last_checksum,NULL queued_at_gmt,NULL sent_at_gmt,NULL failed_at_gmt,p.post_modified_gmt updated_at_gmt,'Never queued for synchronization.' last_error FROM {$wpdb->posts} p LEFT JOIN " . self::sync_table() . " s ON s.object_key=CONCAT(IF(p.post_type='product_variation','variation:','product:'),p.ID) WHERE p.post_type IN ($type_placeholders) AND p.post_status IN ($status_placeholders) AND s.object_key IS NULL ORDER BY p.ID DESC LIMIT %d";
                 $args = array_merge($post_types, $post_statuses, array($remaining));
+                self::clear_db_error();
+                // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
                 $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
-                $rows = array_merge($rows, is_array($never) ? $never : array());
+                // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+                if ($never === false || self::db_error_present() || !is_array($never)) {
+                    self::record_db_failure('unsynced-product-never-read');
+                    $never = array();
+                }
+                $rows = array_merge($rows, $never);
             }
         }
-        return array_slice($rows, 0, $limit);
+        $safe_rows = array();
+        foreach (array_slice($rows, 0, $limit) as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $safe_rows[] = array(
+                'object_key' => isset($row['object_key']) && is_scalar($row['object_key']) ? (string) $row['object_key'] : '',
+                'object_type' => isset($row['object_type']) && is_scalar($row['object_type']) ? sanitize_key((string) $row['object_type']) : '',
+                'object_id' => isset($row['object_id']) && is_scalar($row['object_id']) ? absint($row['object_id']) : 0,
+                'subtype' => isset($row['subtype']) && is_scalar($row['subtype']) ? sanitize_key((string) $row['subtype']) : '',
+                'last_cursor' => isset($row['last_cursor']) && is_scalar($row['last_cursor']) ? absint($row['last_cursor']) : 0,
+                'last_event_name' => isset($row['last_event_name']) && is_scalar($row['last_event_name']) ? self::sanitize_event_name($row['last_event_name']) : '',
+                'status' => isset($row['status']) && is_scalar($row['status']) ? sanitize_key((string) $row['status']) : '',
+                'last_checksum' => isset($row['last_checksum']) && is_scalar($row['last_checksum']) ? self::safe_substr((string) $row['last_checksum'], 0, 128) : '',
+                'queued_at_gmt' => isset($row['queued_at_gmt']) && is_scalar($row['queued_at_gmt']) ? (string) $row['queued_at_gmt'] : '',
+                'sent_at_gmt' => isset($row['sent_at_gmt']) && is_scalar($row['sent_at_gmt']) ? (string) $row['sent_at_gmt'] : '',
+                'failed_at_gmt' => isset($row['failed_at_gmt']) && is_scalar($row['failed_at_gmt']) ? (string) $row['failed_at_gmt'] : '',
+                'updated_at_gmt' => isset($row['updated_at_gmt']) && is_scalar($row['updated_at_gmt']) ? (string) $row['updated_at_gmt'] : '',
+                'last_error' => isset($row['last_error']) && is_scalar($row['last_error']) ? self::safe_substr((string) $row['last_error'], 0, 2000) : '',
+            );
+        }
+        return $safe_rows;
     }
 
     private static function payload_checksum($payload)
@@ -1030,35 +1794,73 @@ final class MetisBot_AI_Webhook_Store
         $queued = in_array($status, array('queued','sending'), true) ? $now : null;
         $sent = $status === 'synced' ? $now : null;
         $failed = in_array($status, array('failed','dropped'), true) ? $now : null;
-        $sql = "INSERT INTO {$table} (object_key,object_type,object_id,subtype,last_cursor,last_event_name,status,last_checksum,queued_at_gmt,sent_at_gmt,failed_at_gmt,updated_at_gmt,last_error) VALUES (%s,%s,%d,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE object_type=VALUES(object_type),object_id=VALUES(object_id),subtype=VALUES(subtype),last_cursor=VALUES(last_cursor),last_event_name=VALUES(last_event_name),status=VALUES(status),last_checksum=VALUES(last_checksum),queued_at_gmt=VALUES(queued_at_gmt),sent_at_gmt=VALUES(sent_at_gmt),failed_at_gmt=VALUES(failed_at_gmt),updated_at_gmt=VALUES(updated_at_gmt),last_error=VALUES(last_error)";
-        $wpdb->query($wpdb->prepare($sql, $object_key, $object_type, absint($object_id), $subtype, absint($cursor), self::sanitize_event_name($event_name), $status, $checksum, $queued, $sent, $failed, $now, $error));
+        $sql = "INSERT INTO {$table} (object_key,object_type,object_id,subtype,last_cursor,last_event_name,status,last_checksum,queued_at_gmt,sent_at_gmt,failed_at_gmt,updated_at_gmt,last_error) VALUES (%s,%s,%d,%s,%d,%s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,%s) ON DUPLICATE KEY UPDATE object_type=VALUES(object_type),object_id=VALUES(object_id),subtype=VALUES(subtype),last_cursor=VALUES(last_cursor),last_event_name=VALUES(last_event_name),status=VALUES(status),last_checksum=VALUES(last_checksum),queued_at_gmt=VALUES(queued_at_gmt),sent_at_gmt=VALUES(sent_at_gmt),failed_at_gmt=VALUES(failed_at_gmt),updated_at_gmt=VALUES(updated_at_gmt),last_error=VALUES(last_error)";
+        self::clear_db_error();
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
+        $result = $wpdb->query($wpdb->prepare($sql, $object_key, $object_type, absint($object_id), $subtype, absint($cursor), self::sanitize_event_name($event_name), $status, $checksum, $queued, $sent, $failed, $now, $error));
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+        if ($result === false || self::db_error_present()) {
+            self::record_db_failure('sync-upsert');
+            return false;
+        }
+        return true;
     }
 
     private static function update_sync_state_for_cursor($object_key, $cursor, $status, $error = '', $now = '')
     {
-        if (!$object_key) { return; }
+        if (!$object_key) { return true; }
         global $wpdb;
         $now = $now ?: gmdate('Y-m-d H:i:s');
         $data = array('status' => $status, 'updated_at_gmt' => $now, 'last_error' => $error !== '' ? self::safe_substr($error,0,2000) : null);
         if ($status === 'synced') { $data['sent_at_gmt'] = $now; $data['failed_at_gmt'] = null; }
         if (in_array($status, array('failed','dropped'), true)) { $data['failed_at_gmt'] = $now; }
-        $wpdb->update(self::sync_table(), $data, array('object_key' => $object_key, 'last_cursor' => absint($cursor)));
+        self::clear_db_error();
+        $result = $wpdb->update(self::sync_table(), $data, array('object_key' => $object_key, 'last_cursor' => absint($cursor)));
+        if ($result === false || self::db_error_present()) {
+            self::record_db_failure('sync-update');
+            return false;
+        }
+        if ((int) $result < 1) {
+            // A zero-row transition means the durable owner row is missing or its
+            // cursor no longer matches. Treat that as state incoherence, never as
+            // a successful transition that may proceed to network egress.
+            self::record_state_failure('sync-update-missing-or-stale');
+            return false;
+        }
+        return true;
     }
 
     private static function find_dedupe_key($queue_id, $cursor)
     {
         global $wpdb;
-        return (string) $wpdb->get_var($wpdb->prepare('SELECT dedupe_key FROM %i WHERE id=%d AND event_cursor=%d LIMIT 1', self::queue_table(), absint($queue_id), absint($cursor)));
+        self::clear_db_error();
+        $value = $wpdb->get_var($wpdb->prepare('SELECT dedupe_key FROM %i WHERE id=%d AND event_cursor=%d LIMIT 1', self::queue_table(), absint($queue_id), absint($cursor)));
+        if (self::db_error_present()) {
+            self::record_db_failure('dedupe-read');
+            return false;
+        }
+        return is_scalar($value) ? trim((string) $value) : '';
     }
 
     private static function policy_enabled($options, $key)
     {
-        if (empty($options['remote_policy']) || !is_array($options['remote_policy']) || empty($options['remote_policy']['master_enabled']) || empty($options['remote_policy'][$key])) { return false; }
-        if (!empty($options['remote_policy']['expires_at_gmt'])) {
-            $expires = strtotime((string) $options['remote_policy']['expires_at_gmt'] . ' UTC');
-            if ($expires && $expires < time()) { return false; }
+        $allowed = array(
+            'master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled',
+            'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled',
+            'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled',
+            'related_changed_enabled'
+        );
+        if (!is_string($key) || !in_array($key, $allowed, true)) {
+            return false;
         }
-        return true;
+        if (empty($options['remote_policy']) || !is_array($options['remote_policy'])) {
+            return false;
+        }
+        if (!isset($options['remote_policy']['master_enabled']) || $options['remote_policy']['master_enabled'] !== true || !isset($options['remote_policy'][$key]) || $options['remote_policy'][$key] !== true) {
+            return false;
+        }
+        $expires = self::remote_lease_expiry_timestamp(isset($options['remote_policy']['expires_at_gmt']) ? $options['remote_policy']['expires_at_gmt'] : '');
+        return $expires !== false && $expires >= time();
     }
 
 
@@ -1082,7 +1884,7 @@ final class MetisBot_AI_Webhook_Store
 
     private static function delivery_is_configured($options)
     {
-        return !empty($options['webhook_url']) && !empty($options['integration_token']);
+        return isset($options['webhook_url'], $options['integration_token']) && is_scalar($options['webhook_url']) && is_scalar($options['integration_token']) && trim((string) $options['webhook_url']) !== '' && trim((string) $options['integration_token']) !== '';
     }
 
     private static function has_product_snapshot_event($options)
@@ -1128,49 +1930,87 @@ final class MetisBot_AI_Webhook_Store
         return $ts ? gmdate('c', $ts) : '';
     }
 
-    private static function option_time_gmt($option)
+    private static function state_time_gmt($key)
     {
-        $ts = absint(get_option($option, 0));
+        $raw = class_exists('MetisBot_AI_Storage') ? MetisBot_AI_Storage::get_state($key, 0) : 0;
+        $ts = is_scalar($raw) ? absint($raw) : 0;
         return $ts > 0 ? gmdate('c', $ts) : '';
     }
 
     private static function write_log($queue_id, $cursor, $event_name, $object_id, $level, $message, $http_status = null, $attempt = null, $context = array())
     {
-        self::maybe_install();
+        if (self::maybe_install() === false) { return false; }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated log writes are append-only operational records and must be persisted immediately.
-        $wpdb->insert(
+        self::clear_db_error();
+        $inserted = $wpdb->insert(
             self::log_table(),
             array(
-                'queue_id' => $queue_id ? absint($queue_id) : null,
-                'event_cursor' => $cursor ? absint($cursor) : null,
-                'event_name' => $event_name ? self::sanitize_event_name((string) $event_name) : null,
-                'object_id' => $object_id ? absint($object_id) : null,
-                'level' => sanitize_key((string) $level),
-                'message' => self::safe_substr(sanitize_text_field((string) $message), 0, 255),
-                'http_status' => $http_status ? absint($http_status) : null,
-                'attempt' => $attempt ? absint($attempt) : null,
+                'queue_id' => is_scalar($queue_id) && absint($queue_id) ? absint($queue_id) : null,
+                'event_cursor' => is_scalar($cursor) && absint($cursor) ? absint($cursor) : null,
+                'event_name' => ($safe_event = self::sanitize_event_name($event_name)) !== '' ? $safe_event : null,
+                'object_id' => is_scalar($object_id) && absint($object_id) ? absint($object_id) : null,
+                'level' => is_scalar($level) ? sanitize_key((string) $level) : 'error',
+                'message' => (function ($safe) { return isset($safe['message']) ? self::safe_substr((string) $safe['message'], 0, 255) : ''; })(self::sanitize_context(array('message' => is_scalar($message) ? (string) $message : ''))),
+                'http_status' => is_scalar($http_status) && absint($http_status) ? absint($http_status) : null,
+                'attempt' => is_scalar($attempt) && absint($attempt) ? absint($attempt) : null,
                 'context' => !empty($context) ? wp_json_encode(self::sanitize_context($context), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
                 'created_at_gmt' => gmdate('Y-m-d H:i:s'),
             ),
             array('%d','%d','%s','%d','%s','%s','%d','%d','%s','%s')
         );
+        if ($inserted === false || self::db_error_present()) {
+            self::record_db_failure('log-insert');
+            return false;
+        }
+        return true;
+    }
+
+    private static function clear_db_error()
+    {
+        global $wpdb;
+        if (is_object($wpdb) && property_exists($wpdb, 'last_error')) {
+            $wpdb->last_error = '';
+        }
+    }
+
+    private static function db_error_present()
+    {
+        global $wpdb;
+        return is_object($wpdb)
+            && property_exists($wpdb, 'last_error')
+            && is_scalar($wpdb->last_error)
+            && trim((string) $wpdb->last_error) !== '';
+    }
+
+    private static function record_db_failure($operation)
+    {
+        self::$database_operation_failed = true;
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('db_failures');
+        }
+    }
+
+    private static function record_state_failure($operation)
+    {
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('state_transition_failures');
+        }
     }
 
     private static function next_cursor()
     {
-        global $wpdb;
-        $option = self::CURSOR_OPTION;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic cursor increment cannot be implemented with update_option(); the option cache is invalidated immediately below.
-        $wpdb->query($wpdb->prepare("INSERT INTO %i (option_name, option_value, autoload) VALUES (%s, '1', 'no') ON DUPLICATE KEY UPDATE option_value = CAST(option_value AS UNSIGNED) + 1", $wpdb->options, $option));
-        wp_cache_delete($option, 'options');
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Read immediately follows the atomic increment.
-        $value = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name = %s LIMIT 1', $wpdb->options, $option));
-        return absint($value);
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return 0;
+        }
+        return MetisBot_AI_Storage::counter_next(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY);
     }
 
     private static function sanitize_event_name($event_name)
     {
+        if (!is_scalar($event_name)) {
+            return '';
+        }
         $event_name = strtolower((string) $event_name);
         return preg_replace('/[^a-z0-9._-]/', '', $event_name);
     }
@@ -1200,16 +2040,42 @@ final class MetisBot_AI_Webhook_Store
 
     private static function capability_enabled($options, $key)
     {
-        if (empty($options['capabilities']) || !is_array($options['capabilities']) || empty($options['capabilities'][$key])) {
+        $allowed = array('wordpress_content', 'woocommerce_basic', 'woocommerce_pro', 'woocommerce_order_tracking', 'auto_learning');
+        if (!is_string($key) || !in_array($key, $allowed, true)) {
             return false;
         }
-        $expires = !empty($options['capabilities']['expires_at_gmt']) ? strtotime((string) $options['capabilities']['expires_at_gmt'] . ' UTC') : false;
-        return !$expires || $expires >= time();
+        if (empty($options['capabilities']) || !is_array($options['capabilities']) || !isset($options['capabilities'][$key]) || $options['capabilities'][$key] !== true) {
+            return false;
+        }
+        $expires = self::remote_lease_expiry_timestamp(isset($options['capabilities']['expires_at_gmt']) ? $options['capabilities']['expires_at_gmt'] : '');
+        return $expires !== false && $expires >= time();
+    }
+
+    private static function remote_lease_expiry_timestamp($value)
+    {
+        if (!is_scalar($value)) {
+            return false;
+        }
+        $value = trim((string) $value);
+        if ($value === '' || strpos($value, "\0") !== false) {
+            return false;
+        }
+        $formats = array('Y-m-d H:i:s', DateTime::ATOM, 'Y-m-d\TH:i:s\Z');
+        foreach ($formats as $format) {
+            $timezone = $format === 'Y-m-d H:i:s' || $format === 'Y-m-d\TH:i:s\Z' ? new DateTimeZone('UTC') : null;
+            $dt = DateTimeImmutable::createFromFormat('!' . $format, $value, $timezone ?: null);
+            $errors = DateTimeImmutable::getLastErrors();
+            $valid = $dt instanceof DateTimeImmutable && (!is_array($errors) || ((int) $errors['warning_count'] === 0 && (int) $errors['error_count'] === 0));
+            if ($valid) {
+                return $dt->getTimestamp();
+            }
+        }
+        return false;
     }
 
     private static function get_options()
     {
-        $options = get_option(MetisBot_AI_Connector::OPTION_NAME, array());
+        $options = class_exists('MetisBot_AI_Storage') ? MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array()) : array();
         if (!is_array($options)) {
             $options = array();
         }
@@ -1219,7 +2085,7 @@ final class MetisBot_AI_Webhook_Store
     private static function get_int_option($key, $default, $min, $max)
     {
         $options = self::get_options();
-        $value = isset($options[$key]) ? absint($options[$key]) : absint($default);
+        $value = isset($options[$key]) && is_scalar($options[$key]) ? absint($options[$key]) : absint($default);
         if ($value < $min) {
             $value = $min;
         }
@@ -1235,20 +2101,67 @@ final class MetisBot_AI_Webhook_Store
             return array();
         }
 
+        $redact_text = static function ($value) {
+            $value = (string) $value;
+            $value = preg_replace('/\bBearer\s+[A-Za-z0-9._~+\/=:-]+/i', 'Bearer [redacted]', $value);
+            $value = preg_replace('/([?&](?:api[_-]?key|access[_-]?token|token|secret|password|authorization)=)[^&#\s]*/i', '$1[redacted]', $value);
+            $value = preg_replace_callback('/\b(api[_-]?key|access[_-]?token|token|secret|password|authorization)\s*[:=]\s*([^\s,;]+)/i', static function ($m) {
+                return $m[1] . '=[redacted]';
+            }, $value);
+            return $value;
+        };
+        $sanitize_value = null;
+        $sanitize_value = static function ($value, $depth = 0) use (&$sanitize_value, $redact_text) {
+            if ($depth >= 4) {
+                return '[bounded]';
+            }
+            if (is_array($value)) {
+                $safe = array();
+                $count = 0;
+                foreach ($value as $key => $nested) {
+                    if ($count >= 25) {
+                        $safe['__truncated'] = true;
+                        break;
+                    }
+                    $safe_key = sanitize_key((string) $key);
+                    if ($safe_key === '') {
+                        $safe_key = (string) $count;
+                    }
+                    if (preg_match('/token|secret|password|api.?key|authorization/i', $safe_key)) {
+                        $safe[$safe_key] = '[redacted]';
+                    } else {
+                        $safe[$safe_key] = $sanitize_value($nested, $depth + 1);
+                    }
+                    $count++;
+                }
+                return $safe;
+            }
+            if (is_scalar($value) || $value === null) {
+                if (is_string($value)) {
+                    return self::safe_substr(sanitize_text_field($redact_text($value)), 0, 500);
+                }
+                return $value;
+            }
+            return '[unserializable]';
+        };
+
         $safe = array();
+        $count = 0;
         foreach ($context as $key => $value) {
+            if ($count >= 25) {
+                $safe['__truncated'] = true;
+                break;
+            }
             $key = sanitize_key((string) $key);
             if ($key === '') {
                 continue;
             }
             if (preg_match('/token|secret|password|api.?key|authorization/i', $key)) {
                 $safe[$key] = '[redacted]';
-            } elseif (is_scalar($value) || $value === null) {
-                $safe[$key] = is_string($value) ? self::safe_substr(sanitize_text_field($value), 0, 500) : $value;
             } else {
-                $encoded = wp_json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                $safe[$key] = $encoded ? self::safe_substr($encoded, 0, 500) : '[unserializable]';
+                $safe[$key] = $sanitize_value($value, 0);
             }
+            $count++;
         }
         return $safe;
     }
