@@ -16,6 +16,38 @@ final class MetisBot_AI_Admin_Localization
 {
     private static $catalog = null;
 
+    /**
+     * Admin languages: the same set the MetisBot platform offers (LanguageDisplayNames on the
+     * backend). English and Persian are complete in this file; the other packs live in
+     * includes/languages/strings-<code>.php and fall back to English key by key.
+     */
+    const LANGUAGES = array('en', 'fa', 'ar', 'de', 'fr', 'es', 'nl', 'tr');
+
+    /** Right-to-left admin languages. */
+    const RTL_LANGUAGES = array('fa', 'ar');
+
+    /** Each language in its own script, as the platform's language pickers show it. */
+    const NATIVE_NAMES = array(
+        'en' => 'English',
+        'fa' => 'فارسی',
+        'ar' => 'العربية',
+        'de' => 'Deutsch',
+        'fr' => 'Français',
+        'es' => 'Español',
+        'nl' => 'Nederlands',
+        'tr' => 'Türkçe',
+    );
+
+    /**
+     * Language code for a WordPress locale such as fa_IR, de_DE_formal or pt_BR, or '' when
+     * the locale is not one of the admin languages.
+     */
+    public static function language_for_locale($locale)
+    {
+        $code = strtolower(substr(is_scalar($locale) ? (string) $locale : '', 0, 2));
+        return in_array($code, self::LANGUAGES, true) ? $code : '';
+    }
+
     public static function catalog()
     {
         if (self::$catalog !== null) {
@@ -23,7 +55,7 @@ final class MetisBot_AI_Admin_Localization
         }
 
         $strings = self::base_strings();
-        foreach (array(self::ui_strings_v180(), self::ui_strings_v190(), self::ui_strings_v193()) as $overrides) {
+        foreach (array(self::ui_strings_v180(), self::ui_strings_v190(), self::ui_strings_v193(), self::ui_strings_v199()) as $overrides) {
             foreach (array('en', 'fa', 'fr') as $language) {
                 if (!isset($strings[$language]) || !is_array($strings[$language])) {
                     $strings[$language] = array();
@@ -34,9 +66,18 @@ final class MetisBot_AI_Admin_Localization
             }
         }
 
+        foreach (self::LANGUAGES as $language) {
+            if (!isset($strings[$language]) || !is_array($strings[$language])) {
+                $strings[$language] = array();
+            }
+            $pack = self::load_pack($language);
+            if (!empty($pack)) {
+                $strings[$language] = array_replace($strings[$language], $pack);
+            }
+        }
+
         self::$catalog = $strings;
-        return self::$catalog;
-    }
+        return self::$catalog;    }
 
     private static function base_strings()
     {
@@ -720,7 +761,7 @@ final class MetisBot_AI_Admin_Localization
                 'technical_id' => 'Technical ID',
                 'attempts_label' => 'Attempts',
                 'milliseconds' => 'ms',
-                'sync_explanation' => 'Accepted means TopShippingAI received the request. Final AI processing can be reviewed in the MetisBot panel.',
+                'sync_explanation' => 'Accepted means MetisBot received the request. Final AI processing can be reviewed in the MetisBot panel.',
                 'queue_summary' => 'Queue summary',
                 'sync_filter_help' => 'A newer change replaces an older waiting event for the same product, post, or taxonomy.',
                 'no_queue_items' => 'There are no items waiting or failed.',
@@ -858,7 +899,7 @@ final class MetisBot_AI_Admin_Localization
                 'technical_id' => 'شناسه فنی',
                 'attempts_label' => 'تعداد تلاش',
                 'milliseconds' => 'میلی‌ثانیه',
-                'sync_explanation' => 'وضعیت «پذیرفته‌شده» یعنی TopShippingAI درخواست را دریافت کرده است. نتیجه پردازش نهایی AI در پنل MetisBot قابل مشاهده است.',
+                'sync_explanation' => 'وضعیت «پذیرفته‌شده» یعنی MetisBot درخواست را دریافت کرده است. نتیجه پردازش نهایی AI در پنل MetisBot قابل مشاهده است.',
                 'queue_summary' => 'خلاصه صف',
                 'sync_filter_help' => 'اگر همان محصول، نوشته یا دسته پیش از ارسال دوباره تغییر کند، آخرین وضعیت جایگزین رویداد قدیمی داخل صف می‌شود.',
                 'no_queue_items' => 'هیچ موردی در انتظار ارسال یا دارای خطا نیست.',
@@ -1129,7 +1170,7 @@ final class MetisBot_AI_Admin_Localization
                 'item_title' => 'Élément',
                 'technical_id' => 'ID technique',
                 'attempts_label' => 'Tentatives',
-                'sync_explanation' => 'Accepté signifie que TopShippingAI a reçu la requête. Le traitement final de l’IA est visible dans le panneau MetisBot.',
+                'sync_explanation' => 'Accepté signifie que MetisBot a reçu la requête. Le traitement final de l’IA est visible dans le panneau MetisBot.',
                 'queue_summary' => 'Résumé de la file',
                 'sync_filter_help' => 'Un nouveau changement remplace l’ancien événement en attente du même produit, article ou taxonomie.',
                 'no_queue_items' => 'Aucun élément n’est en attente ou en échec.',
@@ -1278,6 +1319,80 @@ final class MetisBot_AI_Admin_Localization
         );
 
     }
+    /**
+     * A language pack file returns array(key => text). Only keys that exist in English and
+     * only scalar values are accepted, so a damaged pack can never add or break a string.
+     */
+    private static function load_pack($language)
+    {
+        if (!in_array($language, self::LANGUAGES, true) || $language === 'en') {
+            return array();
+        }
+        $file = __DIR__ . '/languages/strings-' . $language . '.php';
+        if (!is_readable($file)) {
+            return array();
+        }
+        $pack = include $file;
+        if (!is_array($pack)) {
+            return array();
+        }
+        $clean = array();
+        foreach ($pack as $key => $text) {
+            if (is_string($key) && is_string($text) && $text !== '') {
+                $clean[$key] = $text;
+            }
+        }
+        return $clean;
+    }
+
+    private static function ui_strings_v199()
+    {
+        return array(
+            'en' => array(
+                'pairing_next_steps' => 'Next, turn on "Send WordPress content" in the WordPress content tab and "Automatic synchronization" in the Synchronization tab.',
+                'pairing_error_pairing_closed' => 'Connecting WordPress sites is not open on MetisBot right now. Please try again later.',
+                'pairing_error_code_invalid' => 'This pairing code is not valid. Copy it again from the WordPress connection in your MetisBot panel.',
+                'pairing_error_code_used' => 'This pairing code was already used or has expired. Create a new code in your MetisBot panel.',
+                'pairing_error_rate_limited' => 'Too many pairing attempts.',
+                'pairing_error_bot_not_ready' => 'The chatbot of this connection is not ready, or you no longer manage it. Check the connection in your MetisBot panel.',
+                'pairing_error_platform_busy' => 'MetisBot could not finish the pairing right now.',
+                'pairing_error_payload' => 'MetisBot answered without the connection details. Create a new pairing code and try again.',
+                'pairing_retry_after_minutes' => 'Try again in %d minute(s).',
+                'dev_origin_active' => 'Local development address in use: %s. This site does not talk to metisbot.ir.',
+                'platform_fixed_note' => 'Platform: %s',
+                'language_native_note' => 'Each language is shown in its own script.',
+            ),
+            'fa' => array(
+                'pairing_next_steps' => 'حالا «ارسال محتوای وردپرس» را در بخش محتوای وردپرس و «فعال‌سازی همگام‌سازی خودکار» را در بخش همگام‌سازی روشن کنید.',
+                'pairing_error_pairing_closed' => 'اتصال سایت‌های وردپرسی فعلاً در MetisBot باز نیست. کمی بعد دوباره امتحان کنید.',
+                'pairing_error_code_invalid' => 'این کد اتصال معتبر نیست. کد را دوباره از اتصال وردپرس در پنل MetisBot کپی کنید.',
+                'pairing_error_code_used' => 'این کد اتصال قبلاً استفاده شده یا منقضی شده است. در پنل MetisBot کد تازه بسازید.',
+                'pairing_error_rate_limited' => 'تعداد تلاش‌های اتصال زیاد بود.',
+                'pairing_error_bot_not_ready' => 'دستیار این اتصال آماده نیست یا دیگر مدیریت آن با شما نیست. اتصال را در پنل MetisBot بررسی کنید.',
+                'pairing_error_platform_busy' => 'MetisBot الان نتوانست اتصال را کامل کند.',
+                'pairing_error_payload' => 'پاسخ MetisBot اطلاعات اتصال را نداشت. یک کد اتصال تازه بسازید و دوباره امتحان کنید.',
+                'pairing_retry_after_minutes' => '%d دقیقه دیگر دوباره امتحان کنید.',
+                'dev_origin_active' => 'نشانی محلی توسعه فعال است: %s. این سایت با metisbot.ir ارتباط ندارد.',
+                'platform_fixed_note' => 'پلتفرم: %s',
+                'language_native_note' => 'نام هر زبان با خط خود همان زبان نوشته شده است.',
+            ),
+            'fr' => array(
+                'pairing_next_steps' => 'Activez ensuite « Envoyer le contenu WordPress » dans l’onglet Contenu WordPress et « Synchronisation automatique » dans l’onglet Synchronisation.',
+                'pairing_error_pairing_closed' => 'La connexion des sites WordPress n’est pas ouverte sur MetisBot pour le moment. Réessayez plus tard.',
+                'pairing_error_code_invalid' => 'Ce code d’appairage n’est pas valide. Copiez-le à nouveau depuis la connexion WordPress de votre panneau MetisBot.',
+                'pairing_error_code_used' => 'Ce code d’appairage a déjà été utilisé ou a expiré. Créez un nouveau code dans votre panneau MetisBot.',
+                'pairing_error_rate_limited' => 'Trop de tentatives d’appairage.',
+                'pairing_error_bot_not_ready' => 'Le chatbot de cette connexion n’est pas prêt, ou vous ne le gérez plus. Vérifiez la connexion dans votre panneau MetisBot.',
+                'pairing_error_platform_busy' => 'MetisBot n’a pas pu terminer l’appairage pour le moment.',
+                'pairing_error_payload' => 'MetisBot a répondu sans les informations de connexion. Créez un nouveau code d’appairage et réessayez.',
+                'pairing_retry_after_minutes' => 'Réessayez dans %d minute(s).',
+                'dev_origin_active' => 'Adresse de développement locale utilisée : %s. Ce site ne communique pas avec metisbot.ir.',
+                'platform_fixed_note' => 'Plateforme : %s',
+                'language_native_note' => 'Chaque langue est affichée dans sa propre écriture.',
+            ),
+        );
+    }
+
     private static function ui_strings_v193()
     {
         return array(

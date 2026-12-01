@@ -239,8 +239,8 @@ test_case('build integrity rejects non-scalar expected file hashes warning-free'
 
 test_case('build integrity current rejects corrupt persisted db version without leaking Array text', function () {
     crd_reset();
-    metisbot_test_set_owned(MetisBot_AI_Build_Integrity::DB_VERSION_OPTION, array('1.9.8'), false);
-    list($state, $noise) = crd_capture(function () { return MetisBot_AI_Build_Integrity::current('1.9.8'); });
+    metisbot_test_set_owned(MetisBot_AI_Build_Integrity::DB_VERSION_OPTION, array('2.0.0'), false);
+    list($state, $noise) = crd_capture(function () { return MetisBot_AI_Build_Integrity::current('2.0.0'); });
     assert_count(0, $noise);
     assert_false($state['versionsMatch']);
     assert_same('—', $state['databaseVersion']);

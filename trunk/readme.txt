@@ -2,15 +2,15 @@
 Contributors: metisbot
 Tags: chatbot, ai, support, woocommerce, products
 Requires at least: 6.2
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 1.9.8
+Stable tag: 2.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Load the MetisBot chat widget and synchronize WordPress content or WooCommerce catalog data only when the active MetisBot plan includes the corresponding capability.
+Add the MetisBot AI chat assistant to your site and keep its knowledge in sync with your posts, pages and WooCommerce products.
 
 == Description ==
 
@@ -22,7 +22,8 @@ Main features:
 
 * Chat widget loader for public pages.
 * Setup wizard for connecting the site to MetisBot.
-* Triple-gated synchronization of published WordPress posts, pages, public custom post types, and public taxonomies: active plan, TopShippingAI panel policy, and local WordPress switches.
+* Triple-gated synchronization of published WordPress posts, pages, public custom post types, and public taxonomies: active plan, MetisBot panel policy, and local WordPress switches. Password-protected posts are never sent.
+* Readable content for the assistant: block-editor markup and shortcode tags are removed, and Elementor pages are read from their builder data.
 * Optional WooCommerce product update webhooks when WooCommerce is active and the plan includes WooCommerce Basic.
 * WooCommerce Pro gating for variations, attributes, and product relations.
 * Server-issued capability lease with fail-closed behavior after expiry.
@@ -37,8 +38,8 @@ Main features:
 * Failed-delivery management with per-item and bulk manual retry that reuses the existing queue record instead of creating duplicate events.
 * Circuit breaker for transient network, HTTP 408/429, and server 5xx failures with bounded cooldown and half-open recovery probes.
 * Health check and diagnostic report for support.
-* Cron help for cPanel, DirectAdmin, VPS, and PHP-only hosting panels.
-* Admin interface in English, Persian, and French.
+* Cron help for cPanel, DirectAdmin, VPS, and PHP-only hosting panels (using WordPress core's wp-cron.php).
+* Admin interface in the eight MetisBot languages: English, Persian, Arabic, German, French, Spanish, Dutch and Turkish. Persian and Arabic use a right-to-left layout.
 * WooCommerce HPOS compatibility declaration when WooCommerce is installed.
 
 == Installation ==
@@ -89,7 +90,23 @@ Yes. The plugin declares compatibility with WooCommerce custom order tables. Pro
 
 = What languages are available in the admin area? =
 
-English, Persian, and French resources remain packaged. When the WordPress administration locale is Persian, the MetisBot manager interface always uses the built-in Persian UI so stale language selections cannot force an incomplete mixed-language screen.
+English, Persian, Arabic, German, French, Spanish, Dutch and Turkish, the same languages the MetisBot platform offers. By default the plugin follows the WordPress administration language; you can also choose a language in the Language tab. When the WordPress administration locale is Persian, the manager interface always uses Persian.
+
+== External services ==
+
+This plugin connects your site to the MetisBot platform at https://metisbot.ir, run by MetisBot. The platform runs the chat assistant and stores the knowledge it answers from, so the plugin does not work without it. Nothing is sent before an administrator enters a pairing code.
+
+What is sent, and when:
+
+* Pairing (once, when an administrator enters a pairing code): the code, the site address and REST address, and the plugin, WordPress, PHP and WooCommerce versions.
+* Chat widget (on every public page while the widget is on): visitors' browsers load the widget from metisbot.ir with the assistant's public key. Messages that visitors type in the chat are sent to MetisBot.
+* Content synchronization (only when the plan includes it and an administrator turns it on): the title, address, excerpt, text and categories/tags of published public posts, pages and public custom post types, sent when they are published, changed or removed. Password-protected posts are never sent.
+* Product synchronization (WooCommerce only, when the plan includes it and an administrator turns it on): product name, description, SKU, price, stock, image addresses, categories, attributes, variations and related products.
+* Order status (WooCommerce only, when the plan includes order tracking): MetisBot asks the site for an order's status after the customer's order number and email or phone number match. Addresses are never shared.
+* Health reports and technical logs (every few minutes while connected): plugin, WordPress and PHP versions, check results and queue counts. Keys and tokens are removed before sending.
+
+MetisBot terms of use: https://metisbot.ir/terms
+MetisBot privacy policy: https://metisbot.ir/Home/Privacy
 
 == Privacy ==
 
@@ -107,6 +124,15 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 
 == Changelog ==
 
+= 2.0.0 =
+* Connection: pairing and signed requests follow the current MetisBot platform contract (pairing exchange, connector token, integration id header). Earlier versions can no longer pair.
+* Fixed: on MySQL/MariaDB, logs, the initial synchronization and diagnostics were never saved, and queued updates were claimed but never sent.
+* Content: pages and posts without categories are learned; password-protected posts are never sent and are removed when protected; block markup and shortcode tags are removed; Elementor pages are read from their builder data.
+* Platform plan or subscription answers are shown as plan limits, not as authentication failures; a retried update is recognised as a duplicate.
+* Clear pairing messages: pairing closed, wrong or used code, assistant not ready, too many attempts.
+* Removed the manual connection key and the "regenerate token" switch: the platform issues the token at pairing.
+* Removed cron-runner.php; PHP-only hosting panels can run WordPress core's wp-cron.php.
+* Admin interface in eight languages: English, Persian, Arabic, German, French, Spanish, Dutch and Turkish.
 = 1.9.8 =
 * Fixed free-form log/diagnostic credential redaction so key/value forms such as token=..., api_key:..., password=..., secret=..., and authorization=... cannot survive sanitization.
 * Removed durable database logging for unauthenticated REST token failures to prevent public request probing from becoming database write amplification; invalid credentials still fail closed with HTTP 401.
@@ -263,6 +289,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Required to connect to MetisBot. Fixes synchronization on MySQL/MariaDB and adds five admin languages. After updating, pair the site again with a new code from your MetisBot panel.
 
 = 1.8.3 =
 Recommended for Persian WordPress administration. The platform address is fixed to metisbot.ir, manager-facing configuration is simpler, and Persian dates/diagnostics are clearer.

@@ -22,11 +22,11 @@ test_case('setup pairing form contains only pairing input and no integration tok
     assert_contains('name="metisbot_ai[pairing_code]"',$pairing);
 });
 
-test_case('WooCommerce technical token is readonly and regenerate requires explicit confirmation control',function(){
-    $c=afs_reset(array('setup_completed'=>'1','integration_token'=>'TOKEN-READONLY-123'));
-    $o=invoke_private($c,'get_options');ob_start();invoke_private($c,'render_woocommerce_tab',array($o));$html=ob_get_clean();
-    assert_contains('id="metisbot-token"',$html);assert_contains('readonly',$html);assert_not_contains('name="metisbot_ai[integration_token]"',$html);
-    assert_contains('name="metisbot_ai[regenerate_token]"',$html);assert_contains('data-metisbot-confirm=',$html);
+test_case('connector credentials are readonly platform state: admin screens never show the token or a regenerate switch',function(){
+    $c=afs_reset(array('setup_completed'=>'1','integration_token'=>'TOKEN-NEVER-SHOWN-123'));
+    $o=invoke_private($c,'get_options');
+    foreach(array('render_woocommerce_tab','render_setup_tab') as $tab){ob_start();invoke_private($c,$tab,array($o));$html=ob_get_clean();
+        assert_not_contains('TOKEN-NEVER-SHOWN-123',$html);assert_not_contains('metisbot-token',$html);assert_not_contains('metisbot-manual-key',$html);assert_not_contains('regenerate_token',$html);assert_not_contains('metisbot:',$html);}
 });
 
 test_case('failed queue retry forms carry immutable row id plus nonce and webhooks return tab',function(){

@@ -184,7 +184,7 @@ test_case('public platform circuit diagnostics lock integrity inventories are ex
       'MetisBot_AI_Runtime_Diagnostics'=>array('increment','record_worker','record_transport','record_connection','snapshot','reset','flush'),
       'MetisBot_AI_Lock'=>array('acquire','renew','release','delete_all','last_failure_was_db_error'),
       'MetisBot_AI_Build_Integrity'=>array('current','evaluate','read_plugin_version'),
-      'MetisBot_AI_Admin_Localization'=>array('catalog'),
+      'MetisBot_AI_Admin_Localization'=>array('language_for_locale','catalog'),
     );
     foreach($expected as $class=>$want){$got=array();$rc=new ReflectionClass($class);foreach($rc->getMethods(ReflectionMethod::IS_PUBLIC) as $m)if($m->getDeclaringClass()->getName()===$class)$got[]=$m->getName();sort($want);sort($got);assert_same($want,$got,$class);}
 });

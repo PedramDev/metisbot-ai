@@ -60,10 +60,10 @@ test_case('every literal hook shortcode and REST registration has a test referen
 });
 
 test_case('all executable distribution PHP surfaces are included in regression scope', function () use ($pluginRoot) {
-    $expected=array('metisbot-ai.php','cron-runner.php','uninstall.php');
+    $expected=array('metisbot-ai.php','uninstall.php');
     foreach(glob($pluginRoot.'/includes/*.php') ?: array() as $f)$expected[]='includes/'.basename($f);
     sort($expected);
-    $covered=array('metisbot-ai.php','cron-runner.php','uninstall.php');
+    $covered=array('metisbot-ai.php','uninstall.php');
     foreach(glob($pluginRoot.'/includes/*.php') ?: array() as $f)$covered[]='includes/'.basename($f);
     sort($covered);
     assert_same($expected,$covered);

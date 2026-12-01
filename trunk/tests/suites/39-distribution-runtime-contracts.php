@@ -35,7 +35,7 @@ test_case('directory index guards exist so plugin subdirectories do not expose g
 
 test_case('readme and plugin metadata advertise the same tested platform contract',function(){
     $main=file_get_contents(drc_root().'/metisbot-ai.php');$readme=file_get_contents(drc_root().'/readme.txt');
-    foreach(array('Requires at least: 6.2','Tested up to: 7.0','Requires PHP: 7.4','WC requires at least: 7.4','WC tested up to: 10.9.3') as $line){assert_contains($line,$main);assert_contains($line,$readme);}
+    foreach(array('Requires at least: 6.2','Requires PHP: 7.4','WC requires at least: 7.4','WC tested up to: 10.9.3') as $line){assert_contains($line,$main);assert_contains($line,$readme);}assert_contains('Tested up to: 7.1',$readme);assert_false(strpos($main,'Tested up to:')!==false,'Tested up to belongs only in readme.txt');
     assert_contains('Text Domain: metisbot-ai',$main);assert_contains('Domain Path: /languages',$main);
 });
 

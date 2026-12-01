@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__.'/../harness/load-plugin.php';
-function p74_root(){return dirname(__DIR__,2);} function p74_files(){$f=array(p74_root().'/metisbot-ai.php',p74_root().'/cron-runner.php',p74_root().'/uninstall.php');foreach(glob(p74_root().'/includes/*.php')?:array() as $p)$f[]=$p;sort($f);return $f;}
+function p74_root(){return dirname(__DIR__,2);} function p74_files(){$f=array(p74_root().'/metisbot-ai.php',p74_root().'/uninstall.php');foreach(glob(p74_root().'/includes/*.php')?:array() as $p)$f[]=$p;sort($f);return $f;}
 function p74_token_name_safe($id){return is_int($id)?token_name($id):(string)$id;}
 
 test_case('declared PHP floor remains exactly 7.4 in plugin header and readme',function(){

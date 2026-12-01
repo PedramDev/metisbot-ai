@@ -131,12 +131,7 @@ final class MetisBot_AI_Build_Integrity
             }
         }
 
-        $handle = fopen($plugin_file, 'rb');
-        if (!$handle) {
-            return '';
-        }
-        $header = fread($handle, 8192);
-        fclose($handle);
+        $header = is_readable($plugin_file) ? file_get_contents($plugin_file, false, null, 0, 8192) : false; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local plugin header read; get_file_data() is unavailable this early.
         if (!is_string($header)) {
             return '';
         }

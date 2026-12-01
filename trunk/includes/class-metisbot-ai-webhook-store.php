@@ -588,6 +588,7 @@ final class MetisBot_AI_Webhook_Store
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic latest-wins upsert prevents concurrent requests from losing the newest object state.
         self::clear_db_error();
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
         $result = $wpdb->query($wpdb->prepare(
             $sql,
             absint($row['event_cursor']),
@@ -601,6 +602,7 @@ final class MetisBot_AI_Webhook_Store
             (string) $row['created_at_gmt'],
             (string) $row['updated_at_gmt']
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
         if ($result === false || self::db_error_present()) {
             self::record_db_failure('queue-upsert');
@@ -1066,7 +1068,7 @@ final class MetisBot_AI_Webhook_Store
         } elseif ($platform_drop_reason === 'feature_not_in_plan') {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because the active platform plan does not allow this event.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } elseif ($platform_drop_reason === 'connector_policy_disabled') {
-            self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because this event is disabled in the TopShippingAI connector panel.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
+            self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because this event is disabled in the MetisBot connector panel.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } elseif ($platform_drop_reason === 'integration_disabled') {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'warning', 'Webhook was dropped because the integration is disabled on the platform.', isset($result['status']) ? $result['status'] : null, $attempt, array('platform_drop_reason' => $platform_drop_reason));
         } else {
@@ -1685,7 +1687,9 @@ final class MetisBot_AI_Webhook_Store
                     $sql = "SELECT CONCAT('wordpress_content:',p.ID) object_key,'wordpress_content' object_type,p.ID object_id,p.post_type subtype,0 last_cursor,'' last_event_name,'not_queued' status,'' last_checksum,NULL queued_at_gmt,NULL sent_at_gmt,NULL failed_at_gmt,p.post_modified_gmt updated_at_gmt,'Never queued for synchronization.' last_error FROM {$wpdb->posts} p LEFT JOIN " . self::sync_table() . " s ON s.object_key=CONCAT('wordpress_content:',p.ID) WHERE p.post_type IN ($placeholders) AND p.post_status='publish' AND s.object_key IS NULL ORDER BY p.ID DESC LIMIT %d";
                     $args = array_values($post_types); $args[] = $remaining;
                     self::clear_db_error();
+                    // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
                     $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
+                    // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                     if ($never === false || self::db_error_present() || !is_array($never)) {
                         self::record_db_failure('unsynced-content-never-read');
                         $never = array();
@@ -1719,7 +1723,9 @@ final class MetisBot_AI_Webhook_Store
                     $args = $taxonomies;
                     $args[] = $remaining;
                     self::clear_db_error();
+                    // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
                     $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
+                    // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                     if ($never === false || self::db_error_present() || !is_array($never)) {
                         self::record_db_failure('unsynced-taxonomy-never-read');
                         $never = array();
@@ -1741,7 +1747,9 @@ final class MetisBot_AI_Webhook_Store
                 $sql = "SELECT CONCAT(IF(p.post_type='product_variation','variation:','product:'),p.ID) object_key,IF(p.post_type='product_variation','variation','product') object_type,p.ID object_id,p.post_type subtype,0 last_cursor,'' last_event_name,'not_queued' status,'' last_checksum,NULL queued_at_gmt,NULL sent_at_gmt,NULL failed_at_gmt,p.post_modified_gmt updated_at_gmt,'Never queued for synchronization.' last_error FROM {$wpdb->posts} p LEFT JOIN " . self::sync_table() . " s ON s.object_key=CONCAT(IF(p.post_type='product_variation','variation:','product:'),p.ID) WHERE p.post_type IN ($type_placeholders) AND p.post_status IN ($status_placeholders) AND s.object_key IS NULL ORDER BY p.ID DESC LIMIT %d";
                 $args = array_merge($post_types, $post_statuses, array($remaining));
                 self::clear_db_error();
+                // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
                 $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
+                // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                 if ($never === false || self::db_error_present() || !is_array($never)) {
                     self::record_db_failure('unsynced-product-never-read');
                     $never = array();
@@ -1788,7 +1796,9 @@ final class MetisBot_AI_Webhook_Store
         $failed = in_array($status, array('failed','dropped'), true) ? $now : null;
         $sql = "INSERT INTO {$table} (object_key,object_type,object_id,subtype,last_cursor,last_event_name,status,last_checksum,queued_at_gmt,sent_at_gmt,failed_at_gmt,updated_at_gmt,last_error) VALUES (%s,%s,%d,%s,%d,%s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,%s) ON DUPLICATE KEY UPDATE object_type=VALUES(object_type),object_id=VALUES(object_id),subtype=VALUES(subtype),last_cursor=VALUES(last_cursor),last_event_name=VALUES(last_event_name),status=VALUES(status),last_checksum=VALUES(last_checksum),queued_at_gmt=VALUES(queued_at_gmt),sent_at_gmt=VALUES(sent_at_gmt),failed_at_gmt=VALUES(failed_at_gmt),updated_at_gmt=VALUES(updated_at_gmt),last_error=VALUES(last_error)";
         self::clear_db_error();
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
         $result = $wpdb->query($wpdb->prepare($sql, $object_key, $object_type, absint($object_id), $subtype, absint($cursor), self::sanitize_event_name($event_name), $status, $checksum, $queued, $sent, $failed, $now, $error));
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
         if ($result === false || self::db_error_present()) {
             self::record_db_failure('sync-upsert');
             return false;

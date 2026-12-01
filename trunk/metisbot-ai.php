@@ -1,12 +1,11 @@
 <?php
 /**
  * Plugin Name: MetisBot AI Connector
- * Plugin URI: https://metisbot.ai/
- * Description: Connects WordPress content and WooCommerce catalog data to MetisBot according to capabilities issued by the active TopShippingAI price plan.
- * Version: 1.9.8
+ * Plugin URI: https://metisbot.ir/
+ * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
+ * Version: 2.0.0
  * Author: MetisBot
  * Requires at least: 6.2
- * Tested up to: 7.0
  * Requires PHP: 7.4
  * WC requires at least: 7.4
  * WC tested up to: 10.9.3
@@ -23,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '1.9.8');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.0.0');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -49,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '1.9.8';
+    const VERSION = '2.0.0';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -127,9 +126,13 @@ final class MetisBot_AI_Connector
         add_action(self::WEBHOOK_CLEANUP_HOOK, array($this, 'cleanup_webhook_logs'));
     }
 
+    /**
+     * Kept for the init hook contract. Admin text comes from the built-in language packs
+     * (MetisBot_AI_Admin_Localization), and WordPress loads any translation of the plugin
+     * header itself, so there is no gettext catalog to load (WordPress 4.6+).
+     */
     public function load_textdomain()
     {
-        load_plugin_textdomain('metisbot-ai', false, dirname(plugin_basename(__FILE__)) . '/languages');
     }
 
     /**
@@ -1062,24 +1065,36 @@ final class MetisBot_AI_Connector
         $options = $options ? $options : $this->get_options();
         $language = isset($options['ui_language']) && is_scalar($options['ui_language']) ? (string) $options['ui_language'] : 'auto';
         $locale = function_exists('determine_locale') ? determine_locale() : get_locale();
-        $locale = strtolower((string) $locale);
+        $supported = self::admin_languages();
 
-        // A Persian WordPress administration must always receive the complete
-        // built-in Persian manager UI. The manual selector remains available
-        // for non-Persian sites until the other language packs are revisited.
-        if (strpos($locale, 'fa') === 0) {
+        // A Persian WordPress administration always receives the complete built-in
+        // Persian manager UI.
+        if (strpos(strtolower((string) $locale), 'fa') === 0) {
             return 'fa';
         }
 
-        if (in_array($language, array('fa', 'en', 'fr'), true)) {
+        if (in_array($language, $supported, true)) {
             return $language;
         }
 
-        if (strpos($locale, 'fr') === 0) {
-            return 'fr';
-        }
+        $from_locale = class_exists('MetisBot_AI_Admin_Localization')
+            ? MetisBot_AI_Admin_Localization::language_for_locale($locale)
+            : '';
+        return $from_locale !== '' ? $from_locale : 'en';
+    }
 
-        return 'en';
+    /** Admin languages the connector offers (the MetisBot platform languages). */
+    private static function admin_languages()
+    {
+        return class_exists('MetisBot_AI_Admin_Localization')
+            ? MetisBot_AI_Admin_Localization::LANGUAGES
+            : array('en', 'fa');
+    }
+
+    private function is_rtl_language($language)
+    {
+        $rtl = class_exists('MetisBot_AI_Admin_Localization') ? MetisBot_AI_Admin_Localization::RTL_LANGUAGES : array('fa');
+        return in_array($language, $rtl, true);
     }
 
     private function t($key, $args = array())
@@ -1090,16 +1105,6 @@ final class MetisBot_AI_Connector
 
         $lang = $this->current_language();
         $text = isset($strings[$lang][$key]) ? $strings[$lang][$key] : (isset($strings['en'][$key]) ? $strings['en'][$key] : $key);
-        $options = $this->get_options();
-        $requested_language = isset($options['ui_language']) && is_scalar($options['ui_language']) ? (string) $options['ui_language'] : 'auto';
-        if ($requested_language === 'auto' && $lang !== 'fa' && isset($strings['en'][$key])) {
-            $translated = translate($strings['en'][$key], 'metisbot-ai');
-            // Keep the complete built-in language pack when a compiled catalog is
-            // missing or older than this plugin version.
-            if ($lang === 'en' || $translated !== $strings['en'][$key]) {
-                $text = $translated;
-            }
-        }
         $text = apply_filters('metisbot_ai_translation', $text, $key, $lang);
 
         if (!empty($args)) {
@@ -1240,7 +1245,7 @@ final class MetisBot_AI_Connector
 
         if ($tab === 'language') {
             $language = sanitize_key((string) $scalar('ui_language', 'auto'));
-            $output['ui_language'] = in_array($language, array('auto', 'en', 'fa', 'fr'), true) ? $language : 'auto';
+            $output['ui_language'] = in_array($language, array_merge(array('auto'), self::admin_languages()), true) ? $language : 'auto';
         }
 
         if (empty($output['integration_token'])) {
@@ -1386,6 +1391,12 @@ final class MetisBot_AI_Connector
                     $redirect_args['tab'] = 'health';
                 } else {
                     $redirect_args['pairing_failed'] = '1';
+                    $redirect_args['pairing_error'] = isset($result['remote_error']) && is_scalar($result['remote_error'])
+                        ? sanitize_key((string) $result['remote_error'])
+                        : (isset($result['error']) && $result['error'] === 'invalid_pairing_payload' ? 'payload' : '');
+                    if (!empty($result['retry_after'])) {
+                        $redirect_args['retry_minutes'] = (string) max(1, (int) ceil(absint($result['retry_after']) / 60));
+                    }
                     if (isset($result['error']) && $result['error'] === 'config_persistence_failed') {
                         $redirect_args['persistence_failed'] = '1';
                     }
@@ -1448,9 +1459,11 @@ final class MetisBot_AI_Connector
     {
         $key = (string) $key;
         $value = filter_input(INPUT_GET, $key, FILTER_UNSAFE_RAW);
+        // phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only display flags set by this plugin's own redirects; no state changes.
         if (!is_string($value) && isset($_GET[$key]) && is_scalar($_GET[$key])) {
-            $value = wp_unslash((string) $_GET[$key]);
+            $value = sanitize_text_field(wp_unslash((string) $_GET[$key]));
         }
+        // phpcs:enable WordPress.Security.NonceVerification.Recommended
         if (!is_string($value)) {
             return '';
         }
@@ -1467,6 +1480,11 @@ final class MetisBot_AI_Connector
         $build_integrity = class_exists('MetisBot_AI_Build_Integrity') ? MetisBot_AI_Build_Integrity::current(self::VERSION) : array('allMatch' => false);
         if (empty($build_integrity['allMatch'])) {
             echo '<div class="notice notice-error"><p><strong>' . esc_html($this->t('build_integrity_bad')) . '</strong> ' . esc_html($this->t('build_integrity_reload')) . '</p></div>';
+        }
+
+        $dev_origin = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::dev_origin() : '';
+        if ($dev_origin !== '') {
+            echo '<div class="notice notice-warning"><p>' . esc_html($this->t('dev_origin_active', array($dev_origin))) . '</p></div>';
         }
 
         if ('1' === $this->get_admin_query_arg('updated')) {
@@ -1498,10 +1516,10 @@ final class MetisBot_AI_Connector
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('test_log_sent')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_success')) {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . '</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->t('pairing_next_steps')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_failed')) {
-            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->t('pairing_failed')) . '</p></div>';
+            echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->pairing_failure_message($this->get_admin_query_arg('pairing_error'), $this->get_admin_query_arg('retry_minutes'))) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('retry_success')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('retry_success')) . '</p></div>';
@@ -1936,7 +1954,7 @@ final class MetisBot_AI_Connector
         $options = $this->get_options();
         $requested_tab = $this->get_admin_query_arg('tab');
         $tab = $this->sanitize_tab($requested_tab !== '' ? $requested_tab : ($options['setup_completed'] === '1' ? 'dashboard' : 'setup'));
-        $is_rtl = $this->current_language($options) === 'fa';
+        $is_rtl = $this->is_rtl_language($this->current_language($options));
         $woo_active = $this->is_woocommerce_active();
         $connection = $this->get_connection_ui_state($options);
         ?>
@@ -2107,7 +2125,6 @@ final class MetisBot_AI_Connector
 
     private function render_setup_tab($options)
     {
-        $manual_key = 'metisbot:' . $options['integration_token'];
         $health_url = rest_url('metisbot/v1/health');
         $products_url = rest_url('metisbot/v1/products');
         $connection = $this->get_connection_ui_state($options);
@@ -2145,8 +2162,6 @@ final class MetisBot_AI_Connector
         <details class="mb-card mb-advanced">
             <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>
             <p><?php echo esc_html($this->t('advanced_settings_desc')); ?></p>
-            <p><strong><?php echo esc_html($this->t('dotnet_key')); ?></strong></p>
-            <div class="mb-actions"><input id="metisbot-manual-key" type="text" class="large-text code" readonly value="<?php echo esc_attr($manual_key); ?>" /><button type="button" class="button" data-metisbot-copy="#metisbot-manual-key" data-copied-label="<?php echo esc_attr($this->t('copy_done')); ?>"><?php echo esc_html($this->t('copy')); ?></button></div>
             <p class="mb-small mb-muted"><?php echo esc_html($this->t('health_endpoint_short')); ?>: <code><?php echo esc_html($health_url); ?></code><br /><?php echo esc_html($this->t('products_endpoint_short')); ?>: <code><?php echo esc_html($products_url); ?></code></p>
         </details>
         <?php $this->render_help_box(array('help_connection_1', 'help_connection_2')); ?>
@@ -2254,7 +2269,6 @@ final class MetisBot_AI_Connector
         $single_endpoint = rest_url('metisbot/v1/products/{id}');
         $status_endpoint = rest_url('metisbot/v1/status');
         $health_endpoint = rest_url('metisbot/v1/health');
-        $dotnet_key = 'metisbot:' . $options['integration_token'];
         $product_state = $this->get_feature_gate_state('woocommerce_products', $options);
         $woo_allowed = $product_state['plan'] && $product_state['panel'] && $this->is_woocommerce_active();
         $this->open_form('woocommerce');
@@ -2269,8 +2283,6 @@ final class MetisBot_AI_Connector
                 <summary><?php echo esc_html($this->t('advanced_settings')); ?></summary>
                 <p class="mb-inline-notice warning"><?php echo esc_html($this->t('security_warning')); ?></p>
                 <table class="form-table" role="presentation">
-                    <tr><th scope="row"><?php echo esc_html($this->t('integration_token')); ?></th><td><input id="metisbot-token" type="text" class="large-text code" value="<?php echo esc_attr($options['integration_token']); ?>" readonly /><p><label><input data-metisbot-confirm="<?php echo esc_attr($this->t('regenerate_confirm')); ?>" type="checkbox" name="metisbot_ai[regenerate_token]" value="1" /> <?php echo esc_html($this->t('regenerate_token')); ?></label></p></td></tr>
-                    <tr><th scope="row"><?php echo esc_html($this->t('dotnet_key')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_attr($dotnet_key); ?>" readonly /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('products_endpoint')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_url($products_endpoint); ?>" readonly /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('single_product_endpoint')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_url($single_endpoint); ?>" readonly /></td></tr>
                     <tr><th scope="row"><?php echo esc_html($this->t('status_endpoint')); ?></th><td><input type="text" class="large-text code" value="<?php echo esc_url($status_endpoint); ?>" readonly /></td></tr>
@@ -2550,7 +2562,7 @@ final class MetisBot_AI_Connector
         }
         ?>
         <div class="mb-card">
-            <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('system_status_heading')); ?></h2><p><?php echo esc_html($this->t('system_status_desc')); ?></p></div><span class="mb-small mb-muted"><?php echo esc_html($this->t('platform_fixed_note')); ?></span></div>
+            <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('system_status_heading')); ?></h2><p><?php echo esc_html($this->t('system_status_desc')); ?></p></div><span class="mb-small mb-muted"><?php echo esc_html($this->t('platform_fixed_note', array(class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::origin() : 'https://metisbot.ir'))); ?></span></div>
             <?php if (!empty($actions)): ?><div class="mb-inline-notice warning"><strong><?php echo esc_html($this->t('action_required')); ?>:</strong><ul><?php foreach (array_unique($actions) as $action): ?><li><?php echo esc_html($action); ?></li><?php endforeach; ?></ul></div><?php endif; ?>
             <div class="mb-grid">
                 <div class="mb-card mb-stat mb-col-4"><div class="mb-stat-label"><?php echo esc_html($this->t('connection_auth_status')); ?></div><div><span class="mb-badge <?php echo esc_attr($connection_view[1]); ?>"><?php echo esc_html($this->t($connection_view[0])); ?></span></div><div class="mb-stat-meta"><?php echo esc_html($this->t('last_verified') . ': ' . (!empty($connection['checkedAtGmt']) ? $this->format_admin_time($connection['checkedAtGmt']) : '—')); ?></div></div>
@@ -2643,8 +2655,8 @@ final class MetisBot_AI_Connector
         </div>
         <div class="tsai-card">
             <h3><?php echo esc_html($this->t('cron_php_only_runner')); ?></h3>
-            <p class="description"><?php echo esc_html($this->t('cron_php_only_runner_desc')); ?></p>
-            <pre class="code-block"><?php echo esc_html(plugin_dir_path(__FILE__) . 'cron-runner.php'); ?></pre>
+            <p class="description"><?php echo esc_html($this->t('cron_path_note')); ?></p>
+            <pre class="code-block"><?php echo esc_html($wp_path); ?>/wp-cron.php</pre>
         </div>
         <div class="tsai-card">
             <h3><?php echo esc_html($this->t('cron_cpanel_url')); ?></h3>
@@ -2674,7 +2686,7 @@ final class MetisBot_AI_Connector
         ?>
         <div class="mb-card">
             <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('language_heading')); ?></h2><p><?php echo esc_html($this->t('language_help')); ?></p></div></div>
-            <table class="form-table" role="presentation"><tr><th scope="row"><?php echo esc_html($this->t('ui_language')); ?></th><td><select name="metisbot_ai[ui_language]"><option value="auto" <?php selected($options['ui_language'], 'auto'); ?>><?php echo esc_html($this->t('lang_auto')); ?></option><option value="en" <?php selected($options['ui_language'], 'en'); ?>><?php echo esc_html($this->t('lang_en')); ?></option><option value="fa" <?php selected($options['ui_language'], 'fa'); ?>><?php echo esc_html($this->t('lang_fa')); ?></option><option value="fr" <?php selected($options['ui_language'], 'fr'); ?>><?php echo esc_html($this->t('lang_fr')); ?></option></select></td></tr></table>
+            <table class="form-table" role="presentation"><tr><th scope="row"><?php echo esc_html($this->t('ui_language')); ?></th><td><select name="metisbot_ai[ui_language]"><option value="auto" <?php selected($options['ui_language'], 'auto'); ?>><?php echo esc_html($this->t('lang_auto')); ?></option><?php foreach (self::admin_languages() as $code) : ?><option value="<?php echo esc_attr($code); ?>" lang="<?php echo esc_attr($code); ?>" <?php selected($options['ui_language'], $code); ?>><?php echo esc_html(isset(MetisBot_AI_Admin_Localization::NATIVE_NAMES[$code]) ? MetisBot_AI_Admin_Localization::NATIVE_NAMES[$code] : $code); ?></option><?php endforeach; ?></select><p class="description"><?php echo esc_html($this->t('language_native_note')); ?></p></td></tr></table>
         </div>
         <?php $this->close_form(); ?>
         <?php
@@ -2775,7 +2787,7 @@ final class MetisBot_AI_Connector
             // Cache invalidation is best-effort and must never roll back saved MetisBot configuration.
         }
         try {
-            do_action('litespeed_purge_all', 'MetisBot widget configuration changed');
+            do_action('litespeed_purge_all', 'MetisBot widget configuration changed'); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's own public purge hook.
         } catch (Throwable $e) {
             // See above: third-party cache failures are isolated from the connector configuration transaction.
         }
@@ -5333,6 +5345,25 @@ final class MetisBot_AI_Connector
             return 'platform_busy';
         }
         return 'unknown';
+    }
+
+    /**
+     * Admin text for a failed pairing: one message per platform error kind
+     * (pairing_error_kind()), with the wait time when the platform asked to retry later.
+     */
+    private function pairing_failure_message($kind, $retry_minutes = '')
+    {
+        $kind = is_scalar($kind) ? sanitize_key((string) $kind) : '';
+        $known = array('pairing_closed', 'code_invalid', 'code_used', 'rate_limited', 'bot_not_ready', 'platform_busy', 'payload');
+        if (!in_array($kind, $known, true)) {
+            return $this->t('pairing_failed');
+        }
+        $message = $this->t('pairing_error_' . $kind);
+        $minutes = is_scalar($retry_minutes) ? absint($retry_minutes) : 0;
+        if ($minutes > 0 && in_array($kind, array('rate_limited', 'platform_busy'), true)) {
+            $message .= ' ' . $this->t('pairing_retry_after_minutes', array($minutes));
+        }
+        return $message;
     }
 
     private function resolve_pairing_code($options)
