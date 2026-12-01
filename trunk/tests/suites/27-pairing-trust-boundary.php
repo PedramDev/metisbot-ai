@@ -7,9 +7,9 @@ $bad=array(array('x'),array(array('nested')),(object)array('x'=>1));
 foreach($bad as $idx=>$v){
  test_case("pairing ok malformed type {$idx} never widens to success",function()use($v){[$c,$r]=ptb_pair(array('ok'=>$v));assert_false($r['ok']);assert_same('remote_failure',$r['error']);});
  foreach(array('webhookUrl','remoteLogUrl','healthReportUrl') as $field){
-  test_case("pairing {$field} malformed type {$idx} fails closed",function()use($v,$field){[$c,$r]=ptb_pair(array('ok'=>true,$field=>$v,'apiKey'=>'A','integrationToken'=>'B'));assert_false($r['ok']);assert_true(in_array($r['error'],array('invalid_platform_endpoint','invalid_pairing_payload'),true));});
+  test_case("pairing {$field} malformed type {$idx} fails closed",function()use($v,$field){[$c,$r]=ptb_pair(array('ok'=>true,$field=>$v,'apiKey'=>'A','integrationAccountId'=>'3f2504e0-4f89-41d3-9a0c-0305e82c3301','connectorToken'=>'B'));assert_false($r['ok']);assert_true(in_array($r['error'],array('invalid_platform_endpoint','invalid_pairing_payload'),true));});
  }
- foreach(array('apiKey','integrationToken') as $field){
+ foreach(array('apiKey','connectorToken','integrationAccountId') as $field){
   test_case("pairing {$field} malformed type {$idx} fails closed",function()use($v,$field){[$c,$r]=ptb_pair(array('ok'=>true,'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook',$field=>$v));assert_false($r['ok']);assert_same('invalid_pairing_payload',$r['error']);});
  }
 }
@@ -20,7 +20,7 @@ test_case('pairing rejects corrupt stored pairing code without warning or transp
 });
 
 test_case('pairing malformed capability and policy containers cannot widen access',function(){
- [$c,$r]=ptb_pair(array('ok'=>true,'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook','apiKey'=>'A','integrationToken'=>'B','capabilities'=>'true','connectorPolicy'=>'true'));
+ [$c,$r]=ptb_pair(array('ok'=>true,'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook','apiKey'=>'A','integrationAccountId'=>'3f2504e0-4f89-41d3-9a0c-0305e82c3301','connectorToken'=>'B','capabilities'=>'true','connectorPolicy'=>'true'));
  assert_true($r['ok']); $o=invoke_private($c,'get_options');
  assert_false(!empty($o['capabilities']['wordpress_content'])); assert_false(!empty($o['capabilities']['woocommerce_basic']));
  assert_false(!empty($o['remote_policy']['master_enabled']));
@@ -33,7 +33,7 @@ test_case('legacy capability fallback rejects malformed arrays instead of enabli
 });
 
 test_case('valid pairing still persists canonical credentials and verified state',function(){
- [$c,$r]=ptb_pair(array('ok'=>true,'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook','remoteLogUrl'=>'https://metisbot.ir/api/logs','healthReportUrl'=>'https://metisbot.ir/api/integrations/wordpress/health','apiKey'=>'BOT','integrationToken'=>'TOK','capabilities'=>array('WordPressContentEnabled'=>true),'connectorPolicy'=>array('masterEnabled'=>true,'wordPressContentEnabled'=>true)));
+ [$c,$r]=ptb_pair(array('ok'=>true,'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook','remoteLogUrl'=>'https://metisbot.ir/api/logs','healthReportUrl'=>'https://metisbot.ir/api/integrations/wordpress/health','apiKey'=>'BOT','integrationAccountId'=>'3f2504e0-4f89-41d3-9a0c-0305e82c3301','connectorToken'=>'TOK','capabilities'=>array('WordPressContentEnabled'=>true),'connectorPolicy'=>array('masterEnabled'=>true,'wordPressContentEnabled'=>true)));
  assert_true($r['ok']); $o=invoke_private($c,'get_options'); assert_same('BOT',$o['api_key']); assert_same('TOK',$o['integration_token']); assert_same('verified',MetisBot_AI_Runtime_Diagnostics::snapshot()['connection']['status']);
 });
 

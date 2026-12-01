@@ -371,6 +371,7 @@ final class MetisBot_AI_Connector
             'wordpress_taxonomy_sync_enabled' => '0',
             'woo_endpoint_enabled'     => '0',
             'integration_token'        => '',
+            'integration_account_id'   => '',
             'woo_include_unpublished'  => '0',
             'webhook_enabled'          => '0',
             'webhook_url'              => '',
@@ -805,7 +806,7 @@ final class MetisBot_AI_Connector
             'stock_changed_enabled' => $read_bool('stockChangedEnabled', 'StockChangedEnabled'),
             'product_url_changed_enabled' => $read_bool('productUrlChangedEnabled', 'ProductUrlChangedEnabled'),
             'variation_changed_enabled' => $read_bool('variationChangedEnabled', 'VariationChangedEnabled'),
-            'taxonomy_changed_enabled' => $read_bool('taxonomyChangedEnabled', 'TaxonomyChangedEnabled'),
+            'taxonomy_changed_enabled' => $read_bool('wooCommerceTaxonomyChangedEnabled', 'WooCommerceTaxonomyChangedEnabled'),
             'related_changed_enabled' => $read_bool('relatedChangedEnabled', 'RelatedChangedEnabled'),
             'issued_at_gmt' => sanitize_text_field((string) $issued_value),
             'expires_at_gmt' => gmdate('Y-m-d H:i:s', time() + $lease_seconds),
@@ -1202,9 +1203,6 @@ final class MetisBot_AI_Connector
             $output['woo_endpoint_enabled'] = $woo_allowed && $checked('woo_endpoint_enabled') ? '1' : '0';
             $output['woo_include_unpublished'] = $woo_allowed && $checked('woo_include_unpublished') ? '1' : '0';
 
-            if (empty($output['integration_token']) || $checked('regenerate_token')) {
-                $output['integration_token'] = self::generate_token();
-            }
         }
 
         if ($tab === 'webhooks') {
@@ -2693,7 +2691,7 @@ final class MetisBot_AI_Connector
         return add_query_arg(
             'apiKey',
             $api_key,
-            trailingslashit(self::PLATFORM_URL) . 'Widget/download/LoaderV3.js'
+            trailingslashit(MetisBot_AI_Platform::origin()) . 'Widget/download/LoaderV3.js'
         );
     }
 
@@ -3107,7 +3105,7 @@ final class MetisBot_AI_Connector
             'product_endpoint_enabled' => $options['woo_endpoint_enabled'] === '1',
             'webhook_enabled' => $options['webhook_enabled'] === '1',
             'remote_logging_enabled' => $options['remote_logging_enabled'] === '1',
-            'platform_url' => self::PLATFORM_URL,
+            'platform_url' => MetisBot_AI_Platform::origin(),
             'currency' => $this->is_woocommerce_active() ? get_woocommerce_currency() : null,
             'health_report_enabled' => $this->get_remote_health_url($options) !== '',
             'last_health_report_gmt' => $last_health_report_gmt,
@@ -3700,10 +3698,22 @@ final class MetisBot_AI_Connector
         return in_array($post_type, $this->get_syncable_wordpress_post_types(), true) && !wp_is_post_revision($post_id) && !wp_is_post_autosave($post_id);
     }
 
-    private function map_wordpress_content_for_ai($post)
+    /**
+     * Password-protected posts are private to readers who know the password, so the
+     * public assistant must never learn them.
+     */
+    private function is_password_protected_post($post)
+    {
+        return $post instanceof WP_Post && isset($post->post_password) && is_scalar($post->post_password) && (string) $post->post_password !== '';
+    }
+
+    private function map_wordpress_content_for_ai($post, $for_delete = false)
     {
         $post = $post instanceof WP_Post ? $post : get_post(absint($post));
         if (!$this->is_syncable_wordpress_post($post)) {
+            return null;
+        }
+        if ($this->is_password_protected_post($post) && !$for_delete) {
             return null;
         }
 
@@ -3714,8 +3724,8 @@ final class MetisBot_AI_Connector
 
         $content_raw = isset($post->post_content) && is_scalar($post->post_content) ? (string) $post->post_content : '';
         $excerpt_raw = isset($post->post_excerpt) && is_scalar($post->post_excerpt) ? (string) $post->post_excerpt : '';
-        $content = wp_kses_post($content_raw);
-        $excerpt = wp_strip_all_tags($excerpt_raw, true);
+        $content = $for_delete ? '' : wp_kses_post(self::clean_content_for_ai($content_raw, $this->elementor_text_for_post($post)));
+        $excerpt = $for_delete ? '' : wp_strip_all_tags($excerpt_raw, true);
         $max_chars = 250000;
         if (function_exists('mb_substr')) {
             $content = mb_substr($content, 0, $max_chars);
@@ -3726,9 +3736,8 @@ final class MetisBot_AI_Connector
         }
 
         $modified_raw = isset($post->post_modified_gmt) && is_scalar($post->post_modified_gmt) ? trim((string) $post->post_modified_gmt) : '';
-        $modified_gmt = $modified_raw !== '' && $modified_raw !== '0000-00-00 00:00:00'
-            ? mysql2date('c', $modified_raw, false)
-            : gmdate('c');
+        $modified_time = $modified_raw !== '' && $modified_raw !== '0000-00-00 00:00:00' ? get_post_modified_time('c', true, $post) : false;
+        $modified_gmt = is_string($modified_time) && $modified_time !== '' ? $modified_time : gmdate('c');
         $title_raw = get_the_title($post);
         $payload = array(
             'id' => absint($post->ID),
@@ -3737,12 +3746,100 @@ final class MetisBot_AI_Connector
             'title' => is_scalar($title_raw) ? (string) $title_raw : '',
             'excerpt' => $excerpt,
             'content' => $content,
-            'taxonomies' => $this->get_post_taxonomy_payload($post->ID),
+            // Always a JSON object: an empty PHP array would encode as [] and the platform
+            // expects a map of taxonomy => terms.
+            'taxonomies' => (object) $this->get_post_taxonomy_payload($post->ID),
             'url' => esc_url_raw($url),
             'modified_gmt' => $modified_gmt,
         );
         $payload['checksum'] = hash('sha256', wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         return $payload;
+    }
+
+    /**
+     * Content as the assistant should learn it: block-editor comments and shortcode tags
+     * are removed (the text inside enclosing shortcodes is kept, which covers Divi and
+     * WPBakery), and Elementor text is used when the page was built with Elementor.
+     */
+    public static function clean_content_for_ai($content, $builder_text = '')
+    {
+        $content = is_scalar($content) ? (string) $content : '';
+        $builder_text = is_scalar($builder_text) ? trim((string) $builder_text) : '';
+        $content = preg_replace('/<!--\s*\/?wp:[^>]*?-->/s', '', $content);
+        $content = is_string($content) ? $content : '';
+        $content = preg_replace('/\[\/?[A-Za-z][A-Za-z0-9_\-]*(?:\s[^\[\]]*)?\/?\]/u', ' ', $content);
+        $content = is_string($content) ? trim($content) : '';
+        if ($builder_text === '') {
+            return $content;
+        }
+        $plain = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($content, true)));
+        $builder_plain = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($builder_text, true)));
+        // Elementor also writes a simplified copy to post_content; keep whichever
+        // carries more text so nothing the visitor sees is lost.
+        return self::text_length($builder_plain) >= self::text_length($plain) ? $builder_text : $content;
+    }
+
+    private static function text_length($text)
+    {
+        return function_exists('mb_strlen') ? mb_strlen((string) $text, 'UTF-8') : strlen((string) $text);
+    }
+
+    /**
+     * Visible text of an Elementor page, as simple HTML paragraphs, or an empty string.
+     */
+    private function elementor_text_for_post($post)
+    {
+        if (!$post instanceof WP_Post || get_post_meta($post->ID, '_elementor_edit_mode', true) !== 'builder') {
+            return '';
+        }
+        return self::elementor_text_from_data(get_post_meta($post->ID, '_elementor_data', true));
+    }
+
+    /**
+     * Extracts visible text from Elementor's JSON element tree (headings, text editors,
+     * buttons, lists, tabs, accordions, testimonials...). Bounded in depth and size.
+     */
+    public static function elementor_text_from_data($raw)
+    {
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+        if (!is_array($raw)) {
+            return '';
+        }
+        $parts = array();
+        $budget = 250000;
+        $walk = function ($node, $depth) use (&$walk, &$parts, &$budget) {
+            if ($depth > 40 || $budget <= 0 || !is_array($node)) {
+                return;
+            }
+            foreach ($node as $key => $value) {
+                if ($budget <= 0) {
+                    return;
+                }
+                if (is_array($value)) {
+                    $walk($value, $depth + 1);
+                    continue;
+                }
+                if (!is_string($value) || !is_string($key) || $value === '') {
+                    continue;
+                }
+                if (!preg_match('/(^|_)(title|editor|text|description|content|heading|caption|question|answer|label|subtitle|prefix|suffix)$/', $key)) {
+                    continue;
+                }
+                if (preg_match('/^(https?:|#|\{|var\(|[0-9.]+(px|em|rem|%)?$)/i', trim($value))) {
+                    continue;
+                }
+                $text = trim(wp_strip_all_tags($value, false));
+                if ($text === '') {
+                    continue;
+                }
+                $budget -= strlen($text);
+                $parts[] = '<p>' . esc_html($text) . '</p>';
+            }
+        };
+        $walk($raw, 0);
+        return implode("\n", $parts);
     }
 
     public function handle_wordpress_content_transition($new_status, $old_status, $post)
@@ -3751,7 +3848,15 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        if ($new_status === 'publish') {
+        if ($new_status === 'publish' && $this->is_password_protected_post($post)) {
+            // A post that became password-protected is removed from the knowledge base.
+            $payload = $this->map_wordpress_content_for_ai($post, true);
+            if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
+                if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-password-protected', $payload)) {
+                    $this->log('error', 'Removal of a password-protected post could not be durably queued.', array('post_id' => absint($post->ID)), false);
+                }
+            }
+        } elseif ($new_status === 'publish') {
             $event = $old_status === 'publish' ? 'wordpress.content.updated' : 'wordpress.content.created';
             $payload = $this->map_wordpress_content_for_ai($post);
             if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
@@ -3760,7 +3865,7 @@ final class MetisBot_AI_Connector
                 }
             }
         } elseif ($old_status === 'publish') {
-            $payload = $this->map_wordpress_content_for_ai($post);
+            $payload = $this->map_wordpress_content_for_ai($post, true);
             if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
                 if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-transition-delete', $payload)) {
                     $this->log('error', 'WordPress content transition delete could not be durably queued.', array('post_id' => absint($post->ID)), false);
@@ -3778,7 +3883,7 @@ final class MetisBot_AI_Connector
         if (!$this->is_syncable_wordpress_post($post) || $post->post_status !== 'publish') {
             return;
         }
-        $payload = $this->map_wordpress_content_for_ai($post);
+        $payload = $this->map_wordpress_content_for_ai($post, true);
         if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
             if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'wordpress-delete', $payload)) {
                 $this->log('error', 'WordPress content delete could not be durably queued.', array('post_id' => absint($post->ID)), false);
@@ -4720,7 +4825,8 @@ final class MetisBot_AI_Connector
         $integration_token = isset($options['integration_token']) && is_scalar($options['integration_token'])
             ? trim((string) $options['integration_token'])
             : '';
-        if ($integration_token === '') {
+        $integration_id = isset($options['integration_account_id']) ? self::normalize_integration_id($options['integration_account_id']) : '';
+        if ($integration_token === '' || $integration_id === '') {
             return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
         }
 
@@ -4743,6 +4849,7 @@ final class MetisBot_AI_Connector
                 'X-MetisBot-Signature'       => 'sha256=' . $signature,
                 'X-MetisBot-Site'            => home_url('/'),
                 'X-MetisBot-Plugin'          => self::VERSION,
+                'X-MetisBot-Integration-Id'  => $integration_id,
             ),
             'body'        => $body,
         ), true) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
@@ -4781,7 +4888,7 @@ final class MetisBot_AI_Connector
         $checks[] = $this->health_item('health_build_integrity', !empty($build_integrity['allMatch']) ? 'pass' : 'fail', !empty($build_integrity['allMatch']) ? $this->t('build_integrity_good') : $this->t('build_integrity_reload'));
 
         if (!empty($options['api_key'])) {
-            $checks[] = $this->health_item('health_widget_config', 'pass', self::PLATFORM_URL);
+            $checks[] = $this->health_item('health_widget_config', 'pass', MetisBot_AI_Platform::origin());
         } else {
             $checks[] = $this->health_item('health_widget_config', $options['widget_enabled'] === '1' ? 'fail' : 'warn', 'Bot API key is missing.');
         }
@@ -5045,6 +5152,11 @@ final class MetisBot_AI_Connector
             }
         }
 
+        // The platform reports the recent subscriptions as "subscriptionSample" (and the
+        // catalog flag as "catalogPlanIsActive"); older answers used "recentPlans".
+        if (empty($status['recentPlans']) && !empty($status['subscriptionSample']) && is_array($status['subscriptionSample'])) {
+            $status['recentPlans'] = $status['subscriptionSample'];
+        }
         foreach (array('activePlans', 'recentPlans') as $key) {
             if (empty($status[$key]) || !is_array($status[$key])) {
                 continue;
@@ -5060,7 +5172,7 @@ final class MetisBot_AI_Connector
                     'startUtc' => isset($plan['startUtc']) ? sanitize_text_field((string) $scalar($plan['startUtc'], '')) : '',
                     'endUtc' => isset($plan['endUtc']) ? sanitize_text_field((string) $scalar($plan['endUtc'], '')) : '',
                     'isActive' => isset($plan['isActive']) && is_scalar($plan['isActive']) ? $bool($plan['isActive']) : null,
-                    'planIsActive' => isset($plan['planIsActive']) && is_scalar($plan['planIsActive']) ? $bool($plan['planIsActive']) : null,
+                    'planIsActive' => isset($plan['planIsActive']) && is_scalar($plan['planIsActive']) ? $bool($plan['planIsActive']) : (isset($plan['catalogPlanIsActive']) && is_scalar($plan['catalogPlanIsActive']) ? $bool($plan['catalogPlanIsActive']) : null),
                     'isCurrentlyValid' => isset($plan['isCurrentlyValid']) && is_scalar($plan['isCurrentlyValid']) ? $bool($plan['isCurrentlyValid']) : null,
                 );
             }
@@ -5175,6 +5287,54 @@ final class MetisBot_AI_Connector
         }
     }
 
+    /**
+     * Lower-case GUID of the platform integration account, or an empty string.
+     */
+    public static function normalize_integration_id($value)
+    {
+        if (!is_scalar($value)) {
+            return '';
+        }
+        $value = strtolower(trim((string) $value, " \t\n\r\0\x0B{}"));
+        return preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $value) === 1 && $value !== '00000000-0000-0000-0000-000000000000' ? $value : '';
+    }
+
+    /**
+     * Maps a platform pairing error to a stable kind the admin notice can explain.
+     */
+    public static function pairing_error_kind($status, $error)
+    {
+        $error = is_scalar($error) ? sanitize_key((string) $error) : '';
+        $map = array(
+            'pairing_not_available' => 'pairing_closed',
+            'missing_pairing_code' => 'code_invalid',
+            'invalid_pairing_code' => 'code_invalid',
+            'pairing_code_not_found' => 'code_invalid',
+            'pairing_code_already_used' => 'code_used',
+            'pairing_ip_rate_limited' => 'rate_limited',
+            'pairing_code_rate_limited' => 'rate_limited',
+            'integration_inactive' => 'bot_not_ready',
+            'integration_bot_not_attached' => 'bot_not_ready',
+            'integration_bot_not_ready' => 'bot_not_ready',
+            'pairing_rate_limit_unavailable' => 'platform_busy',
+            'pairing_capabilities_unavailable' => 'platform_busy',
+        );
+        if (isset($map[$error])) {
+            return $map[$error];
+        }
+        $status = (int) $status;
+        if ($status === 429) {
+            return 'rate_limited';
+        }
+        if ($status === 404) {
+            return 'pairing_closed';
+        }
+        if ($status >= 500 || $status === 0) {
+            return 'platform_busy';
+        }
+        return 'unknown';
+    }
+
     private function resolve_pairing_code($options)
     {
         $pairing_code = isset($options['pairing_code']) && is_scalar($options['pairing_code']) ? sanitize_text_field((string) $options['pairing_code']) : '';
@@ -5183,25 +5343,26 @@ final class MetisBot_AI_Connector
             return array('ok' => false, 'error' => 'missing_config');
         }
 
-        $endpoint = $this->sanitize_platform_endpoint('', 'api/integrations/wordpress/pairing/resolve');
+        $endpoint = $this->sanitize_platform_endpoint('', 'api/integrations/wordpress/pairing/exchange');
         $payload = array(
             'pairingCode' => $pairing_code,
             'siteUrl' => home_url('/'),
             'restUrl' => rest_url('metisbot/v1/'),
             'pluginVersion' => self::VERSION,
-            'wordpressVersion' => get_bloginfo('version'),
+            'wordPressVersion' => get_bloginfo('version'),
             'phpVersion' => PHP_VERSION,
-            'woocommerceVersion' => defined('WC_VERSION') ? WC_VERSION : null,
+            'wooCommerceVersion' => defined('WC_VERSION') ? WC_VERSION : null,
             'productsEndpoint' => rest_url('metisbot/v1/products'),
             'healthEndpoint' => rest_url('metisbot/v1/health'),
         );
 
+        // Pairing is a one-off user action: its answers (wrong code, rate limit, pairing
+        // closed) must not open the transport circuit that protects background traffic.
         $response = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::post($endpoint, array(
             'timeout' => 15,
-            'redirection' => 2,
             'headers' => array('Content-Type' => 'application/json; charset=utf-8', 'Accept' => 'application/json'),
             'body' => wp_json_encode($payload),
-        ), false) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
+        ), false, false) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
 
         if (is_wp_error($response)) {
             $this->log('error', 'Pairing request failed.', array('error' => $response->get_error_message()));
@@ -5216,14 +5377,24 @@ final class MetisBot_AI_Connector
         $data = json_decode($body, true);
 
         if ($code < 200 || $code >= 300 || !is_array($data) || !isset($data['ok']) || $data['ok'] !== true) {
-            $this->log('error', 'Pairing request returned failure.', array('status' => $code, 'body' => $this->safe_substr((string) $body, 0, 500)));
+            $remote_error = is_array($data) && isset($data['error']) && is_scalar($data['error']) ? sanitize_key((string) $data['error']) : '';
+            $retry_after = 0;
+            if ($code === 429 || $code === 503) {
+                $retry_after = is_array($data) && isset($data['retryAfterSeconds']) && is_scalar($data['retryAfterSeconds']) ? absint($data['retryAfterSeconds']) : 0;
+                if ($retry_after === 0 && class_exists('MetisBot_AI_Platform')) {
+                    $meta = MetisBot_AI_Platform::failure_meta($response);
+                    $retry_after = absint($meta['retryAfter']);
+                }
+                $retry_after = min(3600, $retry_after);
+            }
+            $this->log('error', 'Pairing request returned failure.', array('status' => $code, 'error' => $remote_error, 'body' => $this->safe_substr((string) $body, 0, 500)));
             if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
                 MetisBot_AI_Runtime_Diagnostics::record_connection(($code === 401 || $code === 403) ? 'auth_failed' : 'not_checked', $code, 'pairing_rejected');
             }
-            return array('ok' => false, 'error' => 'remote_failure');
+            return array('ok' => false, 'error' => 'remote_failure', 'remote_error' => $this->pairing_error_kind($code, $remote_error), 'retry_after' => $retry_after);
         }
 
-        foreach (array('webhookUrl', 'remoteLogUrl', 'healthReportUrl', 'apiKey', 'integrationToken') as $scalar_key) {
+        foreach (array('webhookUrl', 'remoteLogUrl', 'healthReportUrl', 'apiKey', 'connectorToken', 'integrationAccountId') as $scalar_key) {
             if (array_key_exists($scalar_key, $data) && $data[$scalar_key] !== null && !is_scalar($data[$scalar_key])) {
                 $this->log('error', 'Pairing response contained malformed scalar data.', array('field' => $scalar_key));
                 if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
@@ -5231,6 +5402,19 @@ final class MetisBot_AI_Connector
                 }
                 return array('ok' => false, 'error' => 'invalid_pairing_payload');
             }
+        }
+
+        // The connector token and integration id are issued only by the platform. Without
+        // both, every signed call would be rejected, so pairing fails instead of keeping a
+        // locally generated token and reporting success.
+        $connector_token = isset($data['connectorToken']) && is_scalar($data['connectorToken']) ? trim((string) $data['connectorToken']) : '';
+        $integration_id = isset($data['integrationAccountId']) && is_scalar($data['integrationAccountId']) ? self::normalize_integration_id($data['integrationAccountId']) : '';
+        if ($connector_token === '' || strlen($connector_token) > 256 || preg_match('/[^\x21-\x7E]/', $connector_token) || $integration_id === '') {
+            $this->log('error', 'Pairing response did not contain a usable connector token and integration id.', array('token' => $connector_token !== '', 'integration' => $integration_id !== ''));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'pairing_payload_rejected');
+            }
+            return array('ok' => false, 'error' => 'invalid_pairing_payload');
         }
 
         $current = $this->get_options();
@@ -5241,14 +5425,15 @@ final class MetisBot_AI_Connector
         $remote_log_url = $remote_log_value !== '' ? $this->sanitize_platform_endpoint($remote_log_value) : $current['remote_log_url'];
         $remote_health_url = $remote_health_value !== '' ? $this->sanitize_platform_endpoint($remote_health_value) : $this->get_remote_health_url($current);
         if (($webhook_value !== '' && $webhook_url === '') || ($remote_log_value !== '' && $remote_log_url === '') || ($remote_health_value !== '' && $remote_health_url === '')) {
-            $this->log('error', 'Pairing response contained an endpoint outside the canonical MetisBot platform origin.', array('platform' => self::PLATFORM_URL));
+            $this->log('error', 'Pairing response contained an endpoint outside the canonical MetisBot platform origin.', array('platform' => MetisBot_AI_Platform::origin()));
             if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
                 MetisBot_AI_Runtime_Diagnostics::record_connection('config_incomplete', 0, 'pairing_endpoint_rejected');
             }
             return array('ok' => false, 'error' => 'invalid_platform_endpoint');
         }
         $current['api_key'] = isset($data['apiKey']) && is_scalar($data['apiKey']) && trim((string) $data['apiKey']) !== '' ? sanitize_text_field((string) $data['apiKey']) : $current['api_key'];
-        $current['integration_token'] = isset($data['integrationToken']) && is_scalar($data['integrationToken']) && trim((string) $data['integrationToken']) !== '' ? sanitize_text_field((string) $data['integrationToken']) : $current['integration_token'];
+        $current['integration_token'] = $connector_token;
+        $current['integration_account_id'] = $integration_id;
         $current['webhook_url'] = $webhook_url;
         $current['remote_log_url'] = $remote_log_url;
         $current['remote_health_url'] = $remote_health_url;
@@ -5282,7 +5467,7 @@ final class MetisBot_AI_Connector
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
             MetisBot_AI_Runtime_Diagnostics::record_connection('verified', 200, 'pairing_succeeded');
         }
-        $this->log('info', 'Pairing completed.', array('platform' => self::PLATFORM_URL));
+        $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin()));
         $this->start_initial_sync();
         $this->send_periodic_health_report();
         return array('ok' => true);
@@ -5319,7 +5504,7 @@ final class MetisBot_AI_Connector
     private function redact_options($options)
     {
         $safe = is_array($options) ? $options : array();
-        foreach (array('api_key', 'integration_token', 'pairing_code') as $key) {
+        foreach (array('api_key', 'integration_token', 'integration_account_id', 'pairing_code') as $key) {
             if (isset($safe[$key]) && $safe[$key] !== '') {
                 $safe[$key] = '[redacted]';
             }

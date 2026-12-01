@@ -999,14 +999,18 @@ final class MetisBot_AI_Webhook_Store
         // identity/cursor used for CAS and delivery evidence.
         $payload['event'] = $event_name;
         $payload['cursor'] = $cursor;
-        $payload['sent_at_gmt'] = gmdate('c');
+        // The signed body stays byte-identical across retries of the same cursor, so the
+        // platform recognizes a retry after a lost answer as a duplicate. The attempt
+        // number travels in a header instead.
+        if (!isset($payload['sent_at_gmt']) || !is_scalar($payload['sent_at_gmt']) || (string) $payload['sent_at_gmt'] === '') {
+            $payload['sent_at_gmt'] = gmdate('c');
+        }
         $payload['queue'] = array(
             'id' => $queue_id,
             'cursor' => $cursor,
-            'attempt' => $attempt,
         );
 
-        $result = self::post_signed_webhook($payload);
+        $result = self::post_signed_webhook($payload, $attempt);
         if (empty($result['success'])) {
             $marked = self::mark_failed(
                 $queue_id,
@@ -1159,14 +1163,15 @@ final class MetisBot_AI_Webhook_Store
         return true;
     }
 
-    private static function post_signed_webhook($payload)
+    private static function post_signed_webhook($payload, $attempt = 0)
     {
         $options = self::get_options();
         $url = isset($options['webhook_url']) && is_scalar($options['webhook_url']) ? trim((string) $options['webhook_url']) : '';
         $token = isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '';
+        $integration_id = isset($options['integration_account_id']) && class_exists('MetisBot_AI_Connector') ? MetisBot_AI_Connector::normalize_integration_id($options['integration_account_id']) : '';
 
-        if ($url === '' || $token === '') {
-            return array('success' => false, 'message' => 'Webhook URL or token is missing.', 'retryable' => false);
+        if ($url === '' || $token === '' || $integration_id === '') {
+            return array('success' => false, 'message' => 'Webhook URL, token or integration id is missing. Pair the site again.', 'retryable' => false);
         }
 
         $body = wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -1188,6 +1193,8 @@ final class MetisBot_AI_Webhook_Store
                 'X-MetisBot-Site'            => home_url('/'),
                 'X-MetisBot-Plugin'          => defined('METISBOT_AI_CONNECTOR_VERSION') ? METISBOT_AI_CONNECTOR_VERSION : 'unknown',
                 'X-MetisBot-Webhook-Cursor'  => isset($payload['cursor']) ? (string) $payload['cursor'] : '',
+                'X-MetisBot-Integration-Id'  => $integration_id,
+                'X-MetisBot-Attempt'         => (string) max(1, absint($attempt)),
             ),
             'body'        => $body,
         ), true) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
@@ -1204,18 +1211,14 @@ final class MetisBot_AI_Webhook_Store
 
         $code = (int) wp_remote_retrieve_response_code($response);
         if ($code < 200 || $code >= 300) {
-            $response_body = (string) wp_remote_retrieve_body($response);
-            $decoded = json_decode($response_body, true);
-            if (is_array($decoded) && isset($decoded['error'], $decoded['action']) && is_scalar($decoded['error']) && is_scalar($decoded['action']) && (string) $decoded['action'] === 'drop') {
-                $drop_reason = sanitize_key((string) $decoded['error']);
-                if (in_array($drop_reason, array('webhook_quota_exceeded', 'feature_not_in_plan', 'connector_policy_disabled', 'integration_disabled'), true)) {
-                    return array(
-                        'success' => true,
-                        'status' => $code,
-                        'platformDropReason' => $drop_reason,
-                        'message' => 'Webhook was intentionally dropped by the platform.',
-                    );
-                }
+            $drop_reason = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::drop_reason($response) : '';
+            if ($drop_reason !== '') {
+                return array(
+                    'success' => true,
+                    'status' => $code,
+                    'platformDropReason' => $drop_reason,
+                    'message' => 'Webhook was intentionally dropped by the platform.',
+                );
             }
             $meta = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::failure_meta($response) : array('retryable' => true, 'authFailure' => false);
             return array(

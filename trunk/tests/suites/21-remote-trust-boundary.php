@@ -29,7 +29,7 @@ $policyMap=array(
  'stock_changed_enabled'=>array('stockChangedEnabled','StockChangedEnabled'),
  'product_url_changed_enabled'=>array('productUrlChangedEnabled','ProductUrlChangedEnabled'),
  'variation_changed_enabled'=>array('variationChangedEnabled','VariationChangedEnabled'),
- 'taxonomy_changed_enabled'=>array('taxonomyChangedEnabled','TaxonomyChangedEnabled'),
+ 'taxonomy_changed_enabled'=>array('wooCommerceTaxonomyChangedEnabled','WooCommerceTaxonomyChangedEnabled'),
  'related_changed_enabled'=>array('relatedChangedEnabled','RelatedChangedEnabled'),
 );
 foreach($policyMap as $out=>$keys){

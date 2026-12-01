@@ -18,6 +18,55 @@ final class MetisBot_AI_Platform
     const ORIGIN = 'https://metisbot.ir';
     const HOST = 'metisbot.ir';
 
+    /**
+     * The platform origin this site talks to. Always https://metisbot.ir, except on a
+     * local development site (WP_ENVIRONMENT_TYPE "local") that defines
+     * METISBOT_AI_DEV_ORIGIN as a loopback address, e.g. http://127.0.0.1:5091.
+     */
+    public static function origin()
+    {
+        $dev = self::dev_origin();
+        return $dev !== '' ? $dev : self::ORIGIN;
+    }
+
+    /**
+     * Local development origin, or an empty string. Accepted only on a local
+     * environment and only for loopback hosts, so a production site can never be
+     * pointed at another server by configuration.
+     */
+    public static function dev_origin()
+    {
+        if (!defined('METISBOT_AI_DEV_ORIGIN') || !function_exists('wp_get_environment_type')) {
+            return '';
+        }
+        return self::normalize_dev_origin(constant('METISBOT_AI_DEV_ORIGIN'), wp_get_environment_type());
+    }
+
+    /**
+     * Pure check behind dev_origin(): returns "scheme://host[:port]" for a loopback
+     * http(s) origin on a "local" environment, otherwise an empty string.
+     */
+    public static function normalize_dev_origin($raw, $environment_type)
+    {
+        if ($environment_type !== 'local' || !is_string($raw) || $raw === '' || strlen($raw) > 100) {
+            return '';
+        }
+        $parts = wp_parse_url(trim($raw));
+        if (!is_array($parts) || empty($parts['scheme']) || empty($parts['host']) || !empty($parts['user']) || !empty($parts['pass']) || !empty($parts['query']) || !empty($parts['fragment'])) {
+            return '';
+        }
+        if (isset($parts['path']) && $parts['path'] !== '' && $parts['path'] !== '/') {
+            return '';
+        }
+        $scheme = strtolower((string) $parts['scheme']);
+        $host = strtolower(trim((string) $parts['host'], '[]'));
+        if (!in_array($scheme, array('http', 'https'), true) || !in_array($host, array('127.0.0.1', 'localhost', '::1'), true)) {
+            return '';
+        }
+        $port = isset($parts['port']) ? absint($parts['port']) : 0;
+        $authority = $host === '::1' ? '[::1]' : $host;
+        return $scheme . '://' . $authority . ($port > 0 ? ':' . $port : '');
+    }
     public static function endpoint($url = '', $fallback_path = '')
     {
         if (!is_scalar($url) || !is_scalar($fallback_path)) {
@@ -25,7 +74,7 @@ final class MetisBot_AI_Platform
         }
         $url = trim((string) $url);
         if ($url === '' && $fallback_path !== '') {
-            $url = trailingslashit(self::ORIGIN) . ltrim((string) $fallback_path, '/');
+            $url = trailingslashit(self::origin()) . ltrim((string) $fallback_path, '/');
         }
         if ($url === '') {
             return '';
@@ -38,9 +87,16 @@ final class MetisBot_AI_Platform
         }
 
         $scheme = strtolower((string) $parts['scheme']);
-        $host = strtolower((string) $parts['host']);
+        $host = strtolower(trim((string) $parts['host'], '[]'));
         $port = isset($parts['port']) ? absint($parts['port']) : 0;
-        if ($scheme !== 'https' || $host !== self::HOST || ($port !== 0 && $port !== 443)) {
+        $dev = self::dev_origin();
+        if ($dev !== '') {
+            $dev_parts = wp_parse_url($dev);
+            $dev_port = isset($dev_parts['port']) ? absint($dev_parts['port']) : 0;
+            if ($scheme !== strtolower((string) $dev_parts['scheme']) || $host !== strtolower(trim((string) $dev_parts['host'], '[]')) || $port !== $dev_port) {
+                return '';
+            }
+        } elseif ($scheme !== 'https' || $host !== self::HOST || ($port !== 0 && $port !== 443)) {
             return '';
         }
         if (!empty($parts['user']) || !empty($parts['pass'])) {
@@ -50,7 +106,7 @@ final class MetisBot_AI_Platform
         return $url;
     }
 
-    public static function post($url, $args = array(), $observe_connection = true)
+    public static function post($url, $args = array(), $observe_connection = true, $use_circuit = true)
     {
         $endpoint = self::endpoint($url);
         if ($endpoint === '') {
@@ -60,7 +116,8 @@ final class MetisBot_AI_Platform
             return new WP_Error('metisbot_invalid_endpoint', 'MetisBot endpoint is invalid or outside the canonical platform origin.');
         }
 
-        $gate = class_exists('MetisBot_AI_Circuit_Breaker')
+        $use_circuit = $use_circuit && class_exists('MetisBot_AI_Circuit_Breaker');
+        $gate = $use_circuit
             ? MetisBot_AI_Circuit_Breaker::before_request()
             : array('allowed' => true, 'state' => 'closed', 'retryAfter' => 0, 'probeToken' => '');
 
@@ -82,7 +139,7 @@ final class MetisBot_AI_Platform
         $elapsed_ms = (int) round((microtime(true) - $started) * 1000);
 
         if (is_wp_error($response)) {
-            if (class_exists('MetisBot_AI_Circuit_Breaker')) {
+            if ($use_circuit) {
                 MetisBot_AI_Circuit_Breaker::record_failure(0, true, $response->get_error_message(), $gate);
             }
             if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
@@ -98,18 +155,14 @@ final class MetisBot_AI_Platform
         $success = $code >= 200 && $code < 300;
         $intentional_drop = false;
         if (!$success) {
-            $decoded = json_decode((string) wp_remote_retrieve_body($response), true);
-            $drop_reason = is_array($decoded) && isset($decoded['error'], $decoded['action']) && is_scalar($decoded['error']) && is_scalar($decoded['action']) && (string) $decoded['action'] === 'drop'
-                ? sanitize_key((string) $decoded['error'])
-                : '';
-            $intentional_drop = in_array($drop_reason, array('webhook_quota_exceeded', 'feature_not_in_plan', 'connector_policy_disabled', 'integration_disabled'), true);
+            $intentional_drop = self::drop_reason($response) !== '';
         }
         $transient = !$intentional_drop && (class_exists('MetisBot_AI_Circuit_Breaker')
             ? MetisBot_AI_Circuit_Breaker::is_transient($code, false)
             : ($code === 408 || $code === 429 || $code >= 500));
 
         if ($success || $intentional_drop) {
-            if (class_exists('MetisBot_AI_Circuit_Breaker')) {
+            if ($use_circuit) {
                 MetisBot_AI_Circuit_Breaker::record_success($gate);
             }
             if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
@@ -121,7 +174,7 @@ final class MetisBot_AI_Platform
             return $response;
         }
 
-        if (class_exists('MetisBot_AI_Circuit_Breaker')) {
+        if ($use_circuit) {
             MetisBot_AI_Circuit_Breaker::record_failure($code, false, 'HTTP ' . $code, $gate);
         }
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
@@ -136,6 +189,39 @@ final class MetisBot_AI_Platform
         }
 
         return $response;
+    }
+
+    /**
+     * The reason the platform deliberately refused an event for good (plan, quota,
+     * policy, sync closed or an unusable payload), or an empty string. Such answers are
+     * final: the event is marked dropped, never retried, and never counted as an
+     * authentication failure.
+     */
+    public static function drop_reason($response)
+    {
+        if (is_wp_error($response) || !is_array($response)) {
+            return '';
+        }
+        $code = (int) wp_remote_retrieve_response_code($response);
+        if ($code >= 200 && $code < 300) {
+            return '';
+        }
+        $decoded = json_decode((string) wp_remote_retrieve_body($response), true);
+        if (!is_array($decoded) || !isset($decoded['error']) || !is_scalar($decoded['error'])) {
+            return '';
+        }
+        $error = sanitize_key((string) $decoded['error']);
+        $action = isset($decoded['action']) && is_scalar($decoded['action']) ? (string) $decoded['action'] : '';
+        $drop_codes = array('webhook_quota_exceeded', 'feature_not_in_plan', 'connector_policy_disabled', 'integration_disabled', 'invalid_connector_payload');
+        if ($action === 'drop' && in_array($error, $drop_codes, true)) {
+            return $error;
+        }
+        // Plan or subscription answers (HTTP 403 with an upgrade action) are not
+        // credential failures; they end the event the same way as a plan drop.
+        if ($code === 403 && in_array($error, array('webhook_feature_not_in_plan', 'webhook_subscription_required'), true)) {
+            return $error;
+        }
+        return '';
     }
 
     public static function failure_meta($response)

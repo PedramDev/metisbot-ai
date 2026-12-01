@@ -72,7 +72,7 @@ test_case('pairing final credential persistence failure cannot report success or
         'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook',
         'healthReportUrl'=>'https://metisbot.ir/api/integrations/wordpress/health',
         'apiKey'=>'NEW-KEY',
-        'integrationToken'=>'NEW-TOKEN',
+        'integrationAccountId'=>'3f2504e0-4f89-41d3-9a0c-0305e82c3301','connectorToken'=>'NEW-TOKEN',
         'capabilities'=>array('WordPressContentEnabled'=>true,'refreshAfterSeconds'=>300),
         'connectorPolicy'=>array('masterEnabled'=>true,'wordPressContentEnabled'=>true,'refreshAfterSeconds'=>300),
     )));
@@ -125,7 +125,7 @@ test_case('pairing cannot commit credentials when circuit reset persistence fail
     metisbot_test_set_owned(MetisBot_AI_Circuit_Breaker::OPTION_NAME,array('state'=>'closed','failureStreak'=>0,'openCount'=>1,'openUntil'=>0),false);
     $GLOBALS['wp_delete_option_handler']=fn($name)=>$name===MetisBot_AI_Circuit_Breaker::OPTION_NAME?false:true;
     $GLOBALS['wp_remote_handler']=fn($u,$a)=>metisbot_test_http_response(200,wp_json_encode(array(
-        'ok'=>true,'apiKey'=>'NEW-KEY','integrationToken'=>'NEW-TOKEN',
+        'ok'=>true,'apiKey'=>'NEW-KEY','integrationAccountId'=>'3f2504e0-4f89-41d3-9a0c-0305e82c3301','connectorToken'=>'NEW-TOKEN',
         'webhookUrl'=>'https://metisbot.ir/api/wordpress/webhook',
         'healthReportUrl'=>'https://metisbot.ir/api/integrations/wordpress/health',
         'capabilities'=>array('WordPressContentEnabled'=>true,'refreshAfterSeconds'=>300),

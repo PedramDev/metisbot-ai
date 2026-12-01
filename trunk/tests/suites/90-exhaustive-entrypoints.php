@@ -28,7 +28,8 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'handle_taxonomy_deleted','handle_taxonomy_meta_changed','run_taxonomy_fanout_slice','handle_url_configuration_changed','run_initial_sync_slice',
         'schedule_product_created_webhook','schedule_product_updated_webhook','schedule_variation_updated_webhook','schedule_product_content_webhook',
         'schedule_product_meta_webhook','schedule_product_terms_webhook','send_product_trashed_webhook','send_scheduled_product_webhook',
-        'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report'
+        'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report',
+        'normalize_integration_id','pairing_error_kind','clean_content_for_ai','elementor_text_from_data'
     );
     $actual=array();
     $rc=new ReflectionClass('MetisBot_AI_Connector');
@@ -178,7 +179,7 @@ test_case('public store entry point inventory is exact and review-gated', functi
 
 test_case('public platform circuit diagnostics lock integrity inventories are exact', function(){
     $expected=array(
-      'MetisBot_AI_Platform'=>array('endpoint','post','failure_meta'),
+      'MetisBot_AI_Platform'=>array('origin','dev_origin','normalize_dev_origin','endpoint','post','drop_reason','failure_meta'),
       'MetisBot_AI_Circuit_Breaker'=>array('before_request','record_success','record_failure','get_state','reset','is_transient'),
       'MetisBot_AI_Runtime_Diagnostics'=>array('increment','record_worker','record_transport','record_connection','snapshot','reset','flush'),
       'MetisBot_AI_Lock'=>array('acquire','renew','release','delete_all','last_failure_was_db_error'),
