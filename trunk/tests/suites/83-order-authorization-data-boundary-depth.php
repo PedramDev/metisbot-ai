@@ -21,4 +21,17 @@ test_case('order customer proof preserves exact email phone and key matching sem
     assert_false(invoke_private($c,'is_order_tracking_customer_authorized',array($o,'WC_ORDER_SECRET')));
 });
 
+test_case('order customer proof matches one mobile number in national and international forms (2.1.1)',function(){
+    $c=oadb_reset();$o=new WC_Order(2004,array('phone'=>'+98 (912) 123-4567'));
+    foreach(array('09121234567','00989121234567','9121234567','۰۹۱۲۱۲۳۴۵۶۷','٠٩١٢١٢٣٤٥٦٧','0912 123 4567') as $proof){assert_true(invoke_private($c,'is_order_tracking_customer_authorized',array($o,$proof)),$proof);}
+    foreach(array('09121234568','08121234567','1234567','123') as $proof){assert_false(invoke_private($c,'is_order_tracking_customer_authorized',array($o,$proof)),$proof);}
+    $local=new WC_Order(2005,array('phone'=>'۰۹۱۲۱۲۳۴۵۶۷'));
+    assert_true(invoke_private($c,'is_order_tracking_customer_authorized',array($local,'+989121234567')),'Persian digits in the billing phone');
+    $short=new WC_Order(2006,array('phone'=>'1234567'));
+    assert_true(invoke_private($c,'is_order_tracking_customer_authorized',array($short,'123-4567')),'short numbers match exactly');
+    assert_false(invoke_private($c,'is_order_tracking_customer_authorized',array($short,'01234567')),'short numbers never match by suffix');
+    $m=new ReflectionMethod('MetisBot_AI_Connector','order_phone_digits');$m->setAccessible(true);
+    assert_same('09121234567',$m->invoke(null,'۰۹۱۲ ۱۲۳-۴۵۶۷'),'order_phone_digits folds Persian digits and drops separators');
+});
+
 exit(run_registered_tests());

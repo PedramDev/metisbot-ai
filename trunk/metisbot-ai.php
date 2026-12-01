@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.1.0
+ * Version: 2.1.1
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.0');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.1');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.1.0';
+    const VERSION = '2.1.1';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -3316,6 +3316,16 @@ final class MetisBot_AI_Connector
         }
     }
 
+    /** Digits of a phone number; Persian and Arabic-Indic digits count as digits. */
+    private static function order_phone_digits($value)
+    {
+        $value = strtr((string) $value, array(
+            '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
+        ));
+        return preg_replace('/\D+/', '', $value);
+    }
+
     private function is_order_tracking_customer_authorized($order, $customer)
     {
         if (!is_scalar($customer)) {
@@ -3327,12 +3337,12 @@ final class MetisBot_AI_Connector
         }
 
         $normalized = strtolower($customer);
-        $digits = preg_replace('/\D+/', '', $customer);
+        $digits = self::order_phone_digits($customer);
         $billing_email_raw = $order->get_billing_email();
         $billing_phone_raw = $order->get_billing_phone();
         $order_key_raw = $order->get_order_key();
         $billing_email = is_scalar($billing_email_raw) ? strtolower((string) $billing_email_raw) : '';
-        $billing_phone = is_scalar($billing_phone_raw) ? preg_replace('/\D+/', '', (string) $billing_phone_raw) : '';
+        $billing_phone = is_scalar($billing_phone_raw) ? self::order_phone_digits((string) $billing_phone_raw) : '';
         $order_key = is_scalar($order_key_raw) ? (string) $order_key_raw : '';
 
         if ($billing_email !== '' && hash_equals($billing_email, $normalized)) {
@@ -3340,6 +3350,11 @@ final class MetisBot_AI_Connector
         }
 
         if ($billing_phone !== '' && $digits !== '' && hash_equals($billing_phone, $digits)) {
+            return true;
+        }
+        // 2.2: the same mobile number written with or without the country code or trunk zero
+        // (09121234567, +98 912 123 4567, 00989121234567) matches on its last 10 digits.
+        if (strlen($billing_phone) >= 10 && strlen($digits) >= 10 && hash_equals(substr($billing_phone, -10), substr($digits, -10))) {
             return true;
         }
 
