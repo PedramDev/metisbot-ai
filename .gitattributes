@@ -1,0 +1,9 @@
+# The plugin verifies its own files against metisbot-ai-manifest.json (SHA-256 of exact bytes),
+# so plugin files must keep LF line endings on every checkout, including Windows with core.autocrlf.
+trunk/** text eol=lf
+*.mo binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.zip binary

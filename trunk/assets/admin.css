@@ -180,3 +180,26 @@
     .metisbot-ai-admin .mb-feature { align-items:flex-start; flex-direction:column; }
     .metisbot-ai-admin .form-table th { width:auto; padding-bottom:4px; }
 }
+.metisbot-ai-admin .mb-secondary-nav {
+    margin: 8px 0 16px;
+    width: max-content;
+    max-width: 100%;
+}
+.metisbot-ai-admin .mb-secondary-nav summary {
+    cursor: pointer;
+    color: var(--mb-muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+.metisbot-ai-admin .mb-secondary-nav .mb-actions { margin-top: 8px; }
+.metisbot-ai-admin .mb-technical-inline summary {
+    cursor: pointer;
+    color: var(--mb-muted);
+    font-size: 11px;
+    width: max-content;
+}
+.metisbot-ai-admin .mb-technical-inline code { margin-top: 4px; }
+
+.metisbot-ai-admin .mb-inline-notice ul { margin:8px 0 0; padding-inline-start:20px; }
+.metisbot-ai-admin .mb-inline-notice li { margin:4px 0; }
+.metisbot-ai-admin .mb-table-wrap .submit { margin:0; padding:0; }
