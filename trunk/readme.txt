@@ -25,7 +25,7 @@ Main features:
 * Triple-gated synchronization of published WordPress posts, pages, public custom post types, and public taxonomies: active plan, MetisBot panel policy, and local WordPress switches. Password-protected posts are never sent.
 * Readable content for the assistant: block-editor markup and shortcode tags are removed, and Elementor pages are read from their builder data.
 * Optional WooCommerce product update webhooks when WooCommerce is active and the plan includes WooCommerce Basic.
-* WooCommerce Pro gating for variations, attributes, and product relations.
+* WooCommerce Basic sends simple and variable products with their attributes and variations; WooCommerce Pro adds related products.
 * Server-issued capability lease with fail-closed behavior after expiry.
 * Resumable initial synchronization in small batches with token-based locking.
 * Manager-controlled event selection: new products, product details, price, stock, variations, categories/tags/brands/attributes, related products, and deleted/restored products.
