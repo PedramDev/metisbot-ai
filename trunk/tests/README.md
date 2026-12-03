@@ -44,6 +44,20 @@ The regression program covers:
 
 The suite does not claim instrumentation-based 100% line coverage because Xdebug/PCOV is not required. Instead it enforces a source-surface gate: a newly added production class method or literal registration without an explicit test reference makes the regression gate fail.
 
+## Backend contract (plugin <-> MetisBot backend)
+
+`tests/contract/` holds the golden fixtures shared with the MetisBot backend (`Tests/DeepSeekManualRAG.WooCommerce.RegressionTests`):
+
+- `fixtures/plugin-requests.json` — every request the plugin sends to the backend (pairing, all webhook events, health report, remote log), produced by the plugin's real code with the fake secret `test-shared-secret`. The backend replays it against its real controllers.
+- `fixtures/backend-responses.json` — the backend's real answers (pairing, pairing refusals, health, webhook accept/drop/plan/auth). Generated on the backend side; suite `127-backend-contract.php` replays it through the plugin.
+
+```bash
+php tests/contract/generate-backend-contract.php --check   # drift check, RESULT=PASS when the committed fixture is current
+php tests/contract/generate-backend-contract.php           # regenerate after an intended change
+```
+
+After regenerating, copy `fixtures/plugin-requests.json` to the backend as `Tests/DeepSeekManualRAG.WooCommerce.RegressionTests/Fixtures/wordpress-plugin-requests.json`. When the backend's answers change, it writes `Fixtures/wordpress-backend-responses.json` (`METISBOT_CONTRACT_WRITE=1`); copy that file here as `fixtures/backend-responses.json`.
+
 ## Requirements
 
 - PHP CLI
