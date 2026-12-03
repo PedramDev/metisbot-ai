@@ -1,0 +1,100 @@
+{
+  "schema": "metisbot-backend-to-wordpress-plugin-contract/v1",
+  "generator": "Tests/DeepSeekManualRAG.WooCommerce.RegressionTests/WordPressPluginContract.cs (METISBOT_CONTRACT_WRITE=1)",
+  "note": "Backend answers produced by the real controllers (the pairing answer is assembled from the controller's own helpers and URL literals). Fake values only.",
+  "sharedSecret": "test-shared-secret",
+  "integrationAccountId": "6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b",
+  "pairingCode": "TS-CTRT-0001",
+  "responses": [
+    {
+      "name": "pairingExchange.ok",
+      "route": "POST /api/integrations/wordpress/pairing/exchange",
+      "status": 200,
+      "body": "{\n  \"ok\": true,\n  \"serverUrl\": \"https://metisbot.ir\",\n  \"apiKey\": \"5a4c3e2d-1b0a-4f9e-8d7c-6b5a4f3e2d1c\",\n  \"integrationAccountId\": \"6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b\",\n  \"connectorToken\": \"test-shared-secret\",\n  \"webhookUrl\": \"https://metisbot.ir/api/integrations/wordpress/webhooks\",\n  \"remoteLogUrl\": \"https://metisbot.ir/api/integrations/wordpress/logs\",\n  \"healthReportUrl\": \"https://metisbot.ir/api/integrations/wordpress/health\",\n  \"wordPressAddonEnabled\": true,\n  \"wooCommerceAddonEnabled\": true,\n  \"wooCommerceProAddonEnabled\": true,\n  \"capabilities\": {\n    \"wordPressContentEnabled\": true,\n    \"wooCommerceBasicEnabled\": true,\n    \"wooCommerceProEnabled\": true,\n    \"wooCommerceOrderTrackingEnabled\": true,\n    \"autoLearningEnabled\": true,\n    \"issuedAtUtc\": \"2026-12-03T14:50:43.0739963Z\",\n    \"refreshAfterSeconds\": 300\n  },\n  \"connectorPolicy\": {\n    \"masterEnabled\": true,\n    \"wordPressContentEnabled\": true,\n    \"wordPressTaxonomiesEnabled\": true,\n    \"wooCommerceProductsEnabled\": true,\n    \"productCreatedEnabled\": true,\n    \"productUpdatedEnabled\": true,\n    \"productDeletedEnabled\": true,\n    \"priceChangedEnabled\": true,\n    \"stockChangedEnabled\": true,\n    \"productUrlChangedEnabled\": true,\n    \"variationChangedEnabled\": true,\n    \"wooCommerceTaxonomyChangedEnabled\": true,\n    \"relatedChangedEnabled\": true,\n    \"version\": 1,\n    \"issuedAtUtc\": \"2026-12-03T14:50:43.0750846Z\",\n    \"refreshAfterSeconds\": 300\n  },\n  \"connectorProductsEndpoint\": \"https://shop.example.test/wp-json/metisbot/v1/products\",\n  \"connectorHealthEndpoint\": \"https://shop.example.test/wp-json/metisbot/v1/health\",\n  \"widgetSiteAllowed\": true\n}"
+    },
+    {
+      "name": "pairingExchange.closed",
+      "route": "POST /api/integrations/wordpress/pairing/exchange",
+      "status": 404,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"pairing_not_available\"\n}"
+    },
+    {
+      "name": "pairingExchange.codeNotFound",
+      "route": "POST /api/integrations/wordpress/pairing/exchange",
+      "status": 404,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"pairing_code_not_found\"\n}"
+    },
+    {
+      "name": "pairingExchange.invalidCode",
+      "route": "POST /api/integrations/wordpress/pairing/exchange",
+      "status": 400,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"invalid_pairing_code\"\n}"
+    },
+    {
+      "name": "pairingExchange.botNotAttached",
+      "route": "POST /api/integrations/wordpress/pairing/exchange",
+      "status": 400,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"integration_bot_not_attached\"\n}"
+    },
+    {
+      "name": "health.ok",
+      "route": "POST /api/integrations/wordpress/health",
+      "status": 200,
+      "body": "{\n  \"ok\": true,\n  \"integrationAccountId\": \"6f1c2a8e-3b4d-4e5f-9a0b-1c2d3e4f5a6b\",\n  \"botId\": null,\n  \"wordPressAddonEnabled\": true,\n  \"wooCommerceAddonEnabled\": true,\n  \"wooCommerceProAddonEnabled\": true,\n  \"capabilities\": {\n    \"wordPressContentEnabled\": true,\n    \"wooCommerceBasicEnabled\": true,\n    \"wooCommerceProEnabled\": true,\n    \"wooCommerceOrderTrackingEnabled\": true,\n    \"autoLearningEnabled\": true,\n    \"issuedAtUtc\": \"2026-12-03T14:50:43.1622933Z\",\n    \"refreshAfterSeconds\": 300\n  },\n  \"connectorPolicy\": {\n    \"masterEnabled\": true,\n    \"wordPressContentEnabled\": true,\n    \"wordPressTaxonomiesEnabled\": true,\n    \"wooCommerceProductsEnabled\": true,\n    \"productCreatedEnabled\": true,\n    \"productUpdatedEnabled\": true,\n    \"productDeletedEnabled\": true,\n    \"priceChangedEnabled\": true,\n    \"stockChangedEnabled\": true,\n    \"productUrlChangedEnabled\": true,\n    \"variationChangedEnabled\": true,\n    \"wooCommerceTaxonomyChangedEnabled\": true,\n    \"relatedChangedEnabled\": true,\n    \"version\": 1,\n    \"issuedAtUtc\": \"2026-12-03T14:50:43.1626905Z\",\n    \"refreshAfterSeconds\": 300\n  },\n  \"subscriptionStatus\": {\n    \"checkedAtUtc\": \"2026-12-03T14:50:43.1613197Z\",\n    \"hasActiveSubscription\": false,\n    \"activePlanNames\": [],\n    \"activePlans\": [],\n    \"webhookPlan\": {\n      \"metric\": \"wordpress_webhooks\",\n      \"termLimit\": 1000,\n      \"usageThisTerm\": 10,\n      \"remainingThisTerm\": 990,\n      \"resetsAtUtc\": \"2027-01-01T00:00:00Z\",\n      \"isExceeded\": false\n    },\n    \"subscriptionSample\": []\n  },\n  \"planLimits\": {\n    \"requestsPerMinute\": 120,\n    \"maxBodyLengthBytes\": 1048576\n  }\n}"
+    },
+    {
+      "name": "webhook.accepted.product",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 200,
+      "body": "{\n  \"ok\": true,\n  \"cursor\": 1,\n  \"syncQueued\": true,\n  \"syncMode\": \"push-product-payload\",\n  \"externalProductId\": 501,\n  \"externalContentId\": 0,\n  \"externalTaxonomyId\": 0,\n  \"connectorObjectKey\": \"product:501\",\n  \"webhookQuota\": {\n    \"usageThisTerm\": 10,\n    \"termLimit\": 1000,\n    \"remainingThisTerm\": 990,\n    \"termEndsAtUtc\": \"2027-01-01T00:00:00Z\",\n    \"requestsPerMinute\": 120,\n    \"maxBodyLengthBytes\": 1048576\n  }\n}"
+    },
+    {
+      "name": "webhook.drop.connector_policy_disabled",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 409,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"connector_policy_disabled\",\n  \"action\": \"drop\",\n  \"policyKey\": \"woocommerce_products_enabled\",\n  \"eventName\": \"product.updated\"\n}"
+    },
+    {
+      "name": "webhook.drop.integration_disabled",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 409,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"integration_disabled\",\n  \"action\": \"drop\",\n  \"reason\": \"integration_sync_closed\",\n  \"eventName\": \"product.updated\"\n}"
+    },
+    {
+      "name": "webhook.drop.feature_not_in_plan",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 402,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"feature_not_in_plan\",\n  \"action\": \"drop\",\n  \"requiredFeature\": \"woocommerce.basic\",\n  \"eventName\": \"product.updated\"\n}"
+    },
+    {
+      "name": "webhook.drop.webhook_quota_exceeded",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 402,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"webhook_quota_exceeded\",\n  \"action\": \"drop\",\n  \"cursor\": 1,\n  \"usageThisTerm\": 1000,\n  \"termLimit\": 1000,\n  \"retryAfterSeconds\": 2452157\n}"
+    },
+    {
+      "name": "webhook.plan.webhook_subscription_required",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 403,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"webhook_subscription_required\",\n  \"action\": \"activate_subscription\"\n}"
+    },
+    {
+      "name": "webhook.plan.webhook_feature_not_in_plan",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 403,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"webhook_feature_not_in_plan\",\n  \"action\": \"upgrade_or_enable_addon\"\n}"
+    },
+    {
+      "name": "webhook.drop.invalid_connector_payload",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 422,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"invalid_connector_payload\",\n  \"action\": \"drop\",\n  \"syncMode\": \"ignored-missing-product-payload\"\n}"
+    },
+    {
+      "name": "webhook.auth.invalid_signature",
+      "route": "POST /api/integrations/wordpress/webhooks",
+      "status": 401,
+      "body": "{\n  \"ok\": false,\n  \"error\": \"invalid_signature\"\n}"
+    }
+  ]
+}
