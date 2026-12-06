@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.1.2
+ * Version: 2.1.3
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.2');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.3');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.1.2';
+    const VERSION = '2.1.3';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -3361,6 +3361,41 @@ final class MetisBot_AI_Connector
         return preg_replace('/\D+/', '', $value);
     }
 
+    /**
+     * 2.1.3: whether two phone numbers are the same number written in different forms.
+     * Both sides lose separators, the international prefix 00 and the trunk zero (09121234567 -> 9121234567,
+     * +98 912 123 4567 / 0098... -> 989121234567). They match when those national numbers are equal, or when one is
+     * the other plus a 1-3 digit country code, and the matched part has at least 8 digits. A shorter caller number
+     * of 8-9 digits only counts as the store number minus its country code when the store wrote that number with
+     * + or 00; otherwise it is a bare suffix. No partial or last-digits matches.
+     */
+    private static function order_phones_match($billing_raw, $customer_raw)
+    {
+        $billing = ltrim(self::order_phone_digits($billing_raw), '0');
+        $customer = ltrim(self::order_phone_digits($customer_raw), '0');
+        if (strlen($billing) < 8 || strlen($customer) < 8) {
+            return false;
+        }
+        if (hash_equals($billing, $customer)) {
+            return true;
+        }
+
+        $extra = strlen($customer) - strlen($billing);
+        if ($extra >= 1 && $extra <= 3) {
+            // The caller added a country code to the whole store number.
+            return hash_equals($billing, substr($customer, $extra));
+        }
+        if ($extra <= -1 && $extra >= -3) {
+            // The caller left out the country code the store number carries.
+            $billing_international = (bool) preg_match('/^(\+|00)/', preg_replace('/[^\d+]+/', '', strtr((string) $billing_raw, array('۰' => '0', '٠' => '0'))));
+            if (strlen($customer) < 10 && !$billing_international) {
+                return false;
+            }
+            return hash_equals($customer, substr($billing, -$extra));
+        }
+        return false;
+    }
+
     private function is_order_tracking_customer_authorized($order, $customer)
     {
         if (!is_scalar($customer)) {
@@ -3387,9 +3422,9 @@ final class MetisBot_AI_Connector
         if ($billing_phone !== '' && $digits !== '' && hash_equals($billing_phone, $digits)) {
             return true;
         }
-        // 2.2: the same mobile number written with or without the country code or trunk zero
-        // (09121234567, +98 912 123 4567, 00989121234567) matches on its last 10 digits.
-        if (strlen($billing_phone) >= 10 && strlen($digits) >= 10 && hash_equals(substr($billing_phone, -10), substr($digits, -10))) {
+        // 2.1.3: the same number with or without the country code, 00 or trunk zero (09121234567, +98 912 123 4567,
+        // 00989121234567, 989121234567, Persian digits). See order_phones_match.
+        if ($billing_phone !== '' && $digits !== '' && self::order_phones_match((string) $billing_phone_raw, $customer)) {
             return true;
         }
 

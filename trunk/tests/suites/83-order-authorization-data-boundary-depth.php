@@ -34,4 +34,38 @@ test_case('order customer proof matches one mobile number in national and intern
     assert_same('09121234567',$m->invoke(null,'۰۹۱۲ ۱۲۳-۴۵۶۷'),'order_phone_digits folds Persian digits and drops separators');
 });
 
+test_case('order customer proof matches national numbers with or without a country code (2.1.3)',function(){
+    $c=oadb_reset();
+    $auth=fn($o,$proof)=>invoke_private($c,'is_order_tracking_customer_authorized',array($o,$proof));
+    // A billing phone stored in the national form, asked for in every common fa/en form.
+    $ir=new WC_Order(2101,array('email'=>'buyer@example.test','phone'=>'09123456789','key'=>'wc_order_2101'));
+    foreach(array('09123456789','+989123456789','00989123456789','989123456789','9123456789','۰۹۱۲۳۴۵۶۷۸۹','+۹۸۹۱۲۳۴۵۶۷۸۹','٠٩١٢٣٤٥٦٧٨٩','0912 345 6789','0912-345-6789','+98 912 345 6789','(0098) 912-345-6789') as $proof){assert_true($auth($ir,$proof),$proof);}
+    // The same number stored in Persian digits or with the country code.
+    foreach(array('۰۹۱۲۳۴۵۶۷۸۹','+98 912 345 6789','989123456789','00989123456789') as $stored){
+        $o=new WC_Order(2102,array('phone'=>$stored));
+        foreach(array('09123456789','+989123456789','۰۹۱۲۳۴۵۶۷۸۹') as $proof){assert_true($auth($o,$proof),$stored.' / '.$proof);}
+    }
+    // A non-Iranian number with a 9-digit national part: Berlin +49 30 1234567.
+    $de=new WC_Order(2103,array('phone'=>'+49 30 1234567'));
+    foreach(array('+49 30 1234567','0049301234567','49301234567','030 1234567','301234567') as $proof){assert_true($auth($de,$proof),$proof);}
+    $de_local=new WC_Order(2104,array('phone'=>'030 1234567'));
+    foreach(array('+49 30 1234567','0049 30 1234567') as $proof){assert_true($auth($de_local,$proof),'national store number / '.$proof);}
+    // A different number, a short suffix, a prefix longer than a country code.
+    foreach(array('09123456788','+989123456788','08123456789','4567','6789','3456789','23456789','123456789','+12349123456789') as $proof){assert_false($auth($ir,$proof),$proof);}
+    foreach(array('+49 30 1234568','+33 30 1234567','1234567','01234567') as $proof){assert_false($auth($de,$proof),$proof);}
+    // A wrong country code sharing a suffix shorter than 8 digits.
+    $uk=new WC_Order(2105,array('phone'=>'+44 7123456'));
+    foreach(array('+33 7123456','0033 7123456','7123456','07123456','+1 7123456') as $proof){assert_false($auth($uk,$proof),$proof);}
+    assert_true($auth($uk,'+44 712 3456'),'short numbers still match exactly');
+    // Email and order key paths are unchanged.
+    assert_true($auth($ir,'Buyer@Example.Test'));
+    assert_true($auth($ir,'wc_order_2101'));
+    assert_false($auth($ir,'WC_ORDER_2101'));
+    $m=new ReflectionMethod('MetisBot_AI_Connector','order_phones_match');$m->setAccessible(true);
+    assert_true($m->invoke(null,'09123456789','+989123456789'),'order_phones_match: country code added');
+    assert_true($m->invoke(null,'+49 30 1234567','030 1234567'),'order_phones_match: country code left out');
+    assert_false($m->invoke(null,'09121234567','21234567'),'order_phones_match: a bare 8-digit suffix of a national store number');
+    assert_false($m->invoke(null,'','09123456789'),'order_phones_match: empty store number');
+});
+
 exit(run_registered_tests());
