@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 2.1.1
+Stable tag: 2.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -123,6 +123,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 7. Persian manager UI with simplified primary navigation and technical controls kept secondary.
 
 == Changelog ==
+
+= 2.1.2 =
+* Widget: the MetisBot loader tag now carries this store's WooCommerce Store API, cart and checkout addresses, so the chat's «Add to cart» can add a product straight to the visitor's cart. Only when WooCommerce is active; public URLs only, no keys.
 
 = 2.1.1 =
 * Order lookup: a mobile number now matches with or without the country code or leading zero (09121234567, +98 912 123 4567, 00989121234567), and Persian or Arabic digits count as digits. Used by MetisBot's order status in chat.
@@ -297,6 +300,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
 
 == Upgrade Notice ==
+
+= 2.1.2 =
+Required for «Add to cart» in the MetisBot chat widget on WooCommerce stores.
 
 = 2.1.1 =
 Recommended for order status in the MetisBot chat: mobile numbers match in every common form.

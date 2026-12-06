@@ -45,6 +45,7 @@ function nw_reset($overrides=array()){
 }
 function nw_post($id){$p=new WP_Post(array('ID'=>$id,'post_type'=>'post','post_status'=>'publish','post_title'=>'Post '.$id,'post_content'=>'Content','post_excerpt'=>'Excerpt','post_name'=>'post-'.$id,'post_parent'=>0,'menu_order'=>0,'post_modified_gmt'=>gmdate('Y-m-d H:i:s')));$GLOBALS['wp_posts'][$id]=$p;return $p;}
 
+test_case('widget loader tag has no store cart attributes without WooCommerce',function(){[$c,$o]=nw_reset();assert_same(array(),invoke_private($c,'get_store_cart_attributes'));$out=$c->filter_widget_script_tag('<script id="metisbot-ai-loader-js" src="https://metisbot.ir/x.js"></script>',MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');assert_true(strpos($out,'data-metisbot-')===false);});
 test_case('plugin loads normally when WooCommerce class is absent',function(){[$c,$o]=nw_reset();assert_false(class_exists('WooCommerce'));assert_false(invoke_private($c,'is_woocommerce_active'));assert_instance_of('MetisBot_AI_Connector',$c);});
 
 test_case('WooCommerce listeners are not registered when WooCommerce is absent',function(){[$c,$o]=nw_reset();$c->register_woocommerce_hooks();assert_false(isset($GLOBALS['wp_actions']['woocommerce_new_product']));assert_false(isset($GLOBALS['wp_actions']['woocommerce_update_product']));assert_false(get_private($c,'woocommerce_hooks_registered'));});
