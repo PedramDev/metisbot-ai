@@ -60,6 +60,40 @@ test_case('widget loader declares optimizer exclusions including WP Rocket',func
     foreach(array('data-cfasync="false"','data-no-optimize="1"','data-no-defer="1"','data-no-minify="1"','data-litespeed-no-optimize="1"','data-nowprocket="1"') as $needle) assert_contains($needle,$out);
 });
 
+test_case('widget loader tag tells the loader where the WooCommerce Store API cart and checkout are',function(){
+    $c=wccd_reset(array('anti_optimization_attrs'=>'0'));
+    $tag='<script id="metisbot-ai-loader-js" src="https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC"></script>';
+    $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC');
+    assert_contains('data-metisbot-store-api="https://shop.example.test/wp-json/wc/store/v1"',$out);
+    assert_contains('data-metisbot-cart-url="https://shop.example.test/cart/"',$out);
+    assert_contains('data-metisbot-checkout-url="https://shop.example.test/checkout/"',$out);
+    assert_contains(' src="https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC"',$out);
+    assert_same(1,substr_count($out,'<script'));
+    assert_true(strpos($out,'data-cfasync')===false,'store cart attributes do not turn on optimizer exclusions');
+});
+
+test_case('store cart attributes keep only http URLs and fail closed when WooCommerce throws',function(){
+    $c=wccd_reset();
+    try {
+        $GLOBALS['wc_cart_url']='javascript:alert(1)'; $GLOBALS['wc_checkout_url']='https://shop.example.test/'.str_repeat('a',2100);
+        $attrs=invoke_private($c,'get_store_cart_attributes');
+        assert_same(array('data-metisbot-store-api'=>'https://shop.example.test/wp-json/wc/store/v1'),$attrs);
+        $GLOBALS['wc_cart_url']=null; $GLOBALS['wc_checkout_url']=' https://shop.example.test/checkout/?a="b" ';
+        $attrs=invoke_private($c,'get_store_cart_attributes');
+        assert_false(array_key_exists('data-metisbot-cart-url',$attrs));
+        assert_same('https://shop.example.test/checkout/?a="b"',$attrs['data-metisbot-checkout-url']);
+        $out=$c->filter_widget_script_tag('<script id="metisbot-ai-loader-js" src="https://metisbot.ir/x.js"></script>',MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+        assert_contains('data-metisbot-checkout-url="https://shop.example.test/checkout/?a=&quot;b&quot;"',$out);
+        $GLOBALS['wc_cart_url_throw']=true;
+        assert_same(array(),invoke_private($c,'get_store_cart_attributes'));
+        $out=$c->filter_widget_script_tag('<script id="metisbot-ai-loader-js" src="https://metisbot.ir/x.js"></script>',MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+        assert_true(strpos($out,'data-metisbot-')===false,'no store cart attributes after a WooCommerce failure');
+        assert_contains(' async',$out);
+    } finally {
+        unset($GLOBALS['wc_cart_url'],$GLOBALS['wc_checkout_url'],$GLOBALS['wc_cart_url_throw']);
+    }
+});
+
 test_case('widget cache fingerprint changes only for render-affecting settings',function(){
     $c=wccd_reset();
     $base=invoke_private($c,'get_options');

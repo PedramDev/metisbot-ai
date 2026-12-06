@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.1.1
+ * Version: 2.1.2
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.1');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.2');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.1.1';
+    const VERSION = '2.1.2';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -2748,6 +2748,10 @@ final class MetisBot_AI_Connector
             $attrs['data-nowprocket'] = '1';
         }
 
+        foreach ($this->get_store_cart_attributes() as $name => $value) {
+            $attrs[$name] = $value;
+        }
+
         $attribute_string = '';
         foreach ($attrs as $name => $value) {
             if ('src' === $name || 'id' === $name) {
@@ -2764,6 +2768,37 @@ final class MetisBot_AI_Connector
         }
 
         return str_replace(' src=', $attribute_string . ' src=', $tag);
+    }
+
+    /**
+     * Widget «Add to cart»: the loader adds the visitor's pick to this store's own WooCommerce cart through the Store API,
+     * on this page's origin and with the visitor's cookies. These attributes tell it where that API, the cart page and
+     * the checkout page are. Only public URLs; the loader ignores any that are not on the page's origin.
+     */
+    private function get_store_cart_attributes()
+    {
+        if (!$this->is_woocommerce_active() || !function_exists('wc_get_cart_url') || !function_exists('wc_get_checkout_url')) {
+            return array();
+        }
+
+        try {
+            $urls = array(
+                'data-metisbot-store-api'    => rest_url('wc/store/v1'),
+                'data-metisbot-cart-url'     => wc_get_cart_url(),
+                'data-metisbot-checkout-url' => wc_get_checkout_url(),
+            );
+        } catch (Throwable $e) {
+            return array();
+        }
+
+        $attrs = array();
+        foreach ($urls as $name => $url) {
+            $url = is_string($url) ? esc_url_raw(trim($url), array('http', 'https')) : '';
+            if ($url !== '' && strlen($url) <= 2048 && preg_match('#^https?://#i', $url)) {
+                $attrs[$name] = $url;
+            }
+        }
+        return $attrs;
     }
 
     private function widget_cache_fingerprint($options)
