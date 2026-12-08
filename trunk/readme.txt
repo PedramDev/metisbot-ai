@@ -6,7 +6,7 @@ Tested up to: 7.1
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 2.1.3
+Stable tag: 2.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -123,6 +123,11 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 7. Persian manager UI with simplified primary navigation and technical controls kept secondary.
 
 == Changelog ==
+
+= 2.2.0 =
+* Order status: the order card shows the Iran Post parcel code from Persian WooCommerce Shipping / Tapin (post_barcode) first, then the newest WooCommerce Shipment Tracking / Advanced Shipment Tracking entry, then the plain tracking fields. The carrier is sent too, so MetisBot can link an Iran Post code to tracking.post.ir.
+* Order status: the expected delivery day is sent when a delivery-date plugin stores one on the order (Order Delivery Date Lite/Pro, Iconic Delivery Slots, Orderable, Coderockz Delivery & Pickup). Other sites can give it with the metisbot_ai_order_estimated_delivery filter (Y-m-d or a timestamp). No personal data is added.
+* Complementary products: a product's WooCommerce cross-sells are now sent on WooCommerce Basic too (not only Pro), so the MetisBot chat can offer «often bought with this» after a visitor adds a product to the cart. A cross-sell change without Pro is sent as a product update. Related products and up-sells stay WooCommerce Pro.
 
 = 2.1.3 =
 * Order lookup: phone numbers are compared as national numbers. Persian and Arabic digits, spaces, dashes, a leading 00 and the leading zero are ignored, and a number matches with or without its country code (09123456789, +98 912 345 6789, 0098…, 98…), for Iranian and foreign numbers alike. The matched part must have at least 8 digits; there are still no partial or last-digits matches. Email and order-key checks are unchanged.
@@ -303,6 +308,9 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
 
 == Upgrade Notice ==
+
+= 2.2.0 =
+Recommended for order status in the MetisBot chat: Iran Post tracking codes and the expected delivery day on the order card. Cross-sells are sent on WooCommerce Basic for complementary products.
 
 = 2.1.3 =
 Recommended for order status in the MetisBot chat: a phone number matches whether or not the customer types the country code.
