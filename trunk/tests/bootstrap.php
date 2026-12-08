@@ -8,7 +8,7 @@ if (!defined('ABSPATH')) { define('ABSPATH', __DIR__ . '/wp-stub/'); }
 if (!defined('DAY_IN_SECONDS')) { define('DAY_IN_SECONDS', 86400); }
 if (!defined('HOUR_IN_SECONDS')) { define('HOUR_IN_SECONDS', 3600); }
 if (!defined('ARRAY_A')) { define('ARRAY_A', 'ARRAY_A'); }
-if (!defined('METISBOT_AI_CONNECTOR_VERSION')) { define('METISBOT_AI_CONNECTOR_VERSION', '2.1.3'); }
+if (!defined('METISBOT_AI_CONNECTOR_VERSION')) { define('METISBOT_AI_CONNECTOR_VERSION', '2.2.0'); }
 
 $GLOBALS['metisbot_test_options'] = array();
 $GLOBALS['metisbot_test_remote_post'] = null;

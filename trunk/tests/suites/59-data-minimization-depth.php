@@ -14,7 +14,7 @@ test_case('order AI payload is an explicit allowlist and excludes direct custome
         'meta'=>array('_tracking_number'=>'TRACK-77','_tracking_url'=>'https://carrier.example/77'),
     ));
     $payload=invoke_private($c,'map_order_for_ai',array($o));
-    $expected=array('found','authorized','order_id','order_number','status','created_at_utc','total','currency','payment_method','customer_name','tracking_number','tracking_url','items');
+    $expected=array('found','authorized','order_id','order_number','status','created_at_utc','total','currency','payment_method','customer_name','tracking_number','tracking_url','items','tracking_carrier','estimated_delivery');
     assert_same($expected,array_keys($payload));
     $json=wp_json_encode($payload);
     foreach(array('private@example.test','+989121234567','wc_private_key','billing_address','shipping_address') as $secret)assert_not_contains($secret,$json,$secret);

@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.1.3
+ * Version: 2.2.0
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.1.3');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.2.0');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.1.3';
+    const VERSION = '2.2.0';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -3458,20 +3458,8 @@ final class MetisBot_AI_Connector
             );
         }
 
-        $tracking_number = $string_value($order->get_meta('_tracking_number', true));
-        $tracking_url = $string_value($order->get_meta('_tracking_url', true));
-        $shipment_items = $order->get_meta('_wc_shipment_tracking_items', true);
-        if (is_array($shipment_items) && !empty($shipment_items)) {
-            $first = reset($shipment_items);
-            if (is_array($first)) {
-                if ($tracking_number === '' && isset($first['tracking_number']) && is_scalar($first['tracking_number'])) {
-                    $tracking_number = (string) $first['tracking_number'];
-                }
-                if ($tracking_url === '' && isset($first['tracking_url']) && is_scalar($first['tracking_url'])) {
-                    $tracking_url = (string) $first['tracking_url'];
-                }
-            }
-        }
+        $tracking = self::order_tracking_from_meta($order);
+        $estimated_delivery = self::order_estimated_delivery($order);
 
         $created = $order->get_date_created();
 
@@ -3486,10 +3474,158 @@ final class MetisBot_AI_Connector
             'currency'       => $string_value($order->get_currency()),
             'payment_method' => $string_value($order->get_payment_method_title()),
             'customer_name'  => trim($string_value($order->get_billing_first_name()) . ' ' . $string_value($order->get_billing_last_name())),
-            'tracking_number'=> $tracking_number,
-            'tracking_url'   => $tracking_url,
+            'tracking_number'=> $tracking['number'],
+            'tracking_url'   => $tracking['url'],
             'items'          => $items,
+            // 2.2.0: 'iran_post' when the code is an Iran Post parcel code (MetisBot then links tracking.post.ir), else
+            // the shipment-tracking provider slug or ''. Never personal data.
+            'tracking_carrier' => $tracking['carrier'],
+            // 2.2.0: the expected delivery day (Y-m-d, store time) when a delivery-date plugin or the
+            // metisbot_ai_order_estimated_delivery filter gives one, else ''.
+            'estimated_delivery' => $estimated_delivery,
         );
+    }
+
+    /**
+     * 2.2.0: the order's parcel tracking code, link and carrier, in this order of sources:
+     * 1. post_barcode (Persian WooCommerce Shipping / Tapin): an Iran Post parcel code, carrier 'iran_post';
+     * 2. _wc_shipment_tracking_items (WooCommerce Shipment Tracking / Advanced Shipment Tracking): the newest entry with
+     *    a tracking number, its custom_tracking_link or tracking_url, and its provider slug ('iran_post' for Iran Post);
+     * 3. the plain _tracking_number / _tracking_url meta (older stores).
+     * Only scalar values are read; anything else is ignored. Returns array('number' => '', 'url' => '', 'carrier' => '').
+     */
+    private static function order_tracking_from_meta($order)
+    {
+        $scalar = static function ($value) {
+            return is_scalar($value) ? trim((string) $value) : '';
+        };
+        $result = array('number' => '', 'url' => '', 'carrier' => '');
+
+        $barcode = $scalar($order->get_meta('post_barcode', true));
+        if ($barcode !== '') {
+            $result['number'] = $barcode;
+            $result['carrier'] = 'iran_post';
+            return $result;
+        }
+
+        $shipment_items = $order->get_meta('_wc_shipment_tracking_items', true);
+        if (is_array($shipment_items) && !empty($shipment_items)) {
+            foreach (array_reverse(array_values($shipment_items)) as $entry) {
+                if (!is_array($entry)) {
+                    continue;
+                }
+                $number = isset($entry['tracking_number']) ? $scalar($entry['tracking_number']) : '';
+                if ($number === '') {
+                    continue;
+                }
+                $url = isset($entry['custom_tracking_link']) ? $scalar($entry['custom_tracking_link']) : '';
+                if ($url === '' && isset($entry['tracking_url'])) {
+                    $url = $scalar($entry['tracking_url']);
+                }
+                $provider = isset($entry['tracking_provider']) ? $scalar($entry['tracking_provider']) : '';
+                if ($provider === '' && isset($entry['custom_tracking_provider'])) {
+                    $provider = $scalar($entry['custom_tracking_provider']);
+                }
+                $result['number'] = $number;
+                $result['url'] = $url;
+                $result['carrier'] = self::tracking_carrier_slug($provider);
+                return $result;
+            }
+        }
+
+        $result['number'] = $scalar($order->get_meta('_tracking_number', true));
+        $result['url'] = $scalar($order->get_meta('_tracking_url', true));
+        return $result;
+    }
+
+    /** 2.2.0: 'iran_post' for an Iran Post provider name or slug, else a lower-case a-z0-9_- slug of at most 40 characters. */
+    private static function tracking_carrier_slug($provider)
+    {
+        $provider = trim((string) $provider);
+        if ($provider === '') {
+            return '';
+        }
+        $lower = function_exists('mb_strtolower') ? mb_strtolower($provider, 'UTF-8') : strtolower($provider);
+        if (preg_match('/iran[\s_-]*post|post[\s_-]*(of[\s_-]*)?iran|^post[\s_-]*ir$|tracking\.post\.ir|پست/u', $lower)) {
+            return 'iran_post';
+        }
+        $slug = preg_replace('/[^a-z0-9_-]+/', '-', $lower);
+        $slug = trim((string) $slug, '-');
+        return substr($slug, 0, 40);
+    }
+
+    /**
+     * 2.2.0: the order's expected delivery day as Y-m-d, or ''. Read from the delivery-date plugins that store it on the
+     * order (checked 8 Dec 2026 against their wordpress.org source or vendor docs):
+     * Order Delivery Date Pro / Lite (_orddd_timestamp / _orddd_lite_timestamp: midnight UTC of the day),
+     * Orderable (_orderable_order_timestamp: already shifted to the site's time zone), Iconic Delivery Slots
+     * (jckwds_timestamp, _jckwds_timestamp before 1.24: a real timestamp, read in the site's time zone) and
+     * Coderockz Delivery & Pickup (delivery_date: Y-m-d). Persian Woo Shipping / Tapin and the shipment-tracking
+     * plugins store no delivery date. A site can give its own date through the metisbot_ai_order_estimated_delivery
+     * filter (Y-m-d or a timestamp). Only a real calendar date is returned.
+     */
+    private static function order_estimated_delivery($order)
+    {
+        $date = '';
+        $utc_day_keys = array('_orddd_timestamp', '_orddd_lite_timestamp', '_orderable_order_timestamp');
+        foreach ($utc_day_keys as $key) {
+            $date = self::delivery_day_from_value($order->get_meta($key, true), false);
+            if ($date !== '') {
+                break;
+            }
+        }
+        if ($date === '') {
+            foreach (array('jckwds_timestamp', '_jckwds_timestamp') as $key) {
+                $date = self::delivery_day_from_value($order->get_meta($key, true), true);
+                if ($date !== '') {
+                    break;
+                }
+            }
+        }
+        if ($date === '') {
+            $date = self::delivery_day_from_value($order->get_meta('delivery_date', true), false);
+        }
+
+        if (function_exists('apply_filters')) {
+            $filtered = apply_filters('metisbot_ai_order_estimated_delivery', $date, $order);
+            $date = self::delivery_day_from_value($filtered, true);
+        }
+        return $date;
+    }
+
+    /**
+     * 2.2.0: a Y-m-d day from a Y-m-d string or a unix timestamp ($site_time_zone: read the timestamp in the site's time
+     * zone, else as a UTC day), or '' for anything else (non-scalar, impossible date, before 2000 or after 2100).
+     */
+    private static function delivery_day_from_value($value, $site_time_zone)
+    {
+        if (!is_scalar($value) || is_bool($value)) {
+            return '';
+        }
+        $text = trim((string) $value);
+        if ($text === '') {
+            return '';
+        }
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $text, $m)) {
+            $year = (int) $m[1];
+            $month = (int) $m[2];
+            $day = (int) $m[3];
+        } elseif (preg_match('/^\d{9,11}$/', $text)) {
+            $timestamp = (int) $text;
+            $formatted = ($site_time_zone && function_exists('wp_date')) ? wp_date('Y-m-d', $timestamp) : gmdate('Y-m-d', $timestamp);
+            if (!is_string($formatted) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $formatted, $m)) {
+                return '';
+            }
+            $year = (int) $m[1];
+            $month = (int) $m[2];
+            $day = (int) $m[3];
+        } else {
+            return '';
+        }
+        if ($year < 2000 || $year > 2100 || !checkdate($month, $day, $year)) {
+            return '';
+        }
+        return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
     private function map_product_for_ai($product)
