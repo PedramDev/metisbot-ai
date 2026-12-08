@@ -293,7 +293,7 @@ function mbc_record($name, $kind, $call)
         'method' => isset($call['method']) ? (string) $call['method'] : 'POST',
         'url' => $url,
         'path' => isset($parts['path']) ? $parts['path'] : '/',
-        'signed' => isset($headers['X-MetisBot-Signature']),
+        'signed' => isset($headers['X-MetisBot-Signature']) || isset($headers['X-MetisBot-Signature-V2']),
         'headers' => array_map('strval', $headers),
         'body' => isset($args['body']) ? (string) $args['body'] : '',
     );
@@ -440,7 +440,7 @@ function mbc_mask_body($body)
 function mbc_normalize_request($request)
 {
     $headers = $request['headers'];
-    foreach (array('X-MetisBot-Timestamp', 'X-MetisBot-Signature') as $volatile) {
+    foreach (array('X-MetisBot-Timestamp', 'X-MetisBot-Signature', 'X-MetisBot-Nonce', 'X-MetisBot-Signature-V2') as $volatile) {
         if (isset($headers[$volatile])) {
             $headers[$volatile] = '<volatile>';
         }
@@ -457,9 +457,21 @@ function mbc_signature_problem($request, $secret)
         return '';
     }
     $timestamp = isset($request['headers']['X-MetisBot-Timestamp']) ? $request['headers']['X-MetisBot-Timestamp'] : '';
-    $signature = isset($request['headers']['X-MetisBot-Signature']) ? $request['headers']['X-MetisBot-Signature'] : '';
-    $expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $request['body'], $secret);
-    return hash_equals($expected, $signature) ? '' : $request['name'] . ': signature does not verify with the shared secret';
+    // The v1 signature is sent only until MetisBot confirms protocol 2 (a plugin paired with protocol 2 never sends it);
+    // when it is there it must verify.
+    if (isset($request['headers']['X-MetisBot-Signature'])) {
+        $expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $request['body'], $secret);
+        if (!hash_equals($expected, $request['headers']['X-MetisBot-Signature'])) {
+            return $request['name'] . ': signature does not verify with the shared secret';
+        }
+    }
+    // #449 protocol v2: the v2 signature over method, path, id, timestamp, nonce and body hash, with the inbound key.
+    $v2 = isset($request['headers']['X-MetisBot-Signature-V2']) ? $request['headers']['X-MetisBot-Signature-V2'] : '';
+    $nonce = isset($request['headers']['X-MetisBot-Nonce']) ? $request['headers']['X-MetisBot-Nonce'] : '';
+    $id = isset($request['headers']['X-MetisBot-Integration-Id']) ? $request['headers']['X-MetisBot-Integration-Id'] : '';
+    $canonical = implode("\n", array('v2', strtoupper($request['method']), strtolower($request['path']), strtolower($id), $timestamp, $nonce, hash('sha256', $request['body'])));
+    $expected_v2 = 'v2=' . hash_hmac('sha256', $canonical, hash_hkdf('sha256', $secret, 32, 'metisbot-connector-v2 inbound', ''));
+    return hash_equals($expected_v2, $v2) ? '' : $request['name'] . ': signature does not verify with the shared secret (v2)';
 }
 
 /** @return string[] human-readable differences; empty when the committed fixture is current */

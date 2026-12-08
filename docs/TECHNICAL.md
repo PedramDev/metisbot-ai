@@ -236,25 +236,54 @@ Authorization: Bearer CONNECTOR_TOKEN
 
 For webhook delivery to MetisBot, the plugin signs requests instead of placing the raw token in the payload.
 
+#### Connector protocol 2 (#449)
+
+The paired connector token is not used directly. HKDF-SHA256 (RFC 5869, no salt, 32 bytes) derives two keys from it:
+
+- **inbound key** (info `metisbot-connector-v2 inbound`): signs every request the plugin sends to MetisBot;
+- **outbound key** (info `metisbot-connector-v2 outbound`, 64 lowercase hex): what MetisBot sends as `X-MetisBot-Key` to a site on protocol 2.
+
+A leaked outbound key cannot sign webhooks, and a signature reveals neither key.
+
+The v2 signature is `v2=` + HMAC-SHA256(inbound key, canonical string), where the canonical string is:
+
+```text
+v2\n{METHOD}\n{path, lower case}\n{integration id, lower case}\n{unix timestamp}\n{nonce}\n{sha256(body) hex}
+```
+
+The nonce is 16 random bytes (32 lowercase hex), new for every request. MetisBot keeps each nonce for 21 minutes (the ±10 minute timestamp window, twice), so a captured request is accepted once, on its own endpoint only, also after a 429/503 answer.
+
+Rollout:
+
+- Until MetisBot answers a v2 request with `X-MetisBot-Protocol: 2`, the plugin also sends the protocol 1 signature (`sha256=` HMAC of `timestamp.body` with the token), so an older server keeps working. After that answer (stored as runtime state `platform_protocol`) it sends v2 only. A 401 clears that state.
+- The pairing request says `connectorProtocol: 2`; MetisBot answers with the protocol it stored for the connection.
+- MetisBot moves a connection to protocol 2 on a pairing by a v2 plugin or on the first valid v2 request. From then on it refuses v1-only requests and sends the outbound key instead of the token. Sites paired with an older plugin stay on protocol 1 until they update; a plugin paired with protocol 2 sends v2 only from the start.
+- The plugin's REST routes accept the token itself (protocol 1, the site's own self-runner) or the outbound key.
+
+The test vectors in `tests/suites/128-connector-protocol-v2.php` are the same as in the MetisBot WordPress regression suite.
+
 #### Signed webhook headers
 
 Typical headers:
 
 ```http
-X-MetisBot-Timestamp: 2026-07-09T10:00:00Z
-X-MetisBot-Signature: sha256=...
+X-MetisBot-Timestamp: 1765200000
+X-MetisBot-Protocol: 2
+X-MetisBot-Nonce: 00112233445566778899aabbccddeeff
+X-MetisBot-Signature-V2: v2=...
+X-MetisBot-Signature: sha256=...   (only until MetisBot confirms protocol 2)
+X-MetisBot-Integration-Id: 0b5e8f2a-9c1d-4e7f-8a6b-3c2d1e0f9a8b
 X-MetisBot-Site: https://example.com
 X-MetisBot-Plugin: 1.5.0
 X-MetisBot-Webhook-Cursor: 123
 ```
 
-The backend should verify:
+The backend verifies:
 
-- Timestamp freshness.
-- HMAC signature.
-- Integration token ownership.
-- Integration status.
-- Bot mapping.
+- Timestamp freshness (±10 minutes).
+- The v2 signature (or, for a connection still on protocol 1, the v1 signature).
+- The nonce was not used before (after the signature verified).
+- Integration status and bot mapping.
 - Optional quota/plan limits.
 
 #### Private REST endpoints

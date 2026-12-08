@@ -192,6 +192,143 @@ final class MetisBot_AI_Platform
     }
 
     /**
+     * Connector protocol 2 (#449). The paired token is never used directly: HKDF-SHA256
+     * derives an inbound key (signs requests to MetisBot) and an outbound key (what
+     * MetisBot sends as X-MetisBot-Key). The v2 signature covers method, path,
+     * integration id, timestamp, a single-use nonce and the body hash. Until MetisBot
+     * answers a v2 request with X-MetisBot-Protocol: 2, the v1 signature is sent as
+     * well, so an older server keeps working. MetisBot implements the same rules in
+     * ConnectorProtocol.cs; both test suites pin the same vectors.
+     */
+    const PROTOCOL_V2 = 2;
+    const PROTOCOL_INBOUND_INFO = 'metisbot-connector-v2 inbound';
+    const PROTOCOL_OUTBOUND_INFO = 'metisbot-connector-v2 outbound';
+
+    /**
+     * 32 raw bytes derived from the connector token for one direction.
+     */
+    public static function protocol_key($token, $info)
+    {
+        $token = is_scalar($token) ? trim((string) $token) : '';
+        if ($token === '' || !is_string($info) || $info === '') {
+            return '';
+        }
+        return hash_hkdf('sha256', $token, 32, $info, '');
+    }
+
+    /**
+     * The outbound key as 64 lowercase hex characters (what MetisBot sends on protocol 2).
+     */
+    public static function outbound_key($token)
+    {
+        $key = self::protocol_key($token, self::PROTOCOL_OUTBOUND_INFO);
+        return $key === '' ? '' : bin2hex($key);
+    }
+
+    /**
+     * True when $provided is the connector token itself (protocol 1, the site's own
+     * self-runner) or its outbound key (protocol 2). Constant-time comparisons.
+     */
+    public static function connector_key_matches($token, $provided)
+    {
+        $token = is_scalar($token) ? trim((string) $token) : '';
+        $provided = is_scalar($provided) ? trim((string) $provided) : '';
+        if ($token === '' || $provided === '') {
+            return false;
+        }
+        $raw = hash_equals($token, $provided);
+        $derived = hash_equals(self::outbound_key($token), $provided);
+        return $raw || $derived;
+    }
+
+    /**
+     * "v2\nMETHOD\npath\nintegration-id\ntimestamp\nnonce\nsha256(body)".
+     */
+    public static function protocol_canonical_string($method, $url, $integration_id, $timestamp, $nonce, $body)
+    {
+        $path = is_scalar($url) ? wp_parse_url((string) $url, PHP_URL_PATH) : '';
+        return implode("\n", array(
+            'v2',
+            strtoupper(is_scalar($method) ? (string) $method : ''),
+            strtolower(is_string($path) ? $path : ''),
+            strtolower(is_scalar($integration_id) ? (string) $integration_id : ''),
+            is_scalar($timestamp) ? (string) $timestamp : '',
+            is_scalar($nonce) ? (string) $nonce : '',
+            hash('sha256', is_scalar($body) ? (string) $body : ''),
+        ));
+    }
+
+    /**
+     * Signature headers for a POST to MetisBot: always v2 (timestamp, nonce, v2
+     * signature), plus the v1 signature until MetisBot has confirmed protocol 2.
+     * $timestamp and $nonce are for tests; production passes null.
+     */
+    public static function signed_headers($url, $body, $token, $integration_id, $timestamp = null, $nonce = null)
+    {
+        $token = is_scalar($token) ? trim((string) $token) : '';
+        $body = is_scalar($body) ? (string) $body : '';
+        $timestamp = $timestamp !== null && is_scalar($timestamp) ? (string) $timestamp : (string) time();
+        $nonce = $nonce !== null && is_scalar($nonce) && preg_match('/^[0-9a-f]{32}$/', (string) $nonce) ? (string) $nonce : bin2hex(random_bytes(16));
+        $canonical = self::protocol_canonical_string('POST', $url, $integration_id, $timestamp, $nonce, $body);
+        $headers = array(
+            'X-MetisBot-Timestamp'    => $timestamp,
+            'X-MetisBot-Protocol'     => (string) self::PROTOCOL_V2,
+            'X-MetisBot-Nonce'        => $nonce,
+            'X-MetisBot-Signature-V2' => 'v2=' . hash_hmac('sha256', $canonical, self::protocol_key($token, self::PROTOCOL_INBOUND_INFO)),
+        );
+        if (self::confirmed_protocol() < self::PROTOCOL_V2) {
+            $headers['X-MetisBot-Signature'] = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $body, $token);
+        }
+        return $headers;
+    }
+
+    /**
+     * 2 once MetisBot answered a v2 request with X-MetisBot-Protocol: 2, otherwise 1.
+     */
+    public static function confirmed_protocol()
+    {
+        $stored = class_exists('MetisBot_AI_Storage') ? MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::PLATFORM_PROTOCOL_KEY, 1) : 1;
+        return is_scalar($stored) && (int) $stored === self::PROTOCOL_V2 ? self::PROTOCOL_V2 : 1;
+    }
+
+    /**
+     * Records the protocol from a signed request's answer: X-MetisBot-Protocol: 2
+     * confirms protocol 2; a 401 forgets it (a server without v2 gets v1 again).
+     */
+    public static function note_protocol($response)
+    {
+        if (is_wp_error($response) || !is_array($response) || !class_exists('MetisBot_AI_Storage')) {
+            return;
+        }
+        $header = wp_remote_retrieve_header($response, 'x-metisbot-protocol');
+        if (is_scalar($header) && trim((string) $header) === (string) self::PROTOCOL_V2) {
+            if (self::confirmed_protocol() !== self::PROTOCOL_V2) {
+                MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::PLATFORM_PROTOCOL_KEY, self::PROTOCOL_V2);
+            }
+            return;
+        }
+        if ((int) wp_remote_retrieve_response_code($response) === 401) {
+            MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::PLATFORM_PROTOCOL_KEY);
+        }
+    }
+
+    /**
+     * After a pairing: the protocol the platform answered (2) is confirmed, anything
+     * else starts again at "not confirmed".
+     */
+    public static function remember_pairing_protocol($protocol)
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return;
+        }
+        if (is_scalar($protocol) && (int) $protocol === self::PROTOCOL_V2) {
+            MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::PLATFORM_PROTOCOL_KEY, self::PROTOCOL_V2);
+            return;
+        }
+        MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::PLATFORM_PROTOCOL_KEY);
+    }
+
+    /**
      * The reason the platform deliberately refused an event for good (plan, quota,
      * policy, sync closed or an unusable payload), or an empty string. Such answers are
      * final: the event is marked dropped, never retried, and never counted as an

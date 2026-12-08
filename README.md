@@ -65,6 +65,7 @@ Private endpoints do not accept tokens in URLs. The connector uses headers and s
 - `Authorization: Bearer ...`
 - `X-MetisBot-Timestamp`
 - `X-MetisBot-Signature`
+- `X-MetisBot-Signature-V2` + `X-MetisBot-Nonce` + `X-MetisBot-Protocol` (protocol 2)
 - `X-MetisBot-Webhook-Cursor`
 
 Connector tokens should never be placed in query strings or public links.
@@ -164,6 +165,7 @@ Endpointهای خصوصی توکن را از داخل URL قبول نمی کنن
 - `Authorization: Bearer ...`
 - `X-MetisBot-Timestamp`
 - `X-MetisBot-Signature`
+- `X-MetisBot-Signature-V2` + `X-MetisBot-Nonce` + `X-MetisBot-Protocol` (protocol 2)
 - `X-MetisBot-Webhook-Cursor`
 
 توکن اتصال نباید در query string، لینک عمومی یا screenshot قرار بگیرد.
@@ -263,6 +265,7 @@ Les endpoints privés n’acceptent pas les tokens dans les URL. L’extension u
 - `Authorization: Bearer ...`
 - `X-MetisBot-Timestamp`
 - `X-MetisBot-Signature`
+- `X-MetisBot-Signature-V2` + `X-MetisBot-Nonce` + `X-MetisBot-Protocol` (protocol 2)
 - `X-MetisBot-Webhook-Cursor`
 
 Le token de connexion ne doit jamais être placé dans une query string, un lien public ou une capture d’écran.
