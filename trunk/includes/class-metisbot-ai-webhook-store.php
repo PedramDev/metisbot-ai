@@ -749,9 +749,19 @@ final class MetisBot_AI_Webhook_Store
         $replaced_during_send = 0;
         $db_failed = false;
 
+        $circuit_retry_after = 0;
         try {
             $limit = self::get_int_option('webhook_worker_batch_size', 10, 1, 50);
-            $jobs = self::claim_due_jobs($limit);
+            // metisbot-ai#12: while the platform circuit is open nothing is claimed, so a
+            // paused period never uses up delivery attempts; once the cooldown is over a
+            // single job is the half-open probe.
+            $circuit = self::circuit_gate();
+            if ($circuit['open']) {
+                $circuit_retry_after = $circuit['retryAfter'];
+                $jobs = array();
+            } else {
+                $jobs = self::claim_due_jobs($circuit['probe'] ? 1 : $limit);
+            }
             if ($jobs === false) {
                 $db_failed = true;
             } else {
@@ -769,6 +779,11 @@ final class MetisBot_AI_Webhook_Store
                         $sent++;
                     } elseif ($ok === 'replaced') {
                         $replaced_during_send++;
+                    } elseif ($ok === 'deferred') {
+                        // The circuit opened during this batch. The remaining claimed jobs are
+                        // still offered: each is held by the circuit without a request and gets
+                        // its attempt back, instead of staying claimed until the lease expires.
+                        continue;
                     } elseif ($ok === 'db-error') {
                         $db_failed = true;
                         $failed++;
@@ -808,6 +823,13 @@ final class MetisBot_AI_Webhook_Store
             return $result;
         }
 
+        // metisbot-ai#12: a delivery went through, so the endpoint has recovered; jobs
+        // that ran out of attempts on transient failures go back to the queue.
+        $recovered_failed = $sent > 0 ? self::requeue_parked_transient_failures() : 0;
+        if ($recovered_failed === false) {
+            $recovered_failed = 0;
+        }
+
         $status = self::get_status(10, true);
         if (isset($status['databaseHealthy']) && !$status['databaseHealthy']) {
             $result = array(
@@ -831,7 +853,7 @@ final class MetisBot_AI_Webhook_Store
 
         $result = array(
             'success' => true,
-            'status' => 'completed',
+            'status' => $circuit_retry_after > 0 ? 'circuit-open' : 'completed',
             'source' => $source,
             'processed' => $processed,
             'sent' => $sent,
@@ -841,6 +863,12 @@ final class MetisBot_AI_Webhook_Store
             'queue' => $status,
             'timeGmt' => gmdate('c'),
         );
+        if ($circuit_retry_after > 0) {
+            $result['retryAfter'] = $circuit_retry_after;
+        }
+        if ($recovered_failed > 0) {
+            $result['recoveredFailed'] = (int) $recovered_failed;
+        }
 
         self::persist_last_worker_result($result);
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
@@ -1017,6 +1045,19 @@ final class MetisBot_AI_Webhook_Store
         );
 
         $result = self::post_signed_webhook($payload, $attempt);
+        if (empty($result['success']) && !empty($result['circuitOpen'])) {
+            // metisbot-ai#12: nothing was sent; the job waits for the circuit without using an attempt.
+            $deferred = self::defer_unsent_job(
+                $queue_id,
+                $cursor,
+                $event_name,
+                $object_id,
+                $attempt,
+                isset($result['message']) ? $result['message'] : 'MetisBot platform requests are temporarily paused.',
+                isset($result['retryAfter']) ? absint($result['retryAfter']) : 0
+            );
+            return $deferred ? 'deferred' : 'db-error';
+        }
         if (empty($result['success'])) {
             $marked = self::mark_failed(
                 $queue_id,
@@ -1166,7 +1207,206 @@ final class MetisBot_AI_Webhook_Store
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
             MetisBot_AI_Runtime_Diagnostics::increment($status === 'failed' ? 'terminal_failed' : 'retry_scheduled');
         }
+        if ($status === 'failed' && $retryable) {
+            // Out of attempts on a transient failure (timeout, 5xx, 429): returned to the
+            // queue by the worker once a delivery succeeds again (metisbot-ai#12).
+            self::park_transient_failure($queue_id, $cursor);
+        }
         return true;
+    }
+
+    /**
+     * The platform circuit as the worker sees it: open (cooldown running: claim
+     * nothing), probe (cooldown over: claim one job, the half-open probe) or closed.
+     */
+    private static function circuit_gate()
+    {
+        $gate = array('open' => false, 'probe' => false, 'retryAfter' => 0);
+        if (!class_exists('MetisBot_AI_Circuit_Breaker')) {
+            return $gate;
+        }
+        $state = MetisBot_AI_Circuit_Breaker::get_state();
+        if (!is_array($state) || !isset($state['state']) || $state['state'] !== 'open') {
+            return $gate;
+        }
+        $open_until = isset($state['openUntil']) && is_scalar($state['openUntil']) ? absint($state['openUntil']) : 0;
+        if ($open_until > time()) {
+            $gate['open'] = true;
+            $gate['retryAfter'] = max(1, $open_until - time());
+        } else {
+            $gate['probe'] = true;
+        }
+        return $gate;
+    }
+
+    /**
+     * A claimed job that the platform circuit held back (no request was sent) returns
+     * to pending without using its attempt, due again when the circuit allows a probe
+     * (metisbot-ai#12).
+     */
+    private static function defer_unsent_job($queue_id, $cursor, $event_name, $object_id, $attempt, $message, $retry_after = 0)
+    {
+        global $wpdb;
+        $table = self::queue_table();
+        $delay = min(900, max(15, absint($retry_after)));
+        $now = gmdate('Y-m-d H:i:s');
+        $attempts_before = max(0, absint($attempt) - 1);
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
+        self::clear_db_error();
+        $updated = $wpdb->update(
+            $table,
+            array(
+                'status' => 'pending',
+                'attempts' => $attempts_before,
+                'available_at_gmt' => gmdate('Y-m-d H:i:s', time() + $delay),
+                'locked_until_gmt' => null,
+                'last_error' => self::safe_substr($message, 0, 2000),
+                'updated_at_gmt' => $now,
+            ),
+            array('id' => absint($queue_id), 'event_cursor' => absint($cursor)),
+            array('%s','%d','%s','%s','%s','%s'),
+            array('%d','%d')
+        );
+        if ($updated === false || self::db_error_present()) {
+            self::record_db_failure('circuit-defer-commit');
+            return false;
+        }
+        if (!$updated) {
+            // A newer event replaced the row while it was claimed; that cursor owns the state now.
+            return true;
+        }
+        $dedupe_key = self::find_dedupe_key($queue_id, $cursor);
+        if ($dedupe_key === false) {
+            return false;
+        }
+        if ($dedupe_key !== '' && !self::update_sync_state_for_cursor($dedupe_key, $cursor, 'queued', $message, $now)) {
+            if (self::db_error_present()) {
+                return false;
+            }
+        }
+        self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivery waits for the MetisBot platform circuit; no attempt was used.', null, $attempts_before, array('next_delay_seconds' => $delay, 'status' => 'pending', 'circuit_open' => true));
+        if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+            MetisBot_AI_Runtime_Diagnostics::increment('circuit_deferred');
+        }
+        return true;
+    }
+
+    const PARKED_TRANSIENT_LIMIT = 500;
+    const PARKED_TRANSIENT_MAX_RECOVERIES = 3;
+
+    /** Remembers a job that failed for good on transient failures (bounded list). */
+    private static function park_transient_failure($queue_id, $cursor)
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return false;
+        }
+        $parked = self::parked_transient_failures();
+        $recoveries = 0;
+        foreach ($parked as $index => $entry) {
+            if ($entry['id'] === absint($queue_id)) {
+                $recoveries = $entry['recoveries'];
+                unset($parked[$index]);
+            }
+        }
+        if ($recoveries >= self::PARKED_TRANSIENT_MAX_RECOVERIES) {
+            // Recovered three times and failed again: it stays in the failed list for a manual retry.
+            return MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::WEBHOOK_TRANSIENT_PARKED_KEY, array_values($parked));
+        }
+        $parked[] = array('id' => absint($queue_id), 'cursor' => absint($cursor), 'recoveries' => $recoveries, 'pendingRecovery' => false);
+        $parked = array_slice(array_values($parked), -self::PARKED_TRANSIENT_LIMIT);
+        return MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::WEBHOOK_TRANSIENT_PARKED_KEY, $parked);
+    }
+
+    private static function parked_transient_failures()
+    {
+        $raw = class_exists('MetisBot_AI_Storage') ? MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::WEBHOOK_TRANSIENT_PARKED_KEY, array()) : array();
+        $result = array();
+        foreach (is_array($raw) ? $raw : array() as $entry) {
+            if (!is_array($entry)) {
+                continue;
+            }
+            $id = isset($entry['id']) && is_scalar($entry['id']) ? absint($entry['id']) : 0;
+            $cursor = isset($entry['cursor']) && is_scalar($entry['cursor']) ? absint($entry['cursor']) : 0;
+            if (!$id || !$cursor) {
+                continue;
+            }
+            $recoveries = isset($entry['recoveries']) && is_scalar($entry['recoveries']) ? min(self::PARKED_TRANSIENT_MAX_RECOVERIES, absint($entry['recoveries'])) : 0;
+            $result[] = array('id' => $id, 'cursor' => $cursor, 'recoveries' => $recoveries, 'pendingRecovery' => !empty($entry['pendingRecovery']));
+        }
+        return array_slice($result, -self::PARKED_TRANSIENT_LIMIT);
+    }
+
+    /**
+     * Returns the parked jobs (failed for good on transient failures) to the queue with
+     * a fresh attempt budget. Only rows still failed with the same cursor are touched:
+     * a newer event or a manual retry already owns any other row. Returns the number
+     * requeued, or false on a database failure.
+     */
+    private static function requeue_parked_transient_failures()
+    {
+        $parked = self::parked_transient_failures();
+        if (empty($parked)) {
+            return 0;
+        }
+        global $wpdb;
+        $table = self::queue_table();
+        $now = gmdate('Y-m-d H:i:s');
+        $requeued = 0;
+        $kept = array();
+        foreach ($parked as $entry) {
+            self::clear_db_error();
+            $updated = $wpdb->update(
+                $table,
+                array('status' => 'pending', 'attempts' => 0, 'available_at_gmt' => $now, 'locked_until_gmt' => null, 'updated_at_gmt' => $now),
+                array('id' => $entry['id'], 'event_cursor' => $entry['cursor'], 'status' => 'failed'),
+                array('%s','%d','%s','%s','%s'),
+                array('%d','%d','%s')
+            );
+            if ($updated === false || self::db_error_present()) {
+                self::record_db_failure('transient-recovery-queue-update');
+                return false;
+            }
+            if ((int) $updated < 1) {
+                // Already returned to the queue earlier and not settled yet: keep its
+                // recovery count so a job that keeps failing ends in the failed list.
+                if ($entry['pendingRecovery']) {
+                    self::clear_db_error();
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Live queue state decides whether the recovery is still running.
+                    $row_status = $wpdb->get_var($wpdb->prepare('SELECT status FROM %i WHERE id=%d AND event_cursor=%d LIMIT 1', $table, $entry['id'], $entry['cursor']));
+                    if (self::db_error_present()) {
+                        self::record_db_failure('transient-recovery-read');
+                        return false;
+                    }
+                    if (in_array($row_status, array('pending', 'processing'), true)) {
+                        $kept[] = $entry;
+                    }
+                }
+                continue;
+            }
+            $dedupe_key = self::find_dedupe_key($entry['id'], $entry['cursor']);
+            if ($dedupe_key === false) {
+                return false;
+            }
+            if ($dedupe_key !== '' && !self::update_sync_state_for_cursor($dedupe_key, $entry['cursor'], 'queued', '', $now)) {
+                self::quarantine_queue_cursor($entry['id'], $entry['cursor'], 'Automatic retry aborted because sync-state transition failed.', 0, 'pending');
+                return false;
+            }
+            // Remembered with one more recovery, in case it fails for good again.
+            $kept[] = array('id' => $entry['id'], 'cursor' => $entry['cursor'], 'recoveries' => $entry['recoveries'] + 1, 'pendingRecovery' => true);
+            $requeued++;
+        }
+        // Only jobs still being recovered stay remembered (their recovery count); everything else is settled.
+        if (!MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::WEBHOOK_TRANSIENT_PARKED_KEY, $kept)) {
+            return false;
+        }
+        if ($requeued > 0) {
+            self::write_log(null, null, 'auto-retry-transient', null, 'info', 'Webhooks that failed while MetisBot was unreachable were returned to the delivery queue.', null, 0, array('count' => $requeued));
+            if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
+                MetisBot_AI_Runtime_Diagnostics::increment('auto_retries', $requeued);
+            }
+        }
+        return $requeued;
     }
 
     private static function post_signed_webhook($payload, $attempt = 0)
@@ -1212,6 +1452,8 @@ final class MetisBot_AI_Webhook_Store
                 'message' => $response->get_error_message(),
                 'retryable' => !empty($meta['retryable']),
                 'retryAfter' => isset($meta['retryAfter']) ? absint($meta['retryAfter']) : 0,
+                // No request left this site: the platform circuit held it.
+                'circuitOpen' => $response->get_error_code() === 'metisbot_circuit_open',
             );
         }
 
