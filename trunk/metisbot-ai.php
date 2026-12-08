@@ -3693,6 +3693,7 @@ final class MetisBot_AI_Connector
             foreach ($product->get_variation_attributes() as $raw_name => $raw_value) {
                 $taxonomy = is_scalar($raw_name) ? str_replace('attribute_', '', (string) $raw_name) : '';
                 $value = is_scalar($raw_value) ? (string) $raw_value : '';
+                $store_value = $value;
                 $label = $taxonomy !== '' ? $string_value(wc_attribute_label($taxonomy)) : '';
 
                 if (taxonomy_exists($taxonomy)) {
@@ -3703,10 +3704,11 @@ final class MetisBot_AI_Connector
                 }
 
                 $attributes[] = array(
-                    'id'      => 0,
-                    'name'    => $label ?: $taxonomy,
-                    'slug'    => $taxonomy,
-                    'options' => array_values(array_filter(array($value), 'strlen')),
+                    'id'           => 0,
+                    'name'         => $label ?: $taxonomy,
+                    'slug'         => $taxonomy,
+                    'options'      => array_values(array_filter(array($value), 'strlen')),
+                    'option_slugs' => $value !== '' && $store_value !== '' ? array($store_value) : array(),
                 );
             }
         } else {
@@ -3722,13 +3724,21 @@ final class MetisBot_AI_Connector
                 }
                 $name = $string_value(wc_attribute_label($attribute_slug));
                 $attr_options = array();
+                // #9: the value WooCommerce itself stores and accepts for each option, in the same order as the options:
+                // a global attribute's term slug (the name can be Persian while the slug is "red"), a local attribute's
+                // option text.
+                $attr_option_slugs = array();
 
                 if (method_exists($attribute, 'is_taxonomy') && $attribute->is_taxonomy()) {
-                    $terms = wc_get_product_terms($product_id, $attribute_slug, array('fields' => 'names'));
+                    $terms = wc_get_product_terms($product_id, $attribute_slug, array('fields' => 'all'));
                     if (is_array($terms)) {
-                        foreach ($terms as $term_name) {
-                            if (is_scalar($term_name) && (string) $term_name !== '') {
-                                $attr_options[] = (string) $term_name;
+                        foreach ($terms as $term) {
+                            if (!is_object($term) || !isset($term->name, $term->slug) || !is_scalar($term->name) || !is_scalar($term->slug)) {
+                                continue;
+                            }
+                            if ((string) $term->name !== '' && (string) $term->slug !== '') {
+                                $attr_options[] = (string) $term->name;
+                                $attr_option_slugs[] = (string) $term->slug;
                             }
                         }
                     }
@@ -3738,6 +3748,7 @@ final class MetisBot_AI_Connector
                         foreach ($raw_options as $raw_option) {
                             if (is_scalar($raw_option) && (string) $raw_option !== '') {
                                 $attr_options[] = (string) $raw_option;
+                                $attr_option_slugs[] = (string) $raw_option;
                             }
                         }
                     }
@@ -3747,7 +3758,8 @@ final class MetisBot_AI_Connector
                     'id'        => method_exists($attribute, 'get_id') && is_scalar($attribute->get_id()) ? absint($attribute->get_id()) : 0,
                     'name'      => $name,
                     'slug'      => $attribute_slug,
-                    'options'   => array_values(array_filter($attr_options, 'strlen')),
+                    'options'   => $attr_options,
+                    'option_slugs' => $attr_option_slugs,
                     'variation' => method_exists($attribute, 'get_variation') ? (bool) $attribute->get_variation() : false,
                     'visible'   => method_exists($attribute, 'get_visible') ? (bool) $attribute->get_visible() : true,
                     'position'  => method_exists($attribute, 'get_position') && is_scalar($attribute->get_position()) ? absint($attribute->get_position()) : 0,
@@ -3800,6 +3812,11 @@ final class MetisBot_AI_Connector
             'stock_status'      => $string_value($product->get_stock_status()),
             'stock_quantity'    => $product->managing_stock() ? $numeric_or_null($product->get_stock_quantity()) : null,
             'manage_stock'      => (bool) $product->managing_stock(),
+            // #10: WooCommerce "Catalog visibility" (visible / catalog / search / hidden): a hidden product is not offered.
+            'catalog_visibility' => method_exists($product, 'get_catalog_visibility') ? $string_value($product->get_catalog_visibility()) : '',
+            // #10: whether the store takes orders without stock (no / notify / yes); with stock_status "onbackorder" the
+            // product is a pre-order that ships later.
+            'backorders'        => method_exists($product, 'get_backorders') ? $string_value($product->get_backorders()) : '',
             'related_ids'       => $int_list(wc_get_related_products($related_source_id, 10)),
             'upsell_ids'        => $parent_product ? $int_list($parent_product->get_upsell_ids()) : $int_list($product->get_upsell_ids()),
             'cross_sell_ids'    => $parent_product ? $int_list($parent_product->get_cross_sell_ids()) : $int_list($product->get_cross_sell_ids()),
@@ -3813,6 +3830,19 @@ final class MetisBot_AI_Connector
         // catalog product with every variant, whatever the plan (WooCommerce Basic).
         if (!$is_variation && $string_value($product->get_type()) === 'variable') {
             $payload['variations'] = $this->map_variations_for_ai($product);
+        }
+
+        // #10: a grouped product is not bought itself (WooCommerce's price is only its cheapest child's price): it names
+        // its children so MetisBot can show them with their own prices.
+        if (!$is_variation && $string_value($product->get_type()) === 'grouped') {
+            $payload['grouped_children'] = $this->map_grouped_children_for_ai($product);
+        }
+
+        // #10: an external (affiliate) product is bought on the partner's website, through its own link and button.
+        if (!$is_variation && $string_value($product->get_type()) === 'external') {
+            $external_url = method_exists($product, 'get_product_url') ? $string_value($product->get_product_url()) : '';
+            $payload['product_url'] = $external_url !== '' ? esc_url_raw($external_url, array('http', 'https')) : '';
+            $payload['button_text'] = method_exists($product, 'get_button_text') ? sanitize_text_field($string_value($product->get_button_text())) : '';
         }
 
         // 2.2 (complementary products): cross-sells are part of WooCommerce Basic, so the chat can offer what is
@@ -3860,6 +3890,9 @@ final class MetisBot_AI_Connector
                     continue;
                 }
                 $value = is_scalar($raw_value) ? (string) $raw_value : '';
+                // #9: option_slug is what WooCommerce stores and accepts for this value (a term slug, or a local
+                // attribute's option text); option stays the display name.
+                $option_slug = $value;
                 if ($value !== '' && taxonomy_exists($taxonomy)) {
                     $term = get_term_by('slug', $value, $taxonomy);
                     if ($term && !is_wp_error($term) && isset($term->name) && is_scalar($term->name)) {
@@ -3867,7 +3900,7 @@ final class MetisBot_AI_Connector
                     }
                 }
                 $label = $string_value(wc_attribute_label($taxonomy));
-                $attributes[] = array('name' => $label !== '' ? $label : $taxonomy, 'slug' => $taxonomy, 'option' => $value);
+                $attributes[] = array('name' => $label !== '' ? $label : $taxonomy, 'slug' => $taxonomy, 'option' => $value, 'option_slug' => $option_slug);
             }
 
             $image = null;
@@ -3902,6 +3935,32 @@ final class MetisBot_AI_Connector
             );
         }
         return $variations;
+    }
+
+    /**
+     * #10: the published children of a grouped product (id and name, at most 50) for the MetisBot catalog. The children
+     * are synced as products of their own; a draft, private or trashed child is left out.
+     */
+    private function map_grouped_children_for_ai($product)
+    {
+        $children = method_exists($product, 'get_children') ? $product->get_children() : array();
+        $result = array();
+        foreach (is_array($children) ? $children : array() as $child_id) {
+            $child_id = is_scalar($child_id) ? absint($child_id) : 0;
+            if (!$child_id || get_post_status($child_id) !== 'publish') {
+                continue;
+            }
+            $child = wc_get_product($child_id);
+            if (!$child || !is_object($child) || !method_exists($child, 'get_name')) {
+                continue;
+            }
+            $name = $child->get_name();
+            $result[] = array('id' => (int) $child_id, 'name' => is_scalar($name) ? (string) $name : '');
+            if (count($result) >= 50) {
+                break;
+            }
+        }
+        return $result;
     }
 
     private function is_woocommerce_active()
