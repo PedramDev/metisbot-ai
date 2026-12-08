@@ -3815,10 +3815,11 @@ final class MetisBot_AI_Connector
             $payload['variations'] = $this->map_variations_for_ai($product);
         }
 
+        // 2.2 (complementary products): cross-sells are part of WooCommerce Basic, so the chat can offer what is
+        // usually bought with a product. Related products and up-sells stay WooCommerce Pro.
         if (!$woo_pro) {
             $payload['related_ids'] = array();
             $payload['upsell_ids'] = array();
-            $payload['cross_sell_ids'] = array();
         }
 
         return $payload;
@@ -4844,6 +4845,10 @@ final class MetisBot_AI_Connector
         if (in_array($meta_key, $related_keys, true)) {
             if ($this->is_webhook_subscription_enabled('related_changed')) {
                 $this->enqueue_dedicated_product_event('product.related_changed', $object_id, 'wp-meta-related-hook');
+            } elseif ($meta_key === '_crosssell_ids' && $this->is_webhook_subscription_enabled('product_updated')) {
+                // 2.2: without WooCommerce Pro (no related_changed event) a cross-sell change still reaches MetisBot as
+                // a WooCommerce Basic product update, because complementary products are part of Basic.
+                $this->enqueue_dedicated_product_event('product.updated', $object_id, 'wp-meta-crosssell-hook');
             }
             return;
         }

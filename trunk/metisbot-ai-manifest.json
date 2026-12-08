@@ -1,7 +1,7 @@
 {
     "version": "2.2.0",
     "algorithm": "sha256",
-    "generatedAt": "2026-12-08T01:14:20Z",
+    "generatedAt": "2026-12-08T02:14:10Z",
     "files": {
         "assets/admin.css": "8fa4e38094f86a3e18498697eb6287c9d7ca888d82e947025c95880f9fee8f36",
         "assets/admin.js": "2b3a1a8880b87eaf5939188780b7758695301eac9c04fbe610b7db03e3d9f765",
@@ -30,8 +30,8 @@
         "languages/metisbot-ai-fr_FR.po": "cfa893fed9d47e4518acdc761889e9735f9e5c11fe241c4a8e000b2394b126f4",
         "languages/metisbot-ai.pot": "4a52a60d4b3097d0b26949c42e58b41711f4a8c30de09c1e5d6e16a0d0a36de0",
         "license.txt": "966a87aa6b38a3cf92c80ca0fdd2acad9dec4c252c5d8862c421e64c11344e17",
-        "metisbot-ai.php": "5fe1555c327a736a9f468d51e95b1a77b0f13dc593309dd51ef67344bcf7c994",
-        "readme.txt": "05127581b07da0715520c3e19c613b625b6485b4bb5b3cdb78fc69db8bd78f49",
+        "metisbot-ai.php": "def4ae13c257dbfe8b1e55feed2ad35d06b5813bf37d833183312b8398eccea1",
+        "readme.txt": "2e97b324d66019a2bf44e66bd680c58be48a5a0c1835683c9fc2a2540713590f",
         "uninstall.php": "15ee9be3d7b36292852393956f6c375bbd91a6472e187273a9e2f9f85f9419ca"
     }
 }
