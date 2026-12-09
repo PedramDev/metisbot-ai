@@ -62,6 +62,14 @@ final class MetisBot_AI_Connector
     const INITIAL_SYNC_STATE_OPTION = 'metisbot_ai_initial_sync_state';
     const TAXONOMY_FANOUT_STATE_OPTION = 'metisbot_ai_taxonomy_fanout_state';
     const HEALTH_INTERVAL_SECONDS = 300;
+    /**
+     * metisbot-ai#16: how long after its expiry a capability/policy lease keeps the last grants the platform sent.
+     * Every accepted delivery renews the lease, so an active store never gets here; a quiet store whose health
+     * reports cannot get through keeps queuing its changes for a week instead of dropping them.
+     */
+    const LEASE_STALE_GRACE_SECONDS = 604800;
+    /** Automatic health reports older than this count as late in Diagnostics (three report intervals). */
+    const AUTOMATIC_HEALTH_REPORT_LATE_SECONDS = 900;
     const WEBHOOK_WORKER_HOOK = MetisBot_AI_Webhook_Store::WORKER_HOOK;
     const WEBHOOK_CLEANUP_HOOK = MetisBot_AI_Webhook_Store::CLEANUP_HOOK;
     const SETUP_REDIRECT_TRANSIENT = 'metisbot_ai_connector_setup_redirect';
@@ -386,6 +394,7 @@ final class MetisBot_AI_Connector
             'remote_log_url'           => '',
             'remote_health_url'        => '',
             'last_health_report_gmt'   => '',
+            'last_automatic_health_report_gmt' => '',
             'last_platform_status'     => array(),
             'capabilities'             => array(
                 'wordpress_content' => false,
@@ -691,8 +700,7 @@ final class MetisBot_AI_Connector
             return false;
         }
 
-        $expires = $this->remote_lease_expiry_timestamp(isset($capabilities['expires_at_gmt']) ? $capabilities['expires_at_gmt'] : '');
-        return $expires !== false && $expires >= time();
+        return self::lease_usable(self::lease_state($capabilities));
     }
 
     private function capability_lease_expired($options = null)
@@ -709,8 +717,9 @@ final class MetisBot_AI_Connector
         if (!$has_enabled_capability) {
             return false;
         }
-        $expires = $this->remote_lease_expiry_timestamp(isset($capabilities['expires_at_gmt']) ? $capabilities['expires_at_gmt'] : '');
-        return $expires === false || $expires < time();
+        // metisbot-ai#16: "expired" here means out of date (not renewed within its lease). The last grants stay
+        // usable for LEASE_STALE_GRACE_SECONDS; capability_enabled() says whether they still apply.
+        return self::lease_state($capabilities) !== 'fresh';
     }
 
     private function remote_policy_enabled($key, $options = null)
@@ -730,8 +739,7 @@ final class MetisBot_AI_Connector
             return false;
         }
 
-        $expires = $this->remote_lease_expiry_timestamp(isset($policy['expires_at_gmt']) ? $policy['expires_at_gmt'] : '');
-        return $expires !== false && $expires >= time();
+        return self::lease_usable(self::lease_state($policy));
     }
 
     private function remote_policy_lease_expired($options = null)
@@ -741,11 +749,106 @@ final class MetisBot_AI_Connector
         if (!isset($policy['master_enabled']) || $policy['master_enabled'] !== true) {
             return false;
         }
-        $expires = $this->remote_lease_expiry_timestamp(isset($policy['expires_at_gmt']) ? $policy['expires_at_gmt'] : '');
-        return $expires === false || $expires < time();
+        return self::lease_state($policy) !== 'fresh';
+    }
+
+    /** True when a granted capability or the enabled policy has a lease that no longer applies (expired or unreadable). */
+    private function plan_lease_unusable($options)
+    {
+        $capabilities = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
+        $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
+        return ($this->capability_lease_expired($options) && !self::lease_usable(self::lease_state($capabilities)))
+            || ($this->remote_policy_lease_expired($options) && !self::lease_usable(self::lease_state($policy)));
+    }
+
+    /**
+     * State of a stored capability or connector-policy lease (metisbot-ai#16), shared with the webhook store:
+     * - "fresh": within its lease, as issued by the last health/pairing answer or renewed by an accepted delivery;
+     * - "stale": past it, but less than LEASE_STALE_GRACE_SECONDS ago: the last grants still apply, so changes are
+     *   queued and delivered (the platform still drops what the plan does not allow);
+     * - "expired": stale for longer than the grace period: fails closed;
+     * - "invalid": never issued or unreadable: fails closed.
+     */
+    public static function lease_state($lease, $now = null)
+    {
+        $now = is_int($now) ? $now : time();
+        $lease = is_array($lease) ? $lease : array();
+        $expires = self::parse_lease_expiry(isset($lease['expires_at_gmt']) ? $lease['expires_at_gmt'] : '');
+        if ($expires === false) {
+            return 'invalid';
+        }
+        if ($expires < $now) {
+            // Only a lease past its expiry reads the delivery evidence, so a fresh lease costs no query.
+            $accepted = self::platform_accepted_at();
+            if ($accepted > 0 && $accepted <= $now + 300) {
+                $refresh = isset($lease['refresh_after_seconds']) && is_scalar($lease['refresh_after_seconds']) ? absint($lease['refresh_after_seconds']) : 300;
+                $expires = max($expires, $accepted + self::lease_seconds_for_refresh($refresh));
+            }
+        }
+        if ($expires >= $now) {
+            return 'fresh';
+        }
+        return ($now - $expires) <= self::LEASE_STALE_GRACE_SECONDS ? 'stale' : 'expired';
+    }
+
+    public static function lease_usable($state)
+    {
+        return $state === 'fresh' || $state === 'stale';
+    }
+
+    /** Lease length the platform's refresh interval implies (6 refreshes, between 15 minutes and one day). */
+    public static function lease_seconds_for_refresh($refresh_after_seconds)
+    {
+        $refresh = min(3600, max(60, absint($refresh_after_seconds)));
+        return min(DAY_IN_SECONDS, max(15 * MINUTE_IN_SECONDS, $refresh * 6));
+    }
+
+    /**
+     * Records that the platform accepted a signed request just now (a webhook delivered without a drop reason, or a
+     * health/log report answered 2xx). This renews the capability and policy leases (metisbot-ai#16), so they no
+     * longer depend on the health report alone. Written at most once a minute.
+     */
+    public static function record_platform_accepted()
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return false;
+        }
+        $now = time();
+        $last = self::platform_accepted_at();
+        if ($last > 0 && $last <= $now && ($now - $last) < 60) {
+            return true;
+        }
+        $connector = self::instance();
+        $was_unusable = $connector->plan_lease_unusable($connector->get_options());
+        if (!MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::PLATFORM_ACCEPTED_KEY, $now)) {
+            return false;
+        }
+        if ($was_unusable) {
+            // Back from an expired lease: changes made meanwhile were not queued, so synchronize everything again.
+            $options = $connector->get_options();
+            if (!$connector->plan_lease_unusable($options)) {
+                $connector->start_initial_sync_if_sync_enabled($options);
+            }
+        }
+        return true;
+    }
+
+    /** Unix time of the last platform acceptance, or 0. */
+    public static function platform_accepted_at()
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return 0;
+        }
+        $value = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::PLATFORM_ACCEPTED_KEY, 0);
+        return is_scalar($value) && is_numeric($value) ? max(0, (int) $value) : 0;
     }
 
     private function remote_lease_expiry_timestamp($value)
+    {
+        return self::parse_lease_expiry($value);
+    }
+
+    private static function parse_lease_expiry($value)
     {
         if (!is_scalar($value)) {
             return false;
@@ -798,7 +901,7 @@ final class MetisBot_AI_Connector
         $refresh = min(3600, max(60, absint($refresh_value)));
         $issued_value = $read_scalar('issuedAtUtc', 'IssuedAtUtc', gmdate('c'));
         $version_value = $read_scalar('version', 'Version', 0);
-        $lease_seconds = min(DAY_IN_SECONDS, max(15 * MINUTE_IN_SECONDS, $refresh * 6));
+        $lease_seconds = self::lease_seconds_for_refresh($refresh);
 
         return array(
             'master_enabled' => $read_bool('masterEnabled', 'MasterEnabled'),
@@ -990,7 +1093,7 @@ final class MetisBot_AI_Connector
         $refresh_value = $read_scalar('refreshAfterSeconds', 'RefreshAfterSeconds', 300);
         $refresh = min(3600, max(60, absint($refresh_value)));
         $issued_value = $read_scalar('issuedAtUtc', 'IssuedAtUtc', gmdate('c'));
-        $lease_seconds = min(DAY_IN_SECONDS, max(15 * MINUTE_IN_SECONDS, $refresh * 6));
+        $lease_seconds = self::lease_seconds_for_refresh($refresh);
 
         return array(
             'wordpress_content' => $read_bool('wordPressContentEnabled', 'WordPressContentEnabled'),
@@ -1576,7 +1679,8 @@ final class MetisBot_AI_Connector
         $definition = isset($map[$feature]) ? $map[$feature] : $map['wordpress_content'];
         $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
         $plan_allowed = $this->capability_enabled($definition['capability'], $options);
-        $panel_master = !empty($policy['master_enabled']) && !$this->remote_policy_lease_expired($options);
+        // metisbot-ai#16: a stale lease keeps the last grants (see lease_state); only an expired one blocks.
+        $panel_master = $this->remote_policy_enabled('master_enabled', $options);
         $panel_allowed = $panel_master && !empty($policy[$definition['policy']]);
         $local_allowed = isset($options['webhook_enabled']) && $options['webhook_enabled'] === '1';
         foreach ($definition['local'] as $option_key) {
@@ -1586,7 +1690,7 @@ final class MetisBot_AI_Connector
         $woo_ready = !$definition['woo'] || $this->is_woocommerce_active();
         $active = $plan_allowed && $panel_allowed && $local_allowed && $delivery_ready && $woo_ready;
 
-        if ($this->capability_lease_expired($options) || $this->remote_policy_lease_expired($options)) {
+        if (!$active && $this->plan_lease_unusable($options)) {
             $reason = 'reason_lease_expired';
         } elseif (!$woo_ready) {
             $reason = 'reason_woocommerce_missing';
@@ -3452,7 +3556,7 @@ final class MetisBot_AI_Connector
         foreach ($order->get_items() as $item) {
             $product = $item->get_product();
             $items[] = array(
-                'name'     => $string_value($item->get_name()),
+                'name'     => self::product_text_for_ai($item->get_name()),
                 'sku'      => $product ? $string_value($product->get_sku()) : '',
                 'quantity' => $int_value($item->get_quantity()),
                 'total'    => $float_value($item->get_total()),
@@ -3682,8 +3786,8 @@ final class MetisBot_AI_Connector
             $images[] = array(
                 'id'       => (int) $image_id,
                 'src'      => esc_url_raw($src),
-                'name'     => $string_value(get_the_title($image_id)),
-                'alt'      => $string_value(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
+                'name'     => self::product_text_for_ai(get_the_title($image_id)),
+                'alt'      => self::product_text_for_ai(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
                 'position' => $position,
             );
             $position++;
@@ -3706,9 +3810,9 @@ final class MetisBot_AI_Connector
 
                 $attributes[] = array(
                     'id'           => 0,
-                    'name'         => $label ?: $taxonomy,
+                    'name'         => self::product_text_for_ai($label ?: $taxonomy),
                     'slug'         => $taxonomy,
-                    'options'      => array_values(array_filter(array($value), 'strlen')),
+                    'options'      => array_values(array_filter(array(self::product_text_for_ai($value)), 'strlen')),
                     'option_slugs' => $value !== '' && $store_value !== '' ? array($store_value) : array(),
                 );
             }
@@ -3757,9 +3861,9 @@ final class MetisBot_AI_Connector
 
                 $attributes[] = array(
                     'id'        => method_exists($attribute, 'get_id') && is_scalar($attribute->get_id()) ? absint($attribute->get_id()) : 0,
-                    'name'      => $name,
+                    'name'      => self::product_text_for_ai($name),
                     'slug'      => $attribute_slug,
-                    'options'   => $attr_options,
+                    'options'   => array_map(array(__CLASS__, 'product_text_for_ai'), $attr_options),
                     'option_slugs' => $attr_option_slugs,
                     'variation' => method_exists($attribute, 'get_variation') ? (bool) $attribute->get_variation() : false,
                     'visible'   => method_exists($attribute, 'get_visible') ? (bool) $attribute->get_visible() : true,
@@ -3775,7 +3879,7 @@ final class MetisBot_AI_Connector
                 if (!is_object($term) || !isset($term->term_id, $term->name) || !is_scalar($term->term_id) || !is_scalar($term->name)) {
                     continue;
                 }
-                $categories[] = array('id' => absint($term->term_id), 'name' => (string) $term->name, 'menu_order' => 0);
+                $categories[] = array('id' => absint($term->term_id), 'name' => self::product_text_for_ai($term->name), 'menu_order' => 0);
             }
         }
 
@@ -3786,7 +3890,7 @@ final class MetisBot_AI_Connector
                 if (!is_object($term) || !isset($term->term_id, $term->name) || !is_scalar($term->term_id) || !is_scalar($term->name)) {
                     continue;
                 }
-                $tags[] = array('id' => absint($term->term_id), 'name' => (string) $term->name, 'menu_order' => 0);
+                $tags[] = array('id' => absint($term->term_id), 'name' => self::product_text_for_ai($term->name), 'menu_order' => 0);
             }
         }
 
@@ -3795,15 +3899,17 @@ final class MetisBot_AI_Connector
         $payload = array(
             'id'                => (int) $product_id,
             'parent_id'         => $parent_id ?: null,
-            'parent_name'       => $parent_product ? $string_value($parent_product->get_name()) : '',
-            'name'              => $string_value($product->get_name()),
+            'parent_name'       => $parent_product ? self::product_text_for_ai($parent_product->get_name()) : '',
+            'name'              => self::product_text_for_ai($product->get_name()),
             'slug'              => $string_value($product->get_slug()),
             'permalink'         => get_permalink($product_id),
             'type'              => $string_value($product->get_type()),
             'status'            => get_post_status($product_id),
             'modified_gmt'      => get_post_modified_time('c', true, $product_id),
-            'short_description' => wp_kses_post($string_value($product->get_short_description())),
-            'description'       => wp_kses_post($string_value($product->get_description())),
+            // #17: the same cleaning as post content (#11): <script>/<style>/<noscript>... go with their inner text
+            // before wp_kses_post, which would drop only the tags and keep the code as product text.
+            'short_description' => wp_kses_post(self::clean_content_for_ai($string_value($product->get_short_description()))),
+            'description'       => wp_kses_post(self::clean_content_for_ai($string_value($product->get_description()))),
             'sku'               => $string_value($product->get_sku()),
             'price'             => $string_value($product->get_price()),
             'regular_price'     => $string_value($product->get_regular_price()),
@@ -3843,7 +3949,7 @@ final class MetisBot_AI_Connector
         if (!$is_variation && $string_value($product->get_type()) === 'external') {
             $external_url = method_exists($product, 'get_product_url') ? $string_value($product->get_product_url()) : '';
             $payload['product_url'] = $external_url !== '' ? esc_url_raw($external_url, array('http', 'https')) : '';
-            $payload['button_text'] = method_exists($product, 'get_button_text') ? sanitize_text_field($string_value($product->get_button_text())) : '';
+            $payload['button_text'] = method_exists($product, 'get_button_text') ? sanitize_text_field(self::product_text_for_ai($product->get_button_text())) : '';
         }
 
         // 2.2 (complementary products): cross-sells are part of WooCommerce Basic, so the chat can offer what is
@@ -3901,7 +4007,7 @@ final class MetisBot_AI_Connector
                     }
                 }
                 $label = $string_value(wc_attribute_label($taxonomy));
-                $attributes[] = array('name' => $label !== '' ? $label : $taxonomy, 'slug' => $taxonomy, 'option' => $value, 'option_slug' => $option_slug);
+                $attributes[] = array('name' => self::product_text_for_ai($label !== '' ? $label : $taxonomy), 'slug' => $taxonomy, 'option' => self::product_text_for_ai($value), 'option_slug' => $option_slug);
             }
 
             $image = null;
@@ -3912,7 +4018,7 @@ final class MetisBot_AI_Connector
                     $image = array(
                         'id'  => (int) $image_id,
                         'src' => esc_url_raw($src),
-                        'alt' => $string_value(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
+                        'alt' => self::product_text_for_ai(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
                     );
                 }
             }
@@ -3956,7 +4062,7 @@ final class MetisBot_AI_Connector
                 continue;
             }
             $name = $child->get_name();
-            $result[] = array('id' => (int) $child_id, 'name' => is_scalar($name) ? (string) $name : '');
+            $result[] = array('id' => (int) $child_id, 'name' => self::product_text_for_ai($name));
             if (count($result) >= 50) {
                 break;
             }
@@ -4074,7 +4180,7 @@ final class MetisBot_AI_Connector
 
         $name = isset($term->name) && is_scalar($term->name) ? sanitize_text_field((string) $term->name) : '';
         $slug = isset($term->slug) && is_scalar($term->slug) ? sanitize_title((string) $term->slug) : '';
-        $description = isset($term->description) && is_scalar($term->description) ? wp_kses_post((string) $term->description) : '';
+        $description = isset($term->description) && is_scalar($term->description) ? wp_kses_post(self::clean_content_for_ai((string) $term->description)) : '';
         $term_id = isset($term->term_id) && is_scalar($term->term_id) ? absint($term->term_id) : 0;
         $parent_id = isset($term->parent) && is_scalar($term->parent) ? absint($term->parent) : 0;
         $count = isset($term->count) && is_scalar($term->count) ? (int) $term->count : 0;
@@ -4319,6 +4425,21 @@ final class MetisBot_AI_Connector
         // structured builder text is used unless it is clearly missing widgets
         // (metisbot-ai#11): under 60% of the rendered copy's text.
         return self::text_length($builder_plain) * 10 >= self::text_length($plain) * 6 ? $builder_text : $content;
+    }
+
+    /**
+     * One product text value (name, label, option, image text) for the MetisBot catalog (metisbot-ai#17):
+     * <script>, <style>, <noscript>, <template>, <svg> and <iframe> go with their inner text, as in post content
+     * (#11). Other markup is left as it was; plain text is returned unchanged.
+     */
+    public static function product_text_for_ai($value)
+    {
+        $text = is_scalar($value) ? (string) $value : '';
+        if ($text === '' || (strpos($text, '<') === false && strpos($text, '[') === false)) {
+            return $text;
+        }
+        $clean = self::strip_non_text_markup($text);
+        return $clean === $text ? $text : trim((string) preg_replace('/[ \t]{2,}/', ' ', $clean));
     }
 
     /**
@@ -5339,7 +5460,11 @@ final class MetisBot_AI_Connector
                 return true;
             }
             $scheduled = as_schedule_single_action($timestamp, $hook, $args, $group);
-            return is_int($scheduled) ? $scheduled > 0 : (bool) $scheduled;
+            if (is_int($scheduled) ? $scheduled > 0 : (bool) $scheduled) {
+                return true;
+            }
+            // metisbot-ai#16: Action Scheduler refuses some jobs (for example arguments over its 8000-character
+            // limit) and returns 0; WP-Cron takes the job instead of losing it.
         }
 
         if (wp_next_scheduled($hook, $args)) {
@@ -5416,7 +5541,7 @@ final class MetisBot_AI_Connector
         return !empty($result['success']);
     }
 
-    private function post_signed_payload_result($target, $payload)
+    private function post_signed_payload_result($target, $payload, $automatic_health = false)
     {
         if (!is_scalar($target) || !is_array($payload)) {
             return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
@@ -5490,7 +5615,10 @@ final class MetisBot_AI_Connector
 
         if ($target === 'health') {
             $this->store_platform_status_from_response($response);
+            $this->record_health_report_delivered($automatic_health);
         }
+        // metisbot-ai#16: any accepted request renews the plan leases.
+        self::record_platform_accepted();
 
         $this->log('info', 'Signed HTTP request succeeded.', array('target' => $target, 'status' => $code), false);
         return array('success' => true, 'retryable' => false, 'retryAfter' => 0, 'status' => $code);
@@ -5568,7 +5696,7 @@ final class MetisBot_AI_Connector
         $checks[] = $this->health_item('health_compatibility', empty($compatibility_risks) ? 'pass' : 'warn', empty($compatibility_risks) ? 'No known plugin conflict risk detected.' : count($compatibility_risks) . ' possible compatibility risk(s) detected.');
 
         $health_report_url = $this->get_remote_health_url($options);
-        $checks[] = $this->health_item('health_report_status', $health_report_url !== '' ? 'pass' : 'warn', $health_report_url !== '' ? 'Health report URL is configured.' : 'Health report endpoint is not available until site pairing is completed.');
+        $checks[] = $this->automatic_health_report_check($options, $health_report_url);
 
         $logging_enabled = $options['local_logging_enabled'] === '1' || $options['remote_logging_enabled'] === '1';
         $checks[] = $this->health_item('health_logging', $logging_enabled ? 'pass' : 'warn', $logging_enabled ? 'Logging is enabled.' : 'All diagnostic logging is disabled.');
@@ -5593,6 +5721,7 @@ final class MetisBot_AI_Connector
             }
         }
         $last_health_report_gmt = isset($options['last_health_report_gmt']) && is_scalar($options['last_health_report_gmt']) ? (string) $options['last_health_report_gmt'] : '';
+        $last_automatic_health_report_gmt = isset($options['last_automatic_health_report_gmt']) && is_scalar($options['last_automatic_health_report_gmt']) ? (string) $options['last_automatic_health_report_gmt'] : '';
 
         $result = array(
             'ok' => $ok,
@@ -5614,6 +5743,7 @@ final class MetisBot_AI_Connector
             'circuit_breaker' => class_exists('MetisBot_AI_Circuit_Breaker') ? MetisBot_AI_Circuit_Breaker::get_state() : array(),
             'build_integrity' => $build_integrity,
             'last_health_report_gmt' => $last_health_report_gmt,
+            'last_automatic_health_report_gmt' => $last_automatic_health_report_gmt,
             'next_health_report_gmt' => $this->get_next_health_report_gmt(),
             'checks' => $checks,
         );
@@ -5649,7 +5779,17 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        $payload = array(
+        // metisbot-ai#16: the report is built and sent here, in this background (WP-Cron) event. Up to 2.2.0 the
+        // whole report went into an Action Scheduler job's arguments, which Action Scheduler limits to 8000
+        // characters, so on stores with Action Scheduler the job could not be scheduled at all and the plan leases
+        // (renewed by the report's answer) ran out. A failed send is retried by the next event, a minute later.
+        $this->post_signed_payload_result('health', $this->build_health_report_payload(), true);
+    }
+
+    /** The automatic health report, built when it is sent. */
+    private function build_health_report_payload()
+    {
+        return array(
             'event'          => 'wordpress.connector.health',
             'sent_at_gmt'    => gmdate('c'),
             'site_url'       => home_url('/'),
@@ -5657,14 +5797,48 @@ final class MetisBot_AI_Connector
             'environment'    => $this->get_environment_summary(),
             'recent_logs'    => $this->get_recent_logs_for_report(),
         );
+    }
 
-        $ok = $this->enqueue_signed_payload('health', $payload);
-        if ($ok) {
-            $options['last_health_report_gmt'] = gmdate('c');
-            if (!$this->persist_option_verified(self::OPTION_NAME, $options, false)) {
-                $this->log('error', 'Health report was sent/queued but its local completion timestamp could not be persisted.', array(), false);
-            }
+    /** Records when a health report reached the platform (and, for the automatic one, when it last did). */
+    private function record_health_report_delivered($automatic)
+    {
+        $options = $this->get_options();
+        $now = gmdate('c');
+        $options['last_health_report_gmt'] = $now;
+        if ($automatic) {
+            $options['last_automatic_health_report_gmt'] = $now;
         }
+        if (!$this->persist_option_verified(self::OPTION_NAME, $options, false)) {
+            $this->log('error', 'Health report was delivered but its local completion timestamp could not be persisted.', array(), false);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Diagnostics row "Automatic health reports" (metisbot-ai#16): from evidence, i.e. how long ago an automatic
+     * report last reached MetisBot, not from whether a scheduler exists.
+     */
+    private function automatic_health_report_check($options, $health_report_url)
+    {
+        if ($health_report_url === '' || empty($options['integration_token'])) {
+            return $this->health_item('health_report_status', 'warn', 'Health report endpoint is not available until site pairing is completed.');
+        }
+        $last_raw = isset($options['last_automatic_health_report_gmt']) && is_scalar($options['last_automatic_health_report_gmt']) ? trim((string) $options['last_automatic_health_report_gmt']) : '';
+        $last = $last_raw !== '' ? strtotime($last_raw) : false;
+        if ($last !== false && $last > 0) {
+            $age = max(0, time() - $last);
+            $minutes = intdiv($age, 60);
+            if ($age <= self::AUTOMATIC_HEALTH_REPORT_LATE_SECONDS) {
+                return $this->health_item('health_report_status', 'pass', $this->t('health_auto_report_recent', array($minutes)));
+            }
+            // Late reports are a failure only when nothing else (an accepted delivery) keeps the plan leases fresh.
+            $capabilities = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
+            $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
+            $contact_fresh = self::lease_state($capabilities) === 'fresh' || self::lease_state($policy) === 'fresh';
+            return $this->health_item('health_report_status', $contact_fresh ? 'warn' : 'fail', $this->t('health_auto_report_late', array($minutes)));
+        }
+        return $this->health_item('health_report_status', 'warn', $this->t('health_auto_report_never'));
     }
 
     private function get_remote_health_url($options = null)
@@ -5714,7 +5888,9 @@ final class MetisBot_AI_Connector
             $options['last_platform_status'] = $this->sanitize_platform_status($data['subscriptionStatus']);
         }
 
-        $remote_changed = false;
+        // metisbot-ai#16: changes made while the leases were expired (past the stale grace period) were not queued;
+        // a full synchronization after the leases come back sends them.
+        $remote_changed = $this->plan_lease_unusable($options);
         if (!empty($data['capabilities']) && is_array($data['capabilities'])) {
             $remote_changed = $this->apply_remote_capabilities($data['capabilities'], $options, $data) || $remote_changed;
         }
@@ -5732,14 +5908,20 @@ final class MetisBot_AI_Connector
             $this->log('error', 'Platform capability/policy state could not be persisted; follow-up sync was suppressed.', array(), false);
             return false;
         }
-        if ($remote_changed && (
-            $this->effective_wordpress_content_enabled($options)
-            || $this->effective_wordpress_taxonomy_enabled($options)
-            || ($this->effective_woocommerce_enabled($options) && $options['woo_endpoint_enabled'] === '1')
-        )) {
-            $this->start_initial_sync();
+        if ($remote_changed) {
+            $this->start_initial_sync_if_sync_enabled($options);
         }
         return true;
+    }
+
+    private function start_initial_sync_if_sync_enabled($options)
+    {
+        if ($this->effective_wordpress_content_enabled($options)
+            || $this->effective_wordpress_taxonomy_enabled($options)
+            || ($this->effective_woocommerce_enabled($options) && $options['woo_endpoint_enabled'] === '1')) {
+            return $this->start_initial_sync();
+        }
+        return false;
     }
 
     private function sanitize_platform_status($status)

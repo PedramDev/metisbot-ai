@@ -1361,6 +1361,9 @@ final class MetisBot_AI_Admin_Localization
                 'dev_origin_active' => 'Local development address in use: %s. This site does not talk to metisbot.ir.',
                 'platform_fixed_note' => 'Platform: %s',
                 'language_native_note' => 'Each language is shown in its own script.',
+                'health_auto_report_recent' => 'The last automatic health report reached MetisBot %d minute(s) ago.',
+                'health_auto_report_late' => 'The last automatic health report reached MetisBot %d minute(s) ago. Check that WP-Cron or a server cron runs on this site.',
+                'health_auto_report_never' => 'No automatic health report has reached MetisBot yet. Check that WP-Cron or a server cron runs on this site.',
             ),
             'fa' => array(
                 'pairing_next_steps' => 'حالا «ارسال محتوای وردپرس» را در بخش محتوای وردپرس و «فعال‌سازی همگام‌سازی خودکار» را در بخش همگام‌سازی روشن کنید.',
@@ -1375,6 +1378,9 @@ final class MetisBot_AI_Admin_Localization
                 'dev_origin_active' => 'نشانی محلی توسعه فعال است: %s. این سایت با metisbot.ir ارتباط ندارد.',
                 'platform_fixed_note' => 'پلتفرم: %s',
                 'language_native_note' => 'نام هر زبان با خط خود همان زبان نوشته شده است.',
+                'health_auto_report_recent' => 'آخرین گزارش خودکار وضعیت %d دقیقه پیش به پلتفرم رسید.',
+                'health_auto_report_late' => 'آخرین گزارش خودکار وضعیت %d دقیقه پیش به پلتفرم رسید. بررسی کنید زمان‌بندی داخلی وردپرس یا زمان‌بندی سرور روی این سایت اجرا می‌شود.',
+                'health_auto_report_never' => 'هنوز هیچ گزارش خودکار وضعیتی به پلتفرم نرسیده است. بررسی کنید زمان‌بندی داخلی وردپرس یا زمان‌بندی سرور روی این سایت اجرا می‌شود.',
             ),
             'fr' => array(
                 'pairing_next_steps' => 'Activez ensuite « Envoyer le contenu WordPress » dans l’onglet Contenu WordPress et « Synchronisation automatique » dans l’onglet Synchronisation.',
@@ -1389,6 +1395,9 @@ final class MetisBot_AI_Admin_Localization
                 'dev_origin_active' => 'Adresse de développement locale utilisée : %s. Ce site ne communique pas avec metisbot.ir.',
                 'platform_fixed_note' => 'Plateforme : %s',
                 'language_native_note' => 'Chaque langue est affichée dans sa propre écriture.',
+                'health_auto_report_recent' => 'Le dernier rapport de santé automatique est parvenu à MetisBot il y a %d minute(s).',
+                'health_auto_report_late' => 'Le dernier rapport de santé automatique est parvenu à MetisBot il y a %d minute(s). Vérifiez que WP-Cron ou une tâche cron du serveur s’exécute sur ce site.',
+                'health_auto_report_never' => 'Aucun rapport de santé automatique n’est encore parvenu à MetisBot. Vérifiez que WP-Cron ou une tâche cron du serveur s’exécute sur ce site.',
             ),
         );
     }

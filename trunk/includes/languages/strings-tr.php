@@ -383,4 +383,7 @@ return array(
     'pairing_retry_after_minutes' => '%d dakika sonra tekrar deneyin.',
     'dev_origin_active' => 'Yerel geliştirme adresi kullanılıyor: %s. Bu site metisbot.ir ile iletişim kurmaz.',
     'language_native_note' => 'Her dil kendi yazısıyla gösterilir.',
+    'health_auto_report_recent' => 'Son otomatik sağlık raporu MetisBot\'a %d dakika önce ulaştı.',
+    'health_auto_report_late' => 'Son otomatik sağlık raporu MetisBot\'a %d dakika önce ulaştı. Bu sitede WP-Cron\'un veya bir sunucu cron görevinin çalıştığını kontrol edin.',
+    'health_auto_report_never' => 'Henüz hiçbir otomatik sağlık raporu MetisBot\'a ulaşmadı. Bu sitede WP-Cron\'un veya bir sunucu cron görevinin çalıştığını kontrol edin.',
 );

@@ -383,4 +383,7 @@ return array(
     'pairing_retry_after_minutes' => 'حاول مرة أخرى بعد %d دقيقة.',
     'dev_origin_active' => 'عنوان تطوير محلي قيد الاستخدام: %s. هذا الموقع لا يتصل بـ metisbot.ir.',
     'language_native_note' => 'تُعرض كل لغة بخطها الخاص.',
+    'health_auto_report_recent' => 'وصل آخر تقرير حالة تلقائي إلى MetisBot قبل %d دقيقة.',
+    'health_auto_report_late' => 'وصل آخر تقرير حالة تلقائي إلى MetisBot قبل %d دقيقة. تأكد من أن WP-Cron أو مهمة cron على الخادم تعمل على هذا الموقع.',
+    'health_auto_report_never' => 'لم يصل أي تقرير حالة تلقائي إلى MetisBot بعد. تأكد من أن WP-Cron أو مهمة cron على الخادم تعمل على هذا الموقع.',
 );

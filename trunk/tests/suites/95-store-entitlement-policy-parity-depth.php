@@ -13,7 +13,7 @@ test_case('store capabilities accept only exact boolean true and known capabilit
 
 test_case('store capability lease rejects missing invalid impossible and expired expiry when a capability is enabled',function(){
     $base=sep_base();$base['capabilities']['wordpress_content']=true;
-    foreach(array('',null,array('bad'),'not-a-date','2026-02-31','2026-13-01T00:00:00Z',gmdate('c',time()-10)) as $expiry){$o=$base;$o['capabilities']['expires_at_gmt']=$expiry;assert_false(sep_cap($o,'wordpress_content'),'accepted expiry '.var_export($expiry,true));}
+    foreach(array('',null,array('bad'),'not-a-date','2026-02-31','2026-13-01T00:00:00Z',gmdate('c',time()-691200)) as $expiry){$o=$base;$o['capabilities']['expires_at_gmt']=$expiry;assert_false(sep_cap($o,'wordpress_content'),'accepted expiry '.var_export($expiry,true));}
     $base['capabilities']['expires_at_gmt']=gmdate('c',time()+3600);assert_true(sep_cap($base,'wordpress_content'));
 });
 
@@ -27,7 +27,7 @@ test_case('store remote policy accepts only exact boolean master and feature fla
 
 test_case('store policy lease rejects missing malformed impossible and expired timestamps',function(){
     $base=sep_base();$base['remote_policy']['master_enabled']=true;$base['remote_policy']['wordpress_content_enabled']=true;
-    foreach(array('',null,array('bad'),'not-a-date','2026-02-31','2026-13-01T00:00:00Z',gmdate('c',time()-10)) as $expiry){$o=$base;$o['remote_policy']['expires_at_gmt']=$expiry;assert_false(sep_pol($o,'wordpress_content_enabled'),'accepted expiry '.var_export($expiry,true));}
+    foreach(array('',null,array('bad'),'not-a-date','2026-02-31','2026-13-01T00:00:00Z',gmdate('c',time()-691200)) as $expiry){$o=$base;$o['remote_policy']['expires_at_gmt']=$expiry;assert_false(sep_pol($o,'wordpress_content_enabled'),'accepted expiry '.var_export($expiry,true));}
     $base['remote_policy']['expires_at_gmt']=gmdate('c',time()+3600);assert_true(sep_pol($base,'wordpress_content_enabled'));
 });
 

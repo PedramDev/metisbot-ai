@@ -108,7 +108,7 @@ test_case('private policy enabled rejects missing disabled and expired policy', 
     assert_true(invoke_private_static('MetisBot_AI_Webhook_Store','policy_enabled',array($o,'woocommerce_products_enabled')));
     $x=$o; unset($x['remote_policy']); assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','policy_enabled',array($x,'woocommerce_products_enabled')));
     $x=$o; $x['remote_policy']['master_enabled']=false; assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','policy_enabled',array($x,'woocommerce_products_enabled')));
-    $x=$o; $x['remote_policy']['expires_at_gmt']=gmdate('Y-m-d H:i:s',time()-10); assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','policy_enabled',array($x,'woocommerce_products_enabled')));
+    $x=$o; $x['remote_policy']['expires_at_gmt']=gmdate('Y-m-d H:i:s',time()-691200); assert_false(invoke_private_static('MetisBot_AI_Webhook_Store','policy_enabled',array($x,'woocommerce_products_enabled')));
 });
 
 // Build integrity private helpers.
