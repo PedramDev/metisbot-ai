@@ -107,7 +107,7 @@ test_case('auto learning entitlement is preserved and lease-bound but cannot act
         assert_false(invoke_private($c, 'get_feature_gate_state', array($feature, $options))['active'], $feature);
     }
 
-    $options['capabilities']['expires_at_gmt'] = gmdate('c', time() - 3600);
+    $options['capabilities']['expires_at_gmt'] = gmdate('c', time() - 691200);
     assert_false(invoke_private($c, 'capability_enabled', array('auto_learning', $options)));
 });
 

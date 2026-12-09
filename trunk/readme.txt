@@ -128,6 +128,12 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * Order status: the order card shows the Iran Post parcel code from Persian WooCommerce Shipping / Tapin (post_barcode) first, then the newest WooCommerce Shipment Tracking / Advanced Shipment Tracking entry, then the plain tracking fields. The carrier is sent too, so MetisBot can link an Iran Post code to tracking.post.ir.
 * Order status: the expected delivery day is sent when a delivery-date plugin stores one on the order (Order Delivery Date Lite/Pro, Iconic Delivery Slots, Orderable, Coderockz Delivery & Pickup). Other sites can give it with the metisbot_ai_order_estimated_delivery filter (Y-m-d or a timestamp). No personal data is added.
 * Complementary products: a product's WooCommerce cross-sells are now sent on WooCommerce Basic too (not only Pro), so the MetisBot chat can offer «often bought with this» after a visitor adds a product to the cart. A cross-sell change without Pro is sent as a product update. Related products and up-sells stay WooCommerce Pro.
+* Synchronization keeps running when the automatic health report cannot get through. On stores with Action Scheduler (for example on Hostinger) the report could not be scheduled at all, so the plan information ran out about 30 minutes after setup and product and content changes stopped silently. The report is now built and sent by its own WordPress cron event, every accepted delivery also renews the plan information, and changes made while it is out of date are still queued (for up to 7 days; after a longer break a full synchronization runs when MetisBot answers again).
+* A job that Action Scheduler refuses is scheduled with WP-Cron instead of being lost.
+* Diagnostics: «Automatic health reports» now shows when the last automatic report actually reached MetisBot, instead of only checking that a scheduler exists.
+* Product text sent to MetisBot (descriptions, short descriptions, names, attributes, categories, tags, image texts, variations, grouped products, the external-product button and order items) no longer contains the code inside <script>, <style>, <noscript> and similar tags, so it cannot appear in chat answers.
+* Titles and names are sent as plain text: post and page titles, category and tag names, product names, attribute names and options, and image texts. HTML entities such as &#8217; are decoded and tags are removed, so the knowledge page and chat answers show «Can't», not «Can&#8217;t».
+* A post published together with its page-builder data in one request (REST API, importers, Elementor template imports, WP-CLI) is no longer learned without its text. Each post published in a request is built again when the request ends, after WordPress has saved its meta, and is queued again only if its text changed.
 
 = 2.1.3 =
 * Order lookup: phone numbers are compared as national numbers. Persian and Arabic digits, spaces, dashes, a leading 00 and the leading zero are ignored, and a number matches with or without its country code (09123456789, +98 912 345 6789, 0098…, 98…), for Iranian and foreign numbers alike. The matched part must have at least 8 digits; there are still no partial or last-digits matches. Email and order-key checks are unchanged.
@@ -310,7 +316,7 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 == Upgrade Notice ==
 
 = 2.2.0 =
-Recommended for order status in the MetisBot chat: Iran Post tracking codes and the expected delivery day on the order card. Cross-sells are sent on WooCommerce Basic for complementary products.
+Recommended for order status in the MetisBot chat: Iran Post tracking codes and the expected delivery day on the order card. Cross-sells are sent on WooCommerce Basic for complementary products. Required for stores with Action Scheduler: synchronization no longer stops 30 minutes after setup.
 
 = 2.1.3 =
 Recommended for order status in the MetisBot chat: a phone number matches whether or not the customer types the country code.

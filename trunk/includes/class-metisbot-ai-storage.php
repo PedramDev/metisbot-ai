@@ -32,6 +32,8 @@ final class MetisBot_AI_Storage
     const WEBHOOK_CURSOR_KEY = 'webhook_cursor';
     const WEBHOOK_TRANSIENT_PARKED_KEY = 'webhook_transient_parked';
     const PLATFORM_PROTOCOL_KEY = 'platform_protocol';
+    /** Unix time the platform last accepted a signed request (metisbot-ai#16: renews the plan leases). */
+    const PLATFORM_ACCEPTED_KEY = 'platform_last_accepted_at';
 
     private static $installed_in_request = false;
     private static $last_failure_was_db_error = false;

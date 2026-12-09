@@ -1119,6 +1119,10 @@ final class MetisBot_AI_Webhook_Store
         } else {
             self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivered successfully.', isset($result['status']) ? $result['status'] : null, $attempt, array());
         }
+        if ($platform_drop_reason === '' && class_exists('MetisBot_AI_Connector')) {
+            // metisbot-ai#16: an accepted delivery renews the plan leases, so sync does not hang on the health report.
+            MetisBot_AI_Connector::record_platform_accepted();
+        }
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
             MetisBot_AI_Runtime_Diagnostics::increment('sent');
         }
@@ -2103,8 +2107,8 @@ final class MetisBot_AI_Webhook_Store
         if (!isset($options['remote_policy']['master_enabled']) || $options['remote_policy']['master_enabled'] !== true || !isset($options['remote_policy'][$key]) || $options['remote_policy'][$key] !== true) {
             return false;
         }
-        $expires = self::remote_lease_expiry_timestamp(isset($options['remote_policy']['expires_at_gmt']) ? $options['remote_policy']['expires_at_gmt'] : '');
-        return $expires !== false && $expires >= time();
+        // metisbot-ai#16: the same lease rule as the connector (a stale lease keeps the last grants for a while).
+        return self::lease_usable($options['remote_policy']);
     }
 
 
@@ -2291,7 +2295,15 @@ final class MetisBot_AI_Webhook_Store
         if (empty($options['capabilities']) || !is_array($options['capabilities']) || !isset($options['capabilities'][$key]) || $options['capabilities'][$key] !== true) {
             return false;
         }
-        $expires = self::remote_lease_expiry_timestamp(isset($options['capabilities']['expires_at_gmt']) ? $options['capabilities']['expires_at_gmt'] : '');
+        return self::lease_usable($options['capabilities']);
+    }
+
+    private static function lease_usable($lease)
+    {
+        if (class_exists('MetisBot_AI_Connector') && method_exists('MetisBot_AI_Connector', 'lease_state')) {
+            return MetisBot_AI_Connector::lease_usable(MetisBot_AI_Connector::lease_state($lease));
+        }
+        $expires = self::remote_lease_expiry_timestamp(is_array($lease) && isset($lease['expires_at_gmt']) ? $lease['expires_at_gmt'] : '');
         return $expires !== false && $expires >= time();
     }
 

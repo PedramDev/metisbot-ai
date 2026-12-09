@@ -383,4 +383,7 @@ return array(
     'pairing_retry_after_minutes' => 'Versuche es in %d Minute(n) erneut.',
     'dev_origin_active' => 'Lokale Entwicklungsadresse in Verwendung: %s. Diese Website kommuniziert nicht mit metisbot.ir.',
     'language_native_note' => 'Jede Sprache wird in ihrer eigenen Schrift angezeigt.',
+    'health_auto_report_recent' => 'Der letzte automatische Statusbericht hat MetisBot vor %d Minute(n) erreicht.',
+    'health_auto_report_late' => 'Der letzte automatische Statusbericht hat MetisBot vor %d Minute(n) erreicht. Prüfe, ob WP-Cron oder ein Server-Cron auf dieser Website läuft.',
+    'health_auto_report_never' => 'Noch hat kein automatischer Statusbericht MetisBot erreicht. Prüfe, ob WP-Cron oder ein Server-Cron auf dieser Website läuft.',
 );

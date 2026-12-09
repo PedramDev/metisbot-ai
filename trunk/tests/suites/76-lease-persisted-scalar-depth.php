@@ -52,7 +52,10 @@ test_case('valid capability and policy lease timestamps preserve exact future an
         assert_true(invoke_private($c,'capability_enabled',array('wordpress_content',$x)));assert_false(invoke_private($c,'capability_lease_expired',array($x)));
         assert_true(invoke_private($c,'remote_policy_enabled',array('wordpress_content_enabled',$x)));assert_false(invoke_private($c,'remote_policy_lease_expired',array($x)));
     }
-    $past=gmdate('Y-m-d H:i:s',time()-2);$o['capabilities']['expires_at_gmt']=$past;$o['remote_policy']['expires_at_gmt']=$past;
+    $stale=gmdate('Y-m-d H:i:s',time()-2);$x=$o;$x['capabilities']['expires_at_gmt']=$stale;$x['remote_policy']['expires_at_gmt']=$stale;
+    assert_true(invoke_private($c,'capability_enabled',array('wordpress_content',$x)));assert_true(invoke_private($c,'capability_lease_expired',array($x)));
+    assert_true(invoke_private($c,'remote_policy_enabled',array('wordpress_content_enabled',$x)));assert_true(invoke_private($c,'remote_policy_lease_expired',array($x)));
+    $past=gmdate('Y-m-d H:i:s',time()-691200);$o['capabilities']['expires_at_gmt']=$past;$o['remote_policy']['expires_at_gmt']=$past;
     assert_false(invoke_private($c,'capability_enabled',array('wordpress_content',$o)));assert_true(invoke_private($c,'capability_lease_expired',array($o)));
     assert_false(invoke_private($c,'remote_policy_enabled',array('wordpress_content_enabled',$o)));assert_true(invoke_private($c,'remote_policy_lease_expired',array($o)));
 });

@@ -90,7 +90,10 @@ test_case('protocol v2 pairing sends connectorProtocol 2 and remembers the answe
     $GLOBALS['wp_remote_handler']=function($u,$a)use($ok){return metisbot_test_http_response(200,wp_json_encode($ok));};
     $r=invoke_private($c,'resolve_pairing_code',array(invoke_private($c,'get_options')));
     assert_true($r['ok']);
-    $sent=json_decode(end($GLOBALS['wp_remote_calls'])['args']['body'],true);
+    // Pairing also sends its first health report right away (metisbot-ai#16), so pick the pairing exchange itself.
+    $pairing=array_values(array_filter($GLOBALS['wp_remote_calls'],fn($call)=>strpos((string)$call['url'],'/pairing/exchange')!==false));
+    assert_count(1,$pairing);
+    $sent=json_decode($pairing[0]['args']['body'],true);
     assert_same(2,$sent['connectorProtocol']);
     assert_same(2,MetisBot_AI_Platform::confirmed_protocol(),'a pairing answered with protocol 2 is confirmed at once');
     MetisBot_AI_Platform::remember_pairing_protocol(1);
