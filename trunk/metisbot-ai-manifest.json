@@ -1,7 +1,7 @@
 {
     "version": "2.2.0",
     "algorithm": "sha256",
-    "generatedAt": "2026-12-08T23:31:03Z",
+    "generatedAt": "2026-12-09T09:30:06Z",
     "files": {
         "assets/admin.css": "8fa4e38094f86a3e18498697eb6287c9d7ca888d82e947025c95880f9fee8f36",
         "assets/admin.js": "2b3a1a8880b87eaf5939188780b7758695301eac9c04fbe610b7db03e3d9f765",
@@ -12,8 +12,8 @@
         "includes/class-metisbot-ai-lock.php": "3b4dfeff66aa5a91c8b257c2cc099151ea22ad4b448c4a8dd0a39cc83892e078",
         "includes/class-metisbot-ai-platform.php": "48d6e03f41f455f3190578195722c79abc1dd0c5da35561df4a53f7b71e6ea03",
         "includes/class-metisbot-ai-runtime-diagnostics.php": "0be5f830c9cbbd15dec7520fef99d297997902a5b12bfa418143c2183aea7eac",
-        "includes/class-metisbot-ai-storage.php": "25c653343e752696e28aef2d66dfc613f6faa4218379902d32e6b60cf798dc76",
-        "includes/class-metisbot-ai-webhook-store.php": "d62d98045e4263cfacfe429c539d07576fb0714700e9ed7078b2a35f1e955226",
+        "includes/class-metisbot-ai-storage.php": "7f38f372531028aa01f0c10885c258ddd746d312e2712730dc900affca353364",
+        "includes/class-metisbot-ai-webhook-store.php": "10bcca10afc527f510bfa265cd50c5f03522b708d95fa769b8dd61879dbf2b2e",
         "includes/index.php": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1",
         "includes/languages/index.php": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1",
         "includes/languages/strings-ar.php": "b70846a9ef4ef67d0f362fe25fbf58ef7927a08671aaee29c90e622c1fdf255a",
@@ -30,7 +30,7 @@
         "languages/metisbot-ai-fr_FR.po": "cfa893fed9d47e4518acdc761889e9735f9e5c11fe241c4a8e000b2394b126f4",
         "languages/metisbot-ai.pot": "4a52a60d4b3097d0b26949c42e58b41711f4a8c30de09c1e5d6e16a0d0a36de0",
         "license.txt": "966a87aa6b38a3cf92c80ca0fdd2acad9dec4c252c5d8862c421e64c11344e17",
-        "metisbot-ai.php": "4d93d3905500f5035568bcb714731943f0d129a627043b4d16f35aace79cdd3e",
+        "metisbot-ai.php": "0e130d7d7504b4348694cbdb94c18699c33b1da9d7133b64ce66a28bba7bea3e",
         "readme.txt": "2e97b324d66019a2bf44e66bd680c58be48a5a0c1835683c9fc2a2540713590f",
         "uninstall.php": "15ee9be3d7b36292852393956f6c375bbd91a6472e187273a9e2f9f85f9419ca"
     }

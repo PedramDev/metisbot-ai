@@ -3968,11 +3968,76 @@ final class MetisBot_AI_Connector
         return class_exists('WooCommerce') && function_exists('wc_get_product');
     }
 
+    /**
+     * Public post types whose posts are visitor content. Page-builder template and
+     * library types (Elementor's «Default Kit», reusable blocks, Divi/Beaver/Oxygen
+     * layouts...) are public in WordPress but are not pages anyone reads, so they are
+     * never knowledge (metisbot-ai#11). Site owners can adjust the list with the
+     * `metisbot_ai_syncable_post_types` filter; Woo product types are always excluded.
+     */
     private function get_syncable_wordpress_post_types()
     {
         $types = get_post_types(array('public' => true), 'names');
-        $excluded = array('attachment', 'product', 'product_variation');
-        return array_values(array_diff(array_keys(is_array($types) ? $types : array()), $excluded));
+        $excluded = array_merge(array('attachment', 'product', 'product_variation'), self::non_content_post_types());
+        $syncable = array_values(array_diff(array_keys(is_array($types) ? $types : array()), $excluded));
+        if (function_exists('apply_filters')) {
+            $filtered = apply_filters('metisbot_ai_syncable_post_types', $syncable);
+            if (is_array($filtered)) {
+                $clean = array();
+                foreach ($filtered as $type) {
+                    if (is_scalar($type)) {
+                        $type = sanitize_key((string) $type);
+                        if ($type !== '' && !in_array($type, array('attachment', 'product', 'product_variation'), true)) {
+                            $clean[] = $type;
+                        }
+                    }
+                }
+                $syncable = array_values(array_unique($clean));
+            }
+        }
+        return $syncable;
+    }
+
+    /**
+     * Template, library and layout post types of WordPress core and common page
+     * builders. They hold building blocks, global styles or theme parts, not text a
+     * visitor reads on its own page.
+     */
+    public static function non_content_post_types()
+    {
+        return array(
+            // WordPress core
+            'wp_block', 'wp_template', 'wp_template_part', 'wp_navigation', 'wp_global_styles', 'wp_font_family', 'wp_font_face',
+            // Elementor (library: kits, saved templates, popups, theme parts)
+            'elementor_library', 'elementor_snippet', 'elementor_font', 'elementor_icons',
+            // Divi, Beaver Builder, Oxygen, Brizy, Bricks, Kadence, GeneratePress, Astra, JetEngine/JetThemeCore, ElementsKit
+            'et_pb_layout', 'et_template', 'et_header_layout', 'et_body_layout', 'et_footer_layout', 'et_theme_builder',
+            'fl-builder-template', 'fl-theme-layout', 'ct_template', 'brizy_template', 'bricks_template',
+            'kadence_element', 'kadence_form', 'gp_elements', 'astra-advanced-hook', 'jet-theme-core', 'jet-engine',
+            'elementskit_template', 'elementskit_content',
+            // Forms and popups that some plugins register as public
+            'wpcf7_contact_form', 'popup', 'popup_theme',
+        );
+    }
+
+    /**
+     * WooCommerce system pages (shop, cart, checkout, my account) carry only a
+     * shortcode or block that renders the store; their own text is empty, so they are
+     * never knowledge (metisbot-ai#11).
+     */
+    private function is_woocommerce_system_page($post_id)
+    {
+        $post_id = absint($post_id);
+        if ($post_id < 1 || !function_exists('wc_get_page_id')) {
+            return false;
+        }
+        foreach (array('shop', 'cart', 'checkout', 'myaccount') as $page) {
+            $page_id = wc_get_page_id($page);
+            if (is_scalar($page_id) && (int) $page_id > 0 && (int) $page_id === $post_id) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function get_syncable_wordpress_taxonomies()
@@ -4091,13 +4156,105 @@ final class MetisBot_AI_Connector
         return $post instanceof WP_Post && isset($post->post_password) && is_scalar($post->post_password) && (string) $post->post_password !== '';
     }
 
-    private function map_wordpress_content_for_ai($post, $for_delete = false)
+    /**
+     * A published post with nothing to learn (metisbot-ai#11): a WooCommerce system page,
+     * or a post whose cleaned content and excerpt have no visible text (only a
+     * shortcode, a block, an embed or styles). Such a post is not sent as knowledge, and
+     * an earlier copy is removed.
+     */
+    private function is_content_free_post($post)
+    {
+        if (!$post instanceof WP_Post || !isset($post->ID) || !is_scalar($post->ID)) {
+            return false;
+        }
+        if ($this->is_woocommerce_system_page($post->ID)) {
+            return true;
+        }
+        $content_raw = isset($post->post_content) && is_scalar($post->post_content) ? (string) $post->post_content : '';
+        $excerpt_raw = isset($post->post_excerpt) && is_scalar($post->post_excerpt) ? (string) $post->post_excerpt : '';
+        $content = self::clean_content_for_ai($content_raw, $this->elementor_text_for_post($post));
+        return self::plain_text($content) === '' && self::plain_text(self::strip_non_text_markup($excerpt_raw)) === '';
+    }
+
+    /**
+     * Queues the removal of a published post that has nothing to learn, so a copy
+     * learned by an earlier plugin version (or before its text was removed) leaves the
+     * knowledge. Returns false only when the queue write failed.
+     */
+    private function queue_removal_of_content_free_post($post, $source)
+    {
+        if (!$this->is_syncable_wordpress_post($post) || !$this->is_content_free_post($post) || !class_exists('MetisBot_AI_Webhook_Store')) {
+            return true;
+        }
+        $payload = $this->map_wordpress_content_for_ai($post, true);
+        if (!$payload) {
+            return true;
+        }
+        if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, $source, $payload)) {
+            $this->log('error', 'Removal of a WordPress post without knowledge text could not be durably queued.', array('post_id' => absint($post->ID)), false);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * A full synchronization removes published posts of template/library types
+     * (non_content_post_types) that an earlier plugin version sent as knowledge,
+     * for example Elementor's «Default Kit» (metisbot-ai#11). Bounded to 200 posts; a
+     * removal for a post MetisBot never learned is a no-op there. Returns false only
+     * when a queue write failed.
+     */
+    private function queue_removal_of_template_posts()
+    {
+        if (!class_exists('MetisBot_AI_Webhook_Store') || !function_exists('post_type_exists')) {
+            return true;
+        }
+        $types = array();
+        foreach (self::non_content_post_types() as $type) {
+            if (post_type_exists($type) && !in_array($type, $this->get_syncable_wordpress_post_types(), true)) {
+                $types[] = $type;
+            }
+        }
+        if (empty($types)) {
+            return true;
+        }
+        $query = new WP_Query(array(
+            'post_type' => $types,
+            'post_status' => array('publish'),
+            'posts_per_page' => 200,
+            'fields' => 'ids',
+            'orderby' => 'ID',
+            'order' => 'ASC',
+            'no_found_rows' => true,
+            'update_post_meta_cache' => false,
+            'update_post_term_cache' => false,
+        ));
+        foreach ((array) $query->posts as $post_id) {
+            $post = get_post(absint($post_id));
+            if (!$post instanceof WP_Post || !isset($post->post_type) || !in_array((string) $post->post_type, $types, true)) {
+                continue;
+            }
+            $payload = $this->map_wordpress_content_for_ai($post, true, true);
+            if ($payload && !MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.deleted', $post->ID, 'initial-sync-template-cleanup', $payload)) {
+                $this->log('error', 'Removal of a template post from the knowledge could not be durably queued.', array('post_id' => absint($post->ID)), false);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function map_wordpress_content_for_ai($post, $for_delete = false, $template_removal = false)
     {
         $post = $post instanceof WP_Post ? $post : get_post(absint($post));
-        if (!$this->is_syncable_wordpress_post($post)) {
+        $removable_template = $for_delete && $template_removal && $post instanceof WP_Post && isset($post->ID, $post->post_type)
+            && is_scalar($post->post_type) && in_array((string) $post->post_type, self::non_content_post_types(), true);
+        if (!$removable_template && !$this->is_syncable_wordpress_post($post)) {
             return null;
         }
         if ($this->is_password_protected_post($post) && !$for_delete) {
+            return null;
+        }
+        if (!$for_delete && $this->is_content_free_post($post)) {
             return null;
         }
 
@@ -4147,20 +4304,56 @@ final class MetisBot_AI_Connector
      */
     public static function clean_content_for_ai($content, $builder_text = '')
     {
-        $content = is_scalar($content) ? (string) $content : '';
+        $content = self::strip_non_text_markup(is_scalar($content) ? (string) $content : '');
         $builder_text = is_scalar($builder_text) ? trim((string) $builder_text) : '';
-        $content = preg_replace('/<!--\s*\/?wp:[^>]*?-->/s', '', $content);
-        $content = is_string($content) ? $content : '';
         $content = preg_replace('/\[\/?[A-Za-z][A-Za-z0-9_\-]*(?:\s[^\[\]]*)?\/?\]/u', ' ', $content);
         $content = is_string($content) ? trim($content) : '';
         if ($builder_text === '') {
             return $content;
         }
-        $plain = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($content, true)));
-        $builder_plain = trim((string) preg_replace('/\s+/u', ' ', wp_strip_all_tags($builder_text, true)));
-        // Elementor also writes a simplified copy to post_content; keep whichever
-        // carries more text so nothing the visitor sees is lost.
-        return self::text_length($builder_plain) >= self::text_length($plain) ? $builder_text : $content;
+        $plain = self::plain_text($content);
+        $builder_plain = self::plain_text($builder_text);
+        // Elementor also writes a rendered copy to post_content. That copy repeats
+        // titles (tabs render their title for desktop and again for mobile), so the
+        // structured builder text is used unless it is clearly missing widgets
+        // (metisbot-ai#11): under 60% of the rendered copy's text.
+        return self::text_length($builder_plain) * 10 >= self::text_length($plain) * 6 ? $builder_text : $content;
+    }
+
+    /**
+     * Removes markup whose inner text is not visible text: <style>, <script>,
+     * <noscript>, <template>, <svg> and <iframe> with their content, every HTML comment
+     * (block-editor comments included) and [embed] / [video] / [audio] shortcodes
+     * with the media URL inside them (metisbot-ai#11). Tag stripping later keeps inner
+     * text, so these must go first.
+     */
+    public static function strip_non_text_markup($content)
+    {
+        $content = is_scalar($content) ? (string) $content : '';
+        if ($content === '') {
+            return '';
+        }
+        $patterns = array(
+            '/<(style|script|noscript|template|svg|iframe)\b[^>]*>.*?<\/\1\s*>/is',
+            '/<(style|script|noscript|template|svg|iframe)\b[^>]*\/?>/i',
+            '/<!--.*?-->/s',
+            '/\[(embed|video|audio|playlist)\b[^\]]*\].*?\[\/\1\]/is',
+        );
+        foreach ($patterns as $pattern) {
+            $next = preg_replace($pattern, ' ', $content);
+            if (is_string($next)) {
+                $content = $next;
+            }
+        }
+        return $content;
+    }
+
+    /** Visible text of an HTML fragment on one line (entities decoded, non-breaking spaces as spaces). */
+    private static function plain_text($html)
+    {
+        $text = html_entity_decode(wp_strip_all_tags(is_scalar($html) ? (string) $html : '', true), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $text = preg_replace('/[\s\x{00A0}\x{200B}\x{FEFF}]+/u', ' ', $text);
+        return trim(is_string($text) ? $text : '');
     }
 
     private static function text_length($text)
@@ -4205,7 +4398,9 @@ final class MetisBot_AI_Connector
                     $walk($value, $depth + 1);
                     continue;
                 }
-                if (!is_string($value) || !is_string($key) || $value === '') {
+                // Keys starting with "_" are Elementor's editor labels ("_title":
+                // "Accordion item"), never visible text.
+                if (!is_string($value) || !is_string($key) || $value === '' || $key[0] === '_') {
                     continue;
                 }
                 if (!preg_match('/(^|_)(title|editor|text|description|content|heading|caption|question|answer|label|subtitle|prefix|suffix)$/', $key)) {
@@ -4214,7 +4409,7 @@ final class MetisBot_AI_Connector
                 if (preg_match('/^(https?:|#|\{|var\(|[0-9.]+(px|em|rem|%)?$)/i', trim($value))) {
                     continue;
                 }
-                $text = trim(wp_strip_all_tags($value, false));
+                $text = trim(wp_strip_all_tags(self::strip_non_text_markup($value), false));
                 if ($text === '') {
                     continue;
                 }
@@ -4247,6 +4442,9 @@ final class MetisBot_AI_Connector
                 if (!MetisBot_AI_Webhook_Store::enqueue_content_event($event, $post->ID, 'wordpress-transition', $payload)) {
                     $this->log('error', 'WordPress content transition could not be durably queued.', array('event' => $event, 'post_id' => absint($post->ID)), false);
                 }
+            } elseif (!$payload && $old_status === 'publish') {
+                // An edit removed every visible text (or the page became a Woo system page): the earlier copy goes.
+                $this->queue_removal_of_content_free_post($post, 'wordpress-content-free');
             }
         } elseif ($old_status === 'publish') {
             $payload = $this->map_wordpress_content_for_ai($post, true);
@@ -4639,6 +4837,10 @@ final class MetisBot_AI_Connector
                 ));
                 foreach ($query->posts as $post_id) {
                     $payload = $this->map_wordpress_content_for_ai($post_id);
+                    if (!$payload && !$this->queue_removal_of_content_free_post(get_post(absint($post_id)), 'initial-sync-content-free')) {
+                        $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                        return;
+                    }
                     if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
                         if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $post_id, 'initial-sync', $payload)) {
                             $this->log('error', 'Initial WordPress content enqueue failed; the current durable page will be replayed.', array('post_id' => absint($post_id), 'page' => absint($state['content_page'])), false);
@@ -4649,6 +4851,13 @@ final class MetisBot_AI_Connector
                 }
                 $state['content_done'] = count($query->posts) < $batch || absint($state['content_page']) >= (int) $query->max_num_pages;
                 $state['content_page'] = absint($state['content_page']) + 1;
+                if ($state['content_done'] && !$this->queue_removal_of_template_posts()) {
+                    $state['content_done'] = false;
+                    $state['content_page'] = max(1, absint($state['content_page']) - 1);
+                    MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY, $state);
+                    $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
+                    return;
+                }
             } else {
                 $state['content_done'] = true;
             }
