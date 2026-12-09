@@ -179,7 +179,7 @@ test_case('public store entry point inventory is exact and review-gated', functi
 
 test_case('public platform circuit diagnostics lock integrity inventories are exact', function(){
     $expected=array(
-      'MetisBot_AI_Platform'=>array('origin','dev_origin','normalize_dev_origin','endpoint','post','drop_reason','failure_meta'),
+      'MetisBot_AI_Platform'=>array('origin','dev_origin','normalize_dev_origin','endpoint','post','protocol_key','outbound_key','connector_key_matches','protocol_canonical_string','signed_headers','confirmed_protocol','note_protocol','remember_pairing_protocol','drop_reason','failure_meta'),
       'MetisBot_AI_Circuit_Breaker'=>array('before_request','record_success','record_failure','get_state','reset','is_transient'),
       'MetisBot_AI_Runtime_Diagnostics'=>array('increment','record_worker','record_transport','record_connection','snapshot','reset','flush'),
       'MetisBot_AI_Lock'=>array('acquire','renew','release','delete_all','last_failure_was_db_error'),

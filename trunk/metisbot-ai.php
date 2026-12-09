@@ -3008,7 +3008,8 @@ final class MetisBot_AI_Connector
             }
         }
 
-        if ($provided === '' || !hash_equals($expected, $provided)) {
+        // #449: the token itself (protocol 1, the self-runner) or its outbound key (protocol 2).
+        if ($provided === '' || !MetisBot_AI_Platform::connector_key_matches($expected, $provided)) {
             // Never persist attacker-controlled authentication failures. These
             // public REST routes can be probed without a valid token; writing a
             // durable log entry for every rejection would turn unauthenticated
@@ -5458,23 +5459,21 @@ final class MetisBot_AI_Connector
             return array('success' => false, 'retryable' => false, 'retryAfter' => 0, 'status' => 0);
         }
 
-        $timestamp = (string) time();
-        $signature = hash_hmac('sha256', $timestamp . '.' . $body, $integration_token);
-
         $response = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::post($url, array(
             'timeout'     => 8,
             'redirection' => 2,
             'blocking'    => true,
-            'headers'     => array(
+            'headers'     => array_merge(array(
                 'Content-Type'               => 'application/json; charset=utf-8',
-                'X-MetisBot-Timestamp'       => $timestamp,
-                'X-MetisBot-Signature'       => 'sha256=' . $signature,
                 'X-MetisBot-Site'            => home_url('/'),
                 'X-MetisBot-Plugin'          => self::VERSION,
                 'X-MetisBot-Integration-Id'  => $integration_id,
-            ),
+            ), MetisBot_AI_Platform::signed_headers($url, $body, $integration_token, $integration_id)),
             'body'        => $body,
         ), true) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
+        if (class_exists('MetisBot_AI_Platform')) {
+            MetisBot_AI_Platform::note_protocol($response);
+        }
 
         if (is_wp_error($response)) {
             $this->log('error', 'Signed HTTP request failed.', array('target' => $target, 'url' => $url, 'error' => $response->get_error_message()), false);
@@ -5995,6 +5994,8 @@ final class MetisBot_AI_Connector
             'wooCommerceVersion' => defined('WC_VERSION') ? WC_VERSION : null,
             'productsEndpoint' => rest_url('metisbot/v1/products'),
             'healthEndpoint' => rest_url('metisbot/v1/health'),
+            // #449: this plugin speaks connector protocol 2.
+            'connectorProtocol' => MetisBot_AI_Platform::PROTOCOL_V2,
         );
 
         // Pairing is a one-off user action: its answers (wrong code, rate limit, pairing
@@ -6075,6 +6076,7 @@ final class MetisBot_AI_Connector
         $current['api_key'] = isset($data['apiKey']) && is_scalar($data['apiKey']) && trim((string) $data['apiKey']) !== '' ? sanitize_text_field((string) $data['apiKey']) : $current['api_key'];
         $current['integration_token'] = $connector_token;
         $current['integration_account_id'] = $integration_id;
+        MetisBot_AI_Platform::remember_pairing_protocol(isset($data['connectorProtocol']) ? $data['connectorProtocol'] : 0);
         $current['webhook_url'] = $webhook_url;
         $current['remote_log_url'] = $remote_log_url;
         $current['remote_health_url'] = $remote_health_url;

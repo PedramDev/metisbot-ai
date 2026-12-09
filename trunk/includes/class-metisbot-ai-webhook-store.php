@@ -1425,25 +1425,23 @@ final class MetisBot_AI_Webhook_Store
             return array('success' => false, 'message' => 'JSON encoding failed.', 'retryable' => false);
         }
 
-        $timestamp = (string) time();
-        $signature = hash_hmac('sha256', $timestamp . '.' . $body, $token);
-
         $response = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::post($url, array(
             'timeout'     => self::get_int_option('webhook_http_timeout_seconds', 8, 1, 30),
             'redirection' => 2,
             'blocking'    => true,
-            'headers'     => array(
+            'headers'     => array_merge(array(
                 'Content-Type'               => 'application/json; charset=utf-8',
-                'X-MetisBot-Timestamp'       => $timestamp,
-                'X-MetisBot-Signature'       => 'sha256=' . $signature,
                 'X-MetisBot-Site'            => home_url('/'),
                 'X-MetisBot-Plugin'          => defined('METISBOT_AI_CONNECTOR_VERSION') ? METISBOT_AI_CONNECTOR_VERSION : 'unknown',
                 'X-MetisBot-Webhook-Cursor'  => isset($payload['cursor']) ? (string) $payload['cursor'] : '',
                 'X-MetisBot-Integration-Id'  => $integration_id,
                 'X-MetisBot-Attempt'         => (string) max(1, absint($attempt)),
-            ),
+            ), MetisBot_AI_Platform::signed_headers($url, $body, $token, $integration_id)),
             'body'        => $body,
         ), true) : new WP_Error('metisbot_platform_unavailable', 'MetisBot platform transport is unavailable.');
+        if (class_exists('MetisBot_AI_Platform')) {
+            MetisBot_AI_Platform::note_protocol($response);
+        }
 
         if (is_wp_error($response)) {
             $meta = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::failure_meta($response) : array('retryable' => true, 'retryAfter' => 0);

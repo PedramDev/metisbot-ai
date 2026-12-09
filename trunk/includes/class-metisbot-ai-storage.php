@@ -31,6 +31,7 @@ final class MetisBot_AI_Storage
     const HEALTH_RESULT_PREFIX = 'health_result_';
     const WEBHOOK_CURSOR_KEY = 'webhook_cursor';
     const WEBHOOK_TRANSIENT_PARKED_KEY = 'webhook_transient_parked';
+    const PLATFORM_PROTOCOL_KEY = 'platform_protocol';
 
     private static $installed_in_request = false;
     private static $last_failure_was_db_error = false;
