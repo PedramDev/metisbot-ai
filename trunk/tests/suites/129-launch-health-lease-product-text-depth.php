@@ -222,7 +222,7 @@ test_case('#17 the live product 516: short description and description lose scri
     assert_contains('خلاصه با اسکریپت',$m['short_description']);
     foreach(array('Enable JS','leak','note','youtube','tpl') as $gone)assert_not_contains($gone,$m['description'],$gone);
     assert_contains('متن کامل',$m['description']);
-    assert_same('[E2E] <b>تگ</b> در نام & "نقل‌قول" \'تک\'',$m['name'],'other markup and plain text are left as they were');
+    assert_same('[E2E] تگ در نام & "نقل‌قول" \'تک\'',$m['name'],'#19: names are plain text; quotes, ampersand and the Persian zero-width non-joiner stay');
 });
 
 test_case('#17 every other product text field drops script/style code: name, parent, attributes, terms, images, variations, grouped children, button, order items, term descriptions',function(){
@@ -251,12 +251,13 @@ test_case('#17 every other product text field drops script/style code: name, par
     assert_same('Child',$gm['grouped_children'][0]['name']);assert_same('Buy',$em['button_text']);assert_same('Item',$om['items'][0]['name']);assert_same('Nice',trim(wp_strip_all_tags($tm['description'])));
 });
 
-test_case('#17 product_text_for_ai leaves plain text and harmless markup alone and rejects non-scalars',function(){
-    foreach(array('Plain name','a < b and c > d','<b>Bold</b> name','۱۲۳ تومان','') as $v)assert_same($v,MetisBot_AI_Connector::product_text_for_ai($v));
-    assert_same('Shoe',MetisBot_AI_Connector::product_text_for_ai('Shoe <script>x()</script>'));
-    assert_same('A B',MetisBot_AI_Connector::product_text_for_ai('A <style>p{}</style> B'));
-    assert_same('12',MetisBot_AI_Connector::product_text_for_ai(12));
-    assert_same('',MetisBot_AI_Connector::product_text_for_ai(array('x')));assert_same('',MetisBot_AI_Connector::product_text_for_ai(null));
+test_case('#17 #19 plain_text_for_ai leaves plain text alone, strips other tags and rejects non-scalars',function(){
+    foreach(array('Plain name','a < b and c > d','۱۲۳ تومان','') as $v)assert_same($v,MetisBot_AI_Connector::plain_text_for_ai($v));
+    assert_same('Bold name',MetisBot_AI_Connector::plain_text_for_ai('<b>Bold</b> name'));
+    assert_same('Shoe',MetisBot_AI_Connector::plain_text_for_ai('Shoe <script>x()</script>'));
+    assert_same('A B',MetisBot_AI_Connector::plain_text_for_ai('A <style>p{}</style> B'));
+    assert_same('12',MetisBot_AI_Connector::plain_text_for_ai(12));
+    assert_same('',MetisBot_AI_Connector::plain_text_for_ai(array('x')));assert_same('',MetisBot_AI_Connector::plain_text_for_ai(null));
 });
 
 exit(run_registered_tests());

@@ -132,6 +132,8 @@ When enabled, the plugin sends connector health information to the MetisBot plat
 * A job that Action Scheduler refuses is scheduled with WP-Cron instead of being lost.
 * Diagnostics: «Automatic health reports» now shows when the last automatic report actually reached MetisBot, instead of only checking that a scheduler exists.
 * Product text sent to MetisBot (descriptions, short descriptions, names, attributes, categories, tags, image texts, variations, grouped products, the external-product button and order items) no longer contains the code inside <script>, <style>, <noscript> and similar tags, so it cannot appear in chat answers.
+* Titles and names are sent as plain text: post and page titles, category and tag names, product names, attribute names and options, and image texts. HTML entities such as &#8217; are decoded and tags are removed, so the knowledge page and chat answers show «Can't», not «Can&#8217;t».
+* A post published together with its page-builder data in one request (REST API, importers, Elementor template imports, WP-CLI) is no longer learned without its text. Each post published in a request is built again when the request ends, after WordPress has saved its meta, and is queued again only if its text changed.
 
 = 2.1.3 =
 * Order lookup: phone numbers are compared as national numbers. Persian and Arabic digits, spaces, dashes, a leading 00 and the leading zero are ignored, and a number matches with or without its country code (09123456789, +98 912 345 6789, 0098…, 98…), for Iranian and foreign numbers alike. The matched part must have at least 8 digits; there are still no partial or last-digits matches. Email and order-key checks are unchanged.

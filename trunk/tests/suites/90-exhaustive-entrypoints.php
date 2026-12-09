@@ -31,7 +31,7 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report',
         'normalize_integration_id','pairing_error_kind','clean_content_for_ai','elementor_text_from_data','non_content_post_types','strip_non_text_markup',
         // metisbot-ai#16 (lease rule shared with the webhook store) and #17 (product text cleaning).
-        'lease_state','lease_usable','lease_seconds_for_refresh','record_platform_accepted','platform_accepted_at','product_text_for_ai'
+        'lease_state','lease_usable','lease_seconds_for_refresh','record_platform_accepted','platform_accepted_at','plain_text_for_ai','flush_deferred_wordpress_content'
     );
     $actual=array();
     $rc=new ReflectionClass('MetisBot_AI_Connector');

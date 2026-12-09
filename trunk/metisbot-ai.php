@@ -81,6 +81,12 @@ final class MetisBot_AI_Connector
     private $variations_being_deleted = array();
     private $remote_log_guard = false;
     private $woocommerce_hooks_registered = false;
+    /**
+     * metisbot-ai#20: posts published in this request, post id => event and fingerprint of what was queued.
+     * REST, importers and WP-CLI save a post's meta (Elementor data) after transition_post_status, so each one
+     * is built again when the request ends and queued again only if its text changed.
+     */
+    private $deferred_content_rebuilds = array();
 
     public static function instance()
     {
@@ -3556,7 +3562,7 @@ final class MetisBot_AI_Connector
         foreach ($order->get_items() as $item) {
             $product = $item->get_product();
             $items[] = array(
-                'name'     => self::product_text_for_ai($item->get_name()),
+                'name'     => self::plain_text_for_ai($item->get_name()),
                 'sku'      => $product ? $string_value($product->get_sku()) : '',
                 'quantity' => $int_value($item->get_quantity()),
                 'total'    => $float_value($item->get_total()),
@@ -3786,8 +3792,8 @@ final class MetisBot_AI_Connector
             $images[] = array(
                 'id'       => (int) $image_id,
                 'src'      => esc_url_raw($src),
-                'name'     => self::product_text_for_ai(get_the_title($image_id)),
-                'alt'      => self::product_text_for_ai(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
+                'name'     => self::plain_text_for_ai(get_the_title($image_id)),
+                'alt'      => self::plain_text_for_ai(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
                 'position' => $position,
             );
             $position++;
@@ -3810,9 +3816,9 @@ final class MetisBot_AI_Connector
 
                 $attributes[] = array(
                     'id'           => 0,
-                    'name'         => self::product_text_for_ai($label ?: $taxonomy),
+                    'name'         => self::plain_text_for_ai($label ?: $taxonomy),
                     'slug'         => $taxonomy,
-                    'options'      => array_values(array_filter(array(self::product_text_for_ai($value)), 'strlen')),
+                    'options'      => array_values(array_filter(array(self::plain_text_for_ai($value)), 'strlen')),
                     'option_slugs' => $value !== '' && $store_value !== '' ? array($store_value) : array(),
                 );
             }
@@ -3861,9 +3867,9 @@ final class MetisBot_AI_Connector
 
                 $attributes[] = array(
                     'id'        => method_exists($attribute, 'get_id') && is_scalar($attribute->get_id()) ? absint($attribute->get_id()) : 0,
-                    'name'      => self::product_text_for_ai($name),
+                    'name'      => self::plain_text_for_ai($name),
                     'slug'      => $attribute_slug,
-                    'options'   => array_map(array(__CLASS__, 'product_text_for_ai'), $attr_options),
+                    'options'   => array_map(array(__CLASS__, 'plain_text_for_ai'), $attr_options),
                     'option_slugs' => $attr_option_slugs,
                     'variation' => method_exists($attribute, 'get_variation') ? (bool) $attribute->get_variation() : false,
                     'visible'   => method_exists($attribute, 'get_visible') ? (bool) $attribute->get_visible() : true,
@@ -3879,7 +3885,7 @@ final class MetisBot_AI_Connector
                 if (!is_object($term) || !isset($term->term_id, $term->name) || !is_scalar($term->term_id) || !is_scalar($term->name)) {
                     continue;
                 }
-                $categories[] = array('id' => absint($term->term_id), 'name' => self::product_text_for_ai($term->name), 'menu_order' => 0);
+                $categories[] = array('id' => absint($term->term_id), 'name' => self::plain_text_for_ai($term->name), 'menu_order' => 0);
             }
         }
 
@@ -3890,7 +3896,7 @@ final class MetisBot_AI_Connector
                 if (!is_object($term) || !isset($term->term_id, $term->name) || !is_scalar($term->term_id) || !is_scalar($term->name)) {
                     continue;
                 }
-                $tags[] = array('id' => absint($term->term_id), 'name' => self::product_text_for_ai($term->name), 'menu_order' => 0);
+                $tags[] = array('id' => absint($term->term_id), 'name' => self::plain_text_for_ai($term->name), 'menu_order' => 0);
             }
         }
 
@@ -3899,8 +3905,8 @@ final class MetisBot_AI_Connector
         $payload = array(
             'id'                => (int) $product_id,
             'parent_id'         => $parent_id ?: null,
-            'parent_name'       => $parent_product ? self::product_text_for_ai($parent_product->get_name()) : '',
-            'name'              => self::product_text_for_ai($product->get_name()),
+            'parent_name'       => $parent_product ? self::plain_text_for_ai($parent_product->get_name()) : '',
+            'name'              => self::plain_text_for_ai($product->get_name()),
             'slug'              => $string_value($product->get_slug()),
             'permalink'         => get_permalink($product_id),
             'type'              => $string_value($product->get_type()),
@@ -3949,7 +3955,7 @@ final class MetisBot_AI_Connector
         if (!$is_variation && $string_value($product->get_type()) === 'external') {
             $external_url = method_exists($product, 'get_product_url') ? $string_value($product->get_product_url()) : '';
             $payload['product_url'] = $external_url !== '' ? esc_url_raw($external_url, array('http', 'https')) : '';
-            $payload['button_text'] = method_exists($product, 'get_button_text') ? sanitize_text_field(self::product_text_for_ai($product->get_button_text())) : '';
+            $payload['button_text'] = method_exists($product, 'get_button_text') ? sanitize_text_field(self::plain_text_for_ai($product->get_button_text())) : '';
         }
 
         // 2.2 (complementary products): cross-sells are part of WooCommerce Basic, so the chat can offer what is
@@ -4007,7 +4013,7 @@ final class MetisBot_AI_Connector
                     }
                 }
                 $label = $string_value(wc_attribute_label($taxonomy));
-                $attributes[] = array('name' => self::product_text_for_ai($label !== '' ? $label : $taxonomy), 'slug' => $taxonomy, 'option' => self::product_text_for_ai($value), 'option_slug' => $option_slug);
+                $attributes[] = array('name' => self::plain_text_for_ai($label !== '' ? $label : $taxonomy), 'slug' => $taxonomy, 'option' => self::plain_text_for_ai($value), 'option_slug' => $option_slug);
             }
 
             $image = null;
@@ -4018,7 +4024,7 @@ final class MetisBot_AI_Connector
                     $image = array(
                         'id'  => (int) $image_id,
                         'src' => esc_url_raw($src),
-                        'alt' => self::product_text_for_ai(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
+                        'alt' => self::plain_text_for_ai(get_post_meta($image_id, '_wp_attachment_image_alt', true)),
                     );
                 }
             }
@@ -4062,7 +4068,7 @@ final class MetisBot_AI_Connector
                 continue;
             }
             $name = $child->get_name();
-            $result[] = array('id' => (int) $child_id, 'name' => self::product_text_for_ai($name));
+            $result[] = array('id' => (int) $child_id, 'name' => self::plain_text_for_ai($name));
             if (count($result) >= 50) {
                 break;
             }
@@ -4178,7 +4184,7 @@ final class MetisBot_AI_Connector
             return null;
         }
 
-        $name = isset($term->name) && is_scalar($term->name) ? sanitize_text_field((string) $term->name) : '';
+        $name = isset($term->name) && is_scalar($term->name) ? self::plain_text_for_ai((string) $term->name) : '';
         $slug = isset($term->slug) && is_scalar($term->slug) ? sanitize_title((string) $term->slug) : '';
         $description = isset($term->description) && is_scalar($term->description) ? wp_kses_post(self::clean_content_for_ai((string) $term->description)) : '';
         $term_id = isset($term->term_id) && is_scalar($term->term_id) ? absint($term->term_id) : 0;
@@ -4229,7 +4235,7 @@ final class MetisBot_AI_Connector
                 }
                 $result[$taxonomy][] = array(
                     'id' => absint($term->term_id),
-                    'name' => sanitize_text_field((string) $term->name),
+                    'name' => self::plain_text_for_ai((string) $term->name),
                     'slug' => sanitize_title((string) $term->slug),
                     'parent_id' => absint($term->parent),
                 );
@@ -4391,7 +4397,8 @@ final class MetisBot_AI_Connector
             'id' => absint($post->ID),
             'post_type' => sanitize_key((string) $post->post_type),
             'status' => isset($post->post_status) && is_scalar($post->post_status) ? sanitize_key((string) $post->post_status) : '',
-            'title' => is_scalar($title_raw) ? (string) $title_raw : '',
+            // Plain text (metisbot-ai#19): get_the_title() returns HTML-ready text (&#8217; for ').
+            'title' => self::plain_text_for_ai($title_raw),
             'excerpt' => $excerpt,
             'content' => $content,
             // Always a JSON object: an empty PHP array would encode as [] and the platform
@@ -4428,18 +4435,27 @@ final class MetisBot_AI_Connector
     }
 
     /**
-     * One product text value (name, label, option, image text) for the MetisBot catalog (metisbot-ai#17):
-     * <script>, <style>, <noscript>, <template>, <svg> and <iframe> go with their inner text, as in post content
-     * (#11). Other markup is left as it was; plain text is returned unchanged.
+     * One title or name (post title, term name, product name, attribute label or option, image text) as
+     * plain text for MetisBot. <script>, <style>, <noscript>, <template>, <svg> and <iframe> go with their
+     * inner text, as in post content (metisbot-ai#11, #17). Other tags are stripped, and HTML entities are
+     * decoded: get_the_title() turns ' into &#8217; and WordPress stores "&" in term names as &amp;
+     * (metisbot-ai#19). Whitespace becomes single spaces.
      */
-    public static function product_text_for_ai($value)
+    public static function plain_text_for_ai($value)
     {
         $text = is_scalar($value) ? (string) $value : '';
-        if ($text === '' || (strpos($text, '<') === false && strpos($text, '[') === false)) {
-            return $text;
+        if ($text === '') {
+            return '';
         }
-        $clean = self::strip_non_text_markup($text);
-        return $clean === $text ? $text : trim((string) preg_replace('/[ \t]{2,}/', ' ', $clean));
+        if (function_exists('wp_check_invalid_utf8')) {
+            $text = (string) wp_check_invalid_utf8($text);
+        }
+        $text = self::plain_text(self::strip_non_text_markup($text));
+        // An encoded tag (&lt;b&gt;) is text after decoding; it must not reach MetisBot as markup either.
+        if (strpos($text, '<') !== false) {
+            $text = self::plain_text(self::strip_non_text_markup($text));
+        }
+        return $text;
     }
 
     /**
@@ -4560,14 +4576,18 @@ final class MetisBot_AI_Connector
         } elseif ($new_status === 'publish') {
             $event = $old_status === 'publish' ? 'wordpress.content.updated' : 'wordpress.content.created';
             $payload = $this->map_wordpress_content_for_ai($post);
+            $queued = null;
             if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
-                if (!MetisBot_AI_Webhook_Store::enqueue_content_event($event, $post->ID, 'wordpress-transition', $payload)) {
+                if (MetisBot_AI_Webhook_Store::enqueue_content_event($event, $post->ID, 'wordpress-transition', $payload)) {
+                    $queued = $payload;
+                } else {
                     $this->log('error', 'WordPress content transition could not be durably queued.', array('event' => $event, 'post_id' => absint($post->ID)), false);
                 }
             } elseif (!$payload && $old_status === 'publish') {
                 // An edit removed every visible text (or the page became a Woo system page): the earlier copy goes.
                 $this->queue_removal_of_content_free_post($post, 'wordpress-content-free');
             }
+            $this->defer_wordpress_content_rebuild($post->ID, $event, $queued);
         } elseif ($old_status === 'publish') {
             $payload = $this->map_wordpress_content_for_ai($post, true);
             if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
@@ -4576,6 +4596,64 @@ final class MetisBot_AI_Connector
                 }
             }
         }
+    }
+
+    /**
+     * metisbot-ai#20: remembers a post published in this request so it is built again once the request has saved
+     * its meta. The first event of the request is kept (created stays created).
+     */
+    private function defer_wordpress_content_rebuild($post_id, $event, $queued_payload)
+    {
+        $post_id = is_scalar($post_id) ? absint($post_id) : 0;
+        if (!$post_id) {
+            return;
+        }
+        if (empty($this->deferred_content_rebuilds)) {
+            add_action('shutdown', array($this, 'flush_deferred_wordpress_content'), 1);
+        }
+        $first_event = isset($this->deferred_content_rebuilds[$post_id]) ? $this->deferred_content_rebuilds[$post_id]['event'] : $event;
+        $this->deferred_content_rebuilds[$post_id] = array(
+            'event' => $first_event,
+            'fingerprint' => self::content_payload_fingerprint($queued_payload),
+        );
+    }
+
+    /**
+     * metisbot-ai#20, on shutdown: each post published in this request is built again from its saved state. It is
+     * queued again only when its text differs from what was queued at the status change (REST, importers and
+     * WP-CLI write builder meta after it). The queue keeps one item per post, so a pending item is replaced, not
+     * sent twice.
+     */
+    public function flush_deferred_wordpress_content()
+    {
+        $pending = $this->deferred_content_rebuilds;
+        $this->deferred_content_rebuilds = array();
+        if (empty($pending) || !class_exists('MetisBot_AI_Webhook_Store') || !$this->effective_wordpress_content_enabled()) {
+            return;
+        }
+        foreach ($pending as $post_id => $entry) {
+            $post = get_post(absint($post_id));
+            if (!$this->is_syncable_wordpress_post($post) || (string) $post->post_status !== 'publish' || $this->is_password_protected_post($post)) {
+                continue;
+            }
+            $payload = $this->map_wordpress_content_for_ai($post);
+            if (!$payload || self::content_payload_fingerprint($payload) === $entry['fingerprint']) {
+                continue;
+            }
+            if (!MetisBot_AI_Webhook_Store::enqueue_content_event($entry['event'], $post->ID, 'wordpress-after-save', $payload)) {
+                $this->log('error', 'WordPress content saved after publishing could not be durably queued.', array('event' => $entry['event'], 'post_id' => absint($post->ID)), false);
+            }
+        }
+    }
+
+    /** What a content payload says, without its time stamp and checksum; '' when nothing was queued. */
+    private static function content_payload_fingerprint($payload)
+    {
+        if (!is_array($payload)) {
+            return '';
+        }
+        unset($payload['modified_gmt'], $payload['checksum']);
+        return hash('sha256', (string) wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
     public function send_wordpress_content_deleted($post_id)
@@ -4670,7 +4748,7 @@ final class MetisBot_AI_Connector
                 'id' => $term_id,
                 'taxonomy' => $taxonomy,
                 'scope' => $is_woo ? 'woocommerce' : 'wordpress',
-                'name' => $deleted_term instanceof WP_Term ? sanitize_text_field($deleted_term->name) : '',
+                'name' => $deleted_term instanceof WP_Term ? self::plain_text_for_ai($deleted_term->name) : '',
                 'slug' => $deleted_term instanceof WP_Term ? sanitize_title($deleted_term->slug) : '',
                 'description' => '',
                 'parent_id' => $deleted_term instanceof WP_Term ? (int) $deleted_term->parent : 0,
@@ -5444,7 +5522,7 @@ final class MetisBot_AI_Connector
             'provider'    => 'woocommerce',
             'site_url'    => home_url('/'),
             'sent_at_gmt' => gmdate('c'),
-            'product'     => array('id' => (int) $post_id, 'name' => get_the_title($post_id), 'permalink' => get_permalink($post_id), 'status' => get_post_status($post_id)),
+            'product'     => array('id' => (int) $post_id, 'name' => self::plain_text_for_ai(get_the_title($post_id)), 'permalink' => get_permalink($post_id), 'status' => get_post_status($post_id)),
         );
 
         return $this->enqueue_signed_payload('webhook', $payload);
