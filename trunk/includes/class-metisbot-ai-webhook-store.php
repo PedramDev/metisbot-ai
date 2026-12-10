@@ -183,6 +183,7 @@ final class MetisBot_AI_Webhook_Store
         $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', self::queue_table()));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin-owned table removal is an uninstall-only schema operation and must not be cached.
         $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', self::log_table()));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.DirectDatabaseQuery.SchemaChange -- Plugin-owned table removal is an uninstall-only schema operation and must not be cached.
         $wpdb->query($wpdb->prepare('DROP TABLE IF EXISTS %i', self::sync_table()));
         if (class_exists('MetisBot_AI_Storage')) {
             MetisBot_AI_Storage::delete_config(MetisBot_AI_Storage::WEBHOOK_DB_VERSION_KEY);
@@ -590,9 +591,9 @@ final class MetisBot_AI_Webhook_Store
                 updated_at_gmt=VALUES(updated_at_gmt),
                 sent_at_gmt=NULL";
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic latest-wins upsert prevents concurrent requests from losing the newest object state.
         self::clear_db_error();
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic latest-wins upsert prevents concurrent requests from losing the newest object state.
         $result = $wpdb->query($wpdb->prepare(
             $sql,
             absint($row['event_cursor']),
@@ -649,6 +650,7 @@ final class MetisBot_AI_Webhook_Store
         }
 
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $updated = $wpdb->update(self::queue_table(), $data, $where, $formats, $where_formats);
         if ($updated === false || self::db_error_present()) {
             self::record_db_failure('queue-quarantine');
@@ -890,8 +892,8 @@ final class MetisBot_AI_Webhook_Store
         $lock_until = gmdate('Y-m-d H:i:s', time() + 60);
 
         // Recover rows left in processing after a crashed worker. Terminal failed rows remain visible until a newer object event replaces them.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue recovery must inspect live locks.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Queue recovery must inspect live locks.
         $recovered = $wpdb->query($wpdb->prepare(
             "UPDATE %i SET status='pending', locked_until_gmt=NULL, updated_at_gmt=%s WHERE status='processing' AND locked_until_gmt IS NOT NULL AND locked_until_gmt < %s",
             $table,
@@ -906,8 +908,8 @@ final class MetisBot_AI_Webhook_Store
             MetisBot_AI_Runtime_Diagnostics::increment('recovered_processing', (int) $recovered);
         }
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Worker must claim current pending queue rows.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Worker must claim current pending queue rows.
         $rows = $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT * FROM %i
@@ -943,6 +945,7 @@ final class MetisBot_AI_Webhook_Store
                 continue;
             }
             self::clear_db_error();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
             $updated = $wpdb->update(
                 $table,
                 array(
@@ -1078,8 +1081,8 @@ final class MetisBot_AI_Webhook_Store
         global $wpdb;
         $table = self::queue_table();
         $now = gmdate('Y-m-d H:i:s');
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
         $updated = $wpdb->update(
             $table,
             array(
@@ -1139,8 +1142,8 @@ final class MetisBot_AI_Webhook_Store
         $available = gmdate('Y-m-d H:i:s', time() + $delay);
         $now = gmdate('Y-m-d H:i:s');
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
         $updated = $wpdb->update(
             $table,
             array(
@@ -1256,8 +1259,8 @@ final class MetisBot_AI_Webhook_Store
         $now = gmdate('Y-m-d H:i:s');
         $attempts_before = max(0, absint($attempt) - 1);
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
         $updated = $wpdb->update(
             $table,
             array(
@@ -1360,6 +1363,7 @@ final class MetisBot_AI_Webhook_Store
         $kept = array();
         foreach ($parked as $entry) {
             self::clear_db_error();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
             $updated = $wpdb->update(
                 $table,
                 array('status' => 'pending', 'attempts' => 0, 'available_at_gmt' => $now, 'locked_until_gmt' => null, 'updated_at_gmt' => $now),
@@ -1560,15 +1564,15 @@ final class MetisBot_AI_Webhook_Store
         $cutoff = gmdate('Y-m-d H:i:s', time() - ($days * DAY_IN_SECONDS));
         $limit = self::get_int_option('webhook_cleanup_batch_size', 1000, 100, 5000);
 
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched deletion from the plugin-owned log table must affect current rows immediately.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched deletion from the plugin-owned log table must affect current rows immediately.
         $deleted_logs = $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE created_at_gmt < %s LIMIT %d', $logs, $cutoff, $limit));
         if ($deleted_logs === false || self::db_error_present()) {
             self::record_db_failure('cleanup-logs');
             return array('success' => false, 'status' => 'db-error', 'deletedLogs' => 0, 'deletedQueue' => 0, 'retentionDays' => $days);
         }
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched deletion from the plugin-owned queue table must affect current rows immediately.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Batched deletion from the plugin-owned queue table must affect current rows immediately.
         $deleted_queue = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE status = 'sent' AND updated_at_gmt < %s LIMIT %d", $queue, $cutoff, $limit));
         if ($deleted_queue === false || self::db_error_present()) {
             self::record_db_failure('cleanup-queue');
@@ -1638,18 +1642,21 @@ final class MetisBot_AI_Webhook_Store
         $due = absint($due_raw);
 
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $oldest_pending_raw = $wpdb->get_var($wpdb->prepare("SELECT MIN(created_at_gmt) FROM %i WHERE status='pending'", $table));
         if (self::db_error_present()) {
             self::record_db_failure('status-oldest-pending');
             $oldest_pending_raw = null;
         }
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $last_sent_raw = $wpdb->get_var($wpdb->prepare("SELECT MAX(sent_at_gmt) FROM %i WHERE status='sent'", $table));
         if (self::db_error_present()) {
             self::record_db_failure('status-last-sent');
             $last_sent_raw = null;
         }
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $last_failed_raw = $wpdb->get_var($wpdb->prepare("SELECT MAX(updated_at_gmt) FROM %i WHERE status='failed'", $table));
         if (self::db_error_present()) {
             self::record_db_failure('status-last-failed');
@@ -1663,6 +1670,7 @@ final class MetisBot_AI_Webhook_Store
         $last_result = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_RESULT_KEY, array());
 
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $state_counts_raw = $wpdb->get_results($wpdb->prepare('SELECT status, COUNT(*) AS c FROM %i GROUP BY status', self::sync_table()), ARRAY_A);
         if ($state_counts_raw === false || self::db_error_present() || !is_array($state_counts_raw)) {
             self::record_db_failure('status-sync-counts');
@@ -1722,6 +1730,7 @@ final class MetisBot_AI_Webhook_Store
         $table = self::queue_table();
         $now = gmdate('Y-m-d H:i:s');
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $row = $wpdb->get_row($wpdb->prepare("SELECT id,event_cursor,dedupe_key,event_name,object_id,attempts,last_error FROM %i WHERE id=%d AND status='failed' LIMIT 1", $table, $queue_id), ARRAY_A);
         if (self::db_error_present()) {
             self::record_db_failure('manual-retry-read');
@@ -1741,6 +1750,7 @@ final class MetisBot_AI_Webhook_Store
         }
 
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $updated = $wpdb->update(
             $table,
             array('status' => 'pending', 'attempts' => 0, 'available_at_gmt' => $now, 'locked_until_gmt' => null, 'last_error' => null, 'updated_at_gmt' => $now),
@@ -1777,6 +1787,7 @@ final class MetisBot_AI_Webhook_Store
 
         $limit = self::get_int_option('webhook_cleanup_batch_size', 1000, 100, 5000);
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $failed_rows = $wpdb->get_results($wpdb->prepare("SELECT id,event_cursor,dedupe_key,event_name,object_id,attempts FROM %i WHERE status='failed' ORDER BY event_cursor ASC LIMIT %d", $table, $limit), ARRAY_A);
         if ($failed_rows === false || self::db_error_present() || !is_array($failed_rows)) {
             self::record_db_failure('manual-retry-all-read');
@@ -1798,6 +1809,7 @@ final class MetisBot_AI_Webhook_Store
                 continue;
             }
             self::clear_db_error();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
             $updated = $wpdb->update(
                 $table,
                 array('status' => 'pending', 'attempts' => 0, 'available_at_gmt' => $now, 'locked_until_gmt' => null, 'last_error' => null, 'updated_at_gmt' => $now),
@@ -1839,11 +1851,14 @@ final class MetisBot_AI_Webhook_Store
         $status = is_scalar($status) ? (string) $status : '';
         self::clear_db_error();
         if ($status === 'active') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
             $rows = $wpdb->get_results($wpdb->prepare("SELECT id,event_cursor,dedupe_key,event_name,object_type,object_id,status,attempts,available_at_gmt,last_error,created_at_gmt,updated_at_gmt,sent_at_gmt FROM %i WHERE status IN ('pending','processing','failed') ORDER BY updated_at_gmt DESC LIMIT %d", self::queue_table(), $limit), ARRAY_A);
         } elseif ($status !== '') {
             $status = sanitize_key($status);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
             $rows = $wpdb->get_results($wpdb->prepare('SELECT id,event_cursor,dedupe_key,event_name,object_type,object_id,status,attempts,available_at_gmt,last_error,created_at_gmt,updated_at_gmt,sent_at_gmt FROM %i WHERE status = %s ORDER BY updated_at_gmt DESC LIMIT %d', self::queue_table(), $status, $limit), ARRAY_A);
         } else {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
             $rows = $wpdb->get_results($wpdb->prepare('SELECT id,event_cursor,dedupe_key,event_name,object_type,object_id,status,attempts,available_at_gmt,last_error,created_at_gmt,updated_at_gmt,sent_at_gmt FROM %i ORDER BY updated_at_gmt DESC LIMIT %d', self::queue_table(), $limit), ARRAY_A);
         }
         if ($rows === false || self::db_error_present() || !is_array($rows)) {
@@ -1919,6 +1934,7 @@ final class MetisBot_AI_Webhook_Store
         global $wpdb;
         $limit = is_scalar($limit) ? max(1, min(200, absint($limit))) : 50;
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT object_key,object_type,object_id,subtype,last_cursor,last_event_name,status,last_checksum,queued_at_gmt,sent_at_gmt,failed_at_gmt,updated_at_gmt,last_error FROM %i WHERE status <> 'synced' ORDER BY updated_at_gmt DESC LIMIT %d", self::sync_table(), $limit), ARRAY_A);
         if ($rows === false || self::db_error_present() || !is_array($rows)) {
             self::record_db_failure('unsynced-list-read');
@@ -1936,6 +1952,7 @@ final class MetisBot_AI_Webhook_Store
                     $args = array_values($post_types); $args[] = $remaining;
                     self::clear_db_error();
                     // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
                     $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
                     // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                     if ($never === false || self::db_error_present() || !is_array($never)) {
@@ -1972,6 +1989,7 @@ final class MetisBot_AI_Webhook_Store
                     $args[] = $remaining;
                     self::clear_db_error();
                     // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
                     $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
                     // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                     if ($never === false || self::db_error_present() || !is_array($never)) {
@@ -1996,6 +2014,7 @@ final class MetisBot_AI_Webhook_Store
                 $args = array_merge($post_types, $post_statuses, array($remaining));
                 self::clear_db_error();
                 // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
                 $never = $wpdb->get_results($wpdb->prepare($sql, $args), ARRAY_A);
                 // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
                 if ($never === false || self::db_error_present() || !is_array($never)) {
@@ -2045,6 +2064,7 @@ final class MetisBot_AI_Webhook_Store
         $sql = "INSERT INTO {$table} (object_key,object_type,object_id,subtype,last_cursor,last_event_name,status,last_checksum,queued_at_gmt,sent_at_gmt,failed_at_gmt,updated_at_gmt,last_error) VALUES (%s,%s,%d,%s,%d,%s,%s,%s,NULLIF(%s,''),NULLIF(%s,''),NULLIF(%s,''),%s,%s) ON DUPLICATE KEY UPDATE object_type=VALUES(object_type),object_id=VALUES(object_id),subtype=VALUES(subtype),last_cursor=VALUES(last_cursor),last_event_name=VALUES(last_event_name),status=VALUES(status),last_checksum=VALUES(last_checksum),queued_at_gmt=VALUES(queued_at_gmt),sent_at_gmt=VALUES(sent_at_gmt),failed_at_gmt=VALUES(failed_at_gmt),updated_at_gmt=VALUES(updated_at_gmt),last_error=VALUES(last_error)";
         self::clear_db_error();
         // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- SQL template uses plugin/core table names from $wpdb and only %s/%d placeholders; every value is bound by $wpdb->prepare().
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $result = $wpdb->query($wpdb->prepare($sql, $object_key, $object_type, absint($object_id), $subtype, absint($cursor), self::sanitize_event_name($event_name), $status, $checksum, $queued, $sent, $failed, $now, $error));
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
         if ($result === false || self::db_error_present()) {
@@ -2063,6 +2083,7 @@ final class MetisBot_AI_Webhook_Store
         if ($status === 'synced') { $data['sent_at_gmt'] = $now; $data['failed_at_gmt'] = null; }
         if (in_array($status, array('failed','dropped'), true)) { $data['failed_at_gmt'] = $now; }
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $result = $wpdb->update(self::sync_table(), $data, array('object_key' => $object_key, 'last_cursor' => absint($cursor)));
         if ($result === false || self::db_error_present()) {
             self::record_db_failure('sync-update');
@@ -2082,6 +2103,7 @@ final class MetisBot_AI_Webhook_Store
     {
         global $wpdb;
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue/sync table; queue state must be read and written live, never from the object cache.
         $value = $wpdb->get_var($wpdb->prepare('SELECT dedupe_key FROM %i WHERE id=%d AND event_cursor=%d LIMIT 1', self::queue_table(), absint($queue_id), absint($cursor)));
         if (self::db_error_present()) {
             self::record_db_failure('dedupe-read');
@@ -2189,8 +2211,8 @@ final class MetisBot_AI_Webhook_Store
     {
         if (self::maybe_install() === false) { return false; }
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated log writes are append-only operational records and must be persisted immediately.
         self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated log writes are append-only operational records and must be persisted immediately.
         $inserted = $wpdb->insert(
             self::log_table(),
             array(

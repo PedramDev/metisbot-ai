@@ -152,7 +152,19 @@ final class MetisBot_AI_Storage
         if (self::$installed_in_request) {
             return true;
         }
-        $version = self::get_config(self::CONFIG_SCHEMA_KEY, '');
+        // On a fresh site the config table does not exist yet. Read the schema version with wpdb error output
+        // suppressed, so activation neither prints nor logs "Table ... doesn't exist" (WP_DEBUG). wpdb still sets
+        // last_error, so a failed read falls through to install(), whose own errors are reported as usual.
+        global $wpdb;
+        $can_suppress = is_object($wpdb) && method_exists($wpdb, 'suppress_errors');
+        $previous_suppress = $can_suppress ? $wpdb->suppress_errors(true) : false;
+        try {
+            $version = self::get_config(self::CONFIG_SCHEMA_KEY, '');
+        } finally {
+            if ($can_suppress) {
+                $wpdb->suppress_errors($previous_suppress);
+            }
+        }
         if (is_scalar($version) && trim((string) $version) === self::SCHEMA_VERSION) {
             self::$installed_in_request = true;
             return true;
