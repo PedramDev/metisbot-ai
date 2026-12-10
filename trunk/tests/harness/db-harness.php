@@ -2,6 +2,10 @@
 final class MetisBot_Test_Wpdb {
     public $prefix='wp_'; public $options='wp_options'; public $posts='wp_posts'; public $terms='wp_terms'; public $term_taxonomy='wp_term_taxonomy'; public $insert_id=0; public $last_error='';
     public $queue=array(); public $sync=array(); public $logs=array(); public $config=array(); public $runtime=array(); public $locks=array(); public $counters=array(); public $existingTables=array(); public $legacyQueue=array(); public $legacySync=array(); public $legacyLogs=array(); public $sql=array(); public $tableDrops=array(); private $nextId=1; private $sqlOptions=array(); private $lastInsertId=0;
+    // wpdb::suppress_errors() emulation. failMissingConfigTable makes reads of an absent wp_metis_config table fail like
+    // MySQL does on a fresh site; unsuppressedErrors records the ones real wpdb would have printed/logged (#23).
+    public $suppressErrors=false; public $suppressCalls=array(); public $failMissingConfigTable=false; public $unsuppressedErrors=array();
+    public function suppress_errors($suppress=true){$was=$this->suppressErrors;$this->suppressErrors=(bool)$suppress;$this->suppressCalls[]=(bool)$suppress;return $was;}
     public function get_charset_collate(){return '';}
     public function esc_like($v){return addcslashes((string)$v,'_%\\');}
     public function prepare($query,...$args){return array('__prepared'=>true,'query'=>$query,'args'=>$args);}
@@ -65,7 +69,7 @@ final class MetisBot_Test_Wpdb {
         if(strpos($q,'SELECT COUNT(*) FROM %i WHERE lock_key = %s AND token = %s AND expires_at >= %d')!==false){$key=(string)($a[1]??'');$token=(string)($a[2]??'');return (isset($this->locks[$key])&&$this->locks[$key]['token']===$token&&(int)$this->locks[$key]['expires_at']>=(int)($a[3]??0))?'1':'0';}
         if(trim($q)==='SELECT LAST_INSERT_ID()'){return $this->lastInsertId;}
         if(strpos($q,'SHOW TABLES LIKE %s')!==false){$table=(string)($a[0]??'');return !empty($this->existingTables[$table])?$table:null;}
-        if(strpos($q,'SELECT %i FROM %i WHERE %i = %s LIMIT 1')!==false){$column=(string)($a[0]??'');$table=(string)($a[1]??'');$key=(string)($a[3]??'');if(strpos($table,'metis_config')!==false)return $this->config[$key]??null;if(strpos($table,'metis_runtime_state')!==false)return isset($this->runtime[$key])?$this->runtime[$key]['state_value']:null;return null;}
+        if(strpos($q,'SELECT %i FROM %i WHERE %i = %s LIMIT 1')!==false){$column=(string)($a[0]??'');$table=(string)($a[1]??'');$key=(string)($a[3]??'');if($this->failMissingConfigTable&&strpos($table,'metis_config')!==false&&empty($this->existingTables[$table])){$this->last_error="Table '".$table."' doesn't exist";if(!$this->suppressErrors)$this->unsuppressedErrors[]=$this->last_error;return null;}if(strpos($table,'metis_config')!==false)return $this->config[$key]??null;if(strpos($table,'metis_runtime_state')!==false)return isset($this->runtime[$key])?$this->runtime[$key]['state_value']:null;return null;}
         if(strpos($q,'SELECT counter_value FROM %i WHERE counter_key = %s LIMIT 1')!==false){$key=(string)($a[1]??'');return array_key_exists($key,$this->counters)?$this->counters[$key]:null;}
         if(strpos($q,'SELECT option_value FROM %i WHERE option_name = %s')!==false){return $this->sqlOptions[$a[1]??'']??null;}
         if(strpos($q,'SELECT status FROM %i WHERE id=%d AND event_cursor=%d')!==false){$id=(int)($a[1]??0);$c=(int)($a[2]??0);foreach($this->queue as $r)if((int)$r['id']===$id&&(int)$r['event_cursor']===$c)return $r['status'];return null;}

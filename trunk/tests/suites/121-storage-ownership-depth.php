@@ -84,4 +84,25 @@ test_case('maybe install is idempotent at current schema and self runner state u
     assert_same(123,MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SELF_RUNNER_LAST_KICK_KEY));
 });
 
+test_case('fresh-site schema probe suppresses the missing-table wpdb error, restores the previous mode and installs (#23)',function(){
+    sod_reset();
+    global $wpdb;
+    sod_set_static('MetisBot_AI_Storage','installed_in_request',false);
+    $wpdb->config=array();
+    unset($wpdb->existingTables[MetisBot_AI_Storage::config_table()]);
+    $wpdb->failMissingConfigTable=true;
+    $wpdb->suppressCalls=array();
+    assert_true(MetisBot_AI_Storage::maybe_install());
+    assert_same(array(),$wpdb->unsuppressedErrors);
+    assert_same(true,$wpdb->suppressCalls[0]);
+    assert_same(false,$wpdb->suppressCalls[count($wpdb->suppressCalls)-1]);
+    assert_false($wpdb->suppressErrors);
+    assert_same(MetisBot_AI_Storage::SCHEMA_VERSION,MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONFIG_SCHEMA_KEY,''));
+    // A caller that had already suppressed errors keeps its mode.
+    sod_set_static('MetisBot_AI_Storage','installed_in_request',false);
+    $wpdb->suppress_errors(true);
+    assert_true(MetisBot_AI_Storage::maybe_install());
+    assert_true($wpdb->suppressErrors);
+});
+
 exit(run_registered_tests());

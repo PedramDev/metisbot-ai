@@ -1,0 +1,201 @@
+MetisBot AI Connector - complete changelog
+
+= 2.3.1 =
+* WordPress.org readiness: readme rewritten for the plugin directory (external services, data sent, tested with WordPress 7.2); the full history moved to this file.
+* Fresh install: activation no longer prints or logs a "table doesn't exist" database error while it creates the plugin tables.
+* Plugin Check: database calls on the plugin's own tables carry their review notes on the right lines. No behaviour change.
+
+= 2.3.0 =
+* Connection security: requests to MetisBot (health reports, logs and webhooks) are signed with connector protocol 2: keys derived from the connection token (HKDF) and a one-time nonce per request, so a captured request cannot be replayed. The previous signature is sent as well until MetisBot confirms protocol 2, so the plugin keeps working with an older MetisBot server.
+* WooCommerce: variation and attribute options are sent with their slugs as well as their names, so «Add to cart» in the MetisBot chat picks the right variation when attribute terms have Persian or other non-Latin names.
+* WooCommerce: catalog visibility and backorders are sent for every product, the published children of a grouped product (at most 50), and the link and button text of an external product.
+* Content sync: <style>, <script> and similar code, HTML comments and media embeds are no longer learned as text. Page-builder template types (Elementor library, block templates and similar layouts) and the WooCommerce shop, cart, checkout and account pages are not sent; ones an earlier version sent are removed by the next full synchronization. Sites can adjust the list with the metisbot_ai_syncable_post_types filter.
+* While MetisBot cannot be reached, queued changes wait without using up their attempts, only one test delivery is made when the pause is over, and changes that failed during the outage are queued again automatically after a delivery succeeds, so «Retry all failed» is no longer needed.
+* Synchronization keeps running when the automatic health report cannot get through. On stores with Action Scheduler (for example on Hostinger) the report could not be scheduled at all, so the plan information ran out about 30 minutes after setup and product and content changes stopped silently. The report is now built and sent by its own WordPress cron event, every accepted delivery also renews the plan information, and changes made while it is out of date are still queued (for up to 7 days; after a longer break a full synchronization runs when MetisBot answers again).
+* A job that Action Scheduler refuses is scheduled with WP-Cron instead of being lost.
+* Diagnostics: «Automatic health reports» now shows when the last automatic report actually reached MetisBot, instead of only checking that a scheduler exists.
+* Product text sent to MetisBot (descriptions, short descriptions, names, attributes, categories, tags, image texts, variations, grouped products, the external-product button and order items) no longer contains the code inside <script>, <style>, <noscript> and similar tags, so it cannot appear in chat answers.
+* Titles and names are sent as plain text: post and page titles, category and tag names, product names, attribute names and options, and image texts. HTML entities such as &#8217; are decoded and tags are removed, so the knowledge page and chat answers show «Can't», not «Can&#8217;t».
+* A post published together with its page-builder data in one request (REST API, importers, Elementor template imports, WP-CLI) is no longer learned without its text. Each post published in a request is built again when the request ends, after WordPress has saved its meta, and is queued again only if its text changed.
+
+= 2.2.0 =
+* Order status: the order card shows the Iran Post parcel code from Persian WooCommerce Shipping / Tapin (post_barcode) first, then the newest WooCommerce Shipment Tracking / Advanced Shipment Tracking entry, then the plain tracking fields. The carrier is sent too, so MetisBot can link an Iran Post code to tracking.post.ir.
+* Order status: the expected delivery day is sent when a delivery-date plugin stores one on the order (Order Delivery Date Lite/Pro, Iconic Delivery Slots, Orderable, Coderockz Delivery & Pickup). Other sites can give it with the metisbot_ai_order_estimated_delivery filter (Y-m-d or a timestamp). No personal data is added.
+* Complementary products: a product's WooCommerce cross-sells are now sent on WooCommerce Basic too (not only Pro), so the MetisBot chat can offer «often bought with this» after a visitor adds a product to the cart. A cross-sell change without Pro is sent as a product update. Related products and up-sells stay WooCommerce Pro.
+
+= 2.1.3 =
+* Order lookup: phone numbers are compared as national numbers. Persian and Arabic digits, spaces, dashes, a leading 00 and the leading zero are ignored, and a number matches with or without its country code (09123456789, +98 912 345 6789, 0098…, 98…), for Iranian and foreign numbers alike. The matched part must have at least 8 digits; there are still no partial or last-digits matches. Email and order-key checks are unchanged.
+
+= 2.1.2 =
+* Widget: the MetisBot loader tag now carries this store's WooCommerce Store API, cart and checkout addresses, so the chat's «Add to cart» can add a product straight to the visitor's cart. Only when WooCommerce is active; public URLs only, no keys.
+
+= 2.1.1 =
+* Order lookup: a mobile number now matches with or without the country code or leading zero (09121234567, +98 912 123 4567, 00989121234567), and Persian or Arabic digits count as digits. Used by MetisBot's order status in chat.
+
+= 2.1.0 =
+* WooCommerce: a variable product is sent with all its variations (price, sale price, stock, SKU, image and attribute values of each), so the MetisBot product catalog gets the whole product in one update. A variation change or deletion sends its parent product.
+* WooCommerce: attributes say whether they are used for variations and whether they are visible; products say whether stock is managed.
+* Variations and attributes no longer need the WooCommerce Pro plan; only related products do.
+
+= 2.0.0 =
+* Connection: pairing and signed requests follow the current MetisBot platform contract (pairing exchange, connector token, integration id header). Earlier versions can no longer pair.
+* Fixed: on MySQL/MariaDB, logs, the initial synchronization and diagnostics were never saved, and queued updates were claimed but never sent.
+* Content: pages and posts without categories are learned; password-protected posts are never sent and are removed when protected; block markup and shortcode tags are removed; Elementor pages are read from their builder data.
+* Platform plan or subscription answers are shown as plan limits, not as authentication failures; a retried update is recognised as a duplicate.
+* Clear pairing messages: pairing closed, wrong or used code, assistant not ready, too many attempts.
+* Removed the manual connection key and the "regenerate token" switch: the platform issues the token at pairing.
+* Removed cron-runner.php; PHP-only hosting panels can run WordPress core's wp-cron.php.
+* Admin interface in eight languages: English, Persian, Arabic, German, French, Spanish, Dutch and Turkish.
+
+= 1.9.8 =
+* Fixed free-form log/diagnostic credential redaction so key/value forms such as token=..., api_key:..., password=..., secret=..., and authorization=... cannot survive sanitization.
+* Removed durable database logging for unauthenticated REST token failures to prevent public request probing from becoming database write amplification; invalid credentials still fail closed with HTTP 401.
+* Added deterministic regression coverage for free-form credential redaction and zero-write invalid-auth rejection.
+
+= 1.9.7 =
+* Moved all MetisBot-owned durable writes from wp_options/transients into site-prefixed metis_* tables for configuration, runtime state, locks, counters, queue, logs, and synchronization state.
+* Added idempotent legacy migration guarded by legacy MetisBot table presence so stale wp_options data cannot resurrect after uninstall and fresh reinstall.
+* Added WP Rocket nowprocket exclusion and best-effort page-cache invalidation for WP Rocket, LiteSpeed Cache, W3 Total Cache, and WP Super Cache when widget-rendering settings change.
+* Documented the public/non-privileged widget key boundary and CSP/frame requirements for the remote chat iframe.
+* Made settings, pairing credentials, platform capability/policy refresh, activation checkpoints, schema stamps, and control-plane option writes fail closed with durable read-back verification.
+* Made Initial Sync resumable across scheduler loss, checkpoint write failure, completion-metadata failure, and process re-entry without duplicate continuation events.
+* Added durable taxonomy fanout checkpoints with pagination recovery, scheduler-loss repair, corruption filtering, delete cleanup, and idempotent completion semantics.
+* Queue scheduling now verifies Action Scheduler/WP-Cron persistence so enqueue and retry paths cannot report phantom queued/rescheduled work.
+* Pairing no longer commits new credentials if transport circuit state cannot be durably reset; configuration and synchronization remain uncommitted.
+* Added explicit admin failure notices for settings persistence, synchronization scheduling, required configuration persistence, and failed diagnostic-log deletion.
+* Local log, worker-result, runtime diagnostics, circuit breaker, self-runner throttle, and legacy option-cleanup persistence failures are now observable instead of silently disappearing.
+* Expanded deterministic regression coverage for durable configuration, scheduler recovery, Initial Sync, taxonomy fanout, control-plane persistence, observability persistence, and delete-option failure injection.
+
+= 1.9.5 =
+* Fail closed when webhook queue DB reads, claim writes, delivery commits, or cursor allocation fail instead of reporting empty/completed state.
+* Prevent stale connection-local LAST_INSERT_ID values from being reused as event cursors after a failed atomic increment.
+* Fail closed on durable sync-state upsert/transition DB errors so queue delivery state cannot silently outrun sync-state observability.
+* Added deterministic DB I/O fault-injection state-machine coverage for cursor, claim, sync-state, delivery-commit, retry-commit, and retry reconciliation read failures.
+* Quarantine queue rows when durable sync-state ownership cannot be created or transitioned; manual retries compensate back to failed rather than exposing orphan pending work.
+* Bulk retry and cleanup now distinguish database errors from empty/successful work, and admin bulk retry surfaces persistence failures explicitly.
+* Worker lock acquire/renew/release database failures are explicit `db-error` results rather than ordinary lock contention or successful completion.
+* Runtime status now exposes database health instead of rendering DB read failures as an empty healthy queue.
+* Corrupt authoritative queue metadata is quarantined before HTTP egress, and a still-identifiable sync-state owner is closed as failed instead of being stranded in `sending`.
+
+= 1.9.4 =
+* Expanded regression coverage and hardened remote payload, admin input, diagnostic redaction, and log secret boundaries.
+* Hardened persisted capability/policy leases, upgrade checkpoints, REST date parsing, cron re-entry, WordPress/WooCommerce legacy payload boundaries, order customer proof, and hook-order contracts.
+* Added no-store operational REST responses, bounded DLQ batch retry, Store/Connector entitlement-policy parity, Unicode/HMAC round-trip coverage, and real multi-process retry race tests.
+
+= 1.9.3 =
+* Added Runtime/File/Database version visibility and SHA-256 package-file integrity verification using a release manifest.
+* The Persian manager UI now reports a simple re-upload/reinstall instruction when versions or packaged files do not match.
+* Added build-integrity health/diagnostic data, database version checkpointing after the local schema is ready, and extensive regression tests for version/file mismatch scenarios.
+* Expanded the regression program with JavaScript behavior tests, source/security invariants, coverage inventory, and package-manifest verification.
+
+= 1.9.2 =
+* Added comprehensive WordPress, WooCommerce, REST, queue, security, and real multi-process concurrency regression tests.
+* Fixed webhook event cursor allocation race by using connection-local LAST_INSERT_ID(expr) semantics.
+
+= 1.9.1 =
+* Added a standalone CLI regression suite for the 1.9.x operational contracts, including platform-origin enforcement, circuit breaking, DLQ retry invariants, diagnostics bounds, and Persian admin coverage.
+* Fixed runtime diagnostics so every transport operation contributes to 24-hour aggregate counters while only the 20 most recent latency samples are retained.
+* Added a PowerShell 7 test runner for deterministic local validation without requiring a live WordPress or Production MetisBot environment.
+
+= 1.9.0 =
+* Split the built-in administration language catalog from the runtime connector class to keep future Persian UI work isolated from delivery logic.
+* Added failed-delivery (DLQ-style) management with safe per-item and bulk manual retry on the existing queue rows.
+* Added a lightweight circuit breaker for transient MetisBot transport failures with exponential cooldown, single half-open probes, and no tripping on 401/403 authentication failures.
+* Added bounded 24-hour runtime diagnostics for worker runs, successful/terminal deliveries, interrupted-job recovery, manual retries, and platform request latency.
+* Added evidence-based connection/authentication status and a simplified operational dashboard with actionable warnings.
+* Locked every paired remote endpoint to HTTPS on the exact metisbot.ir host and removed editable delivery/log endpoint fields from the manager UI.
+* Removed the legacy server_url option from the active connector contract; old saved values are discarded during activation/read.
+* Moved platform transport, circuit breaking, and runtime diagnostics into small focused classes without rewriting the existing queue/runtime foundation.
+
+= 1.8.3 =
+* Fixed the MetisBot platform address to https://metisbot.ir and removed the editable server-address fields from Connection and Chat settings.
+* Prevented pairing responses, old saved options, or manager form submissions from redirecting the connector to a different platform address.
+* Made Persian WordPress administration authoritative for the plugin UI and replaced manager-facing English/technical jargon with clearer Persian wording.
+* Simplified Persian primary navigation by keeping scheduling/language internals out of the store-manager path.
+* Persian administration timestamps render as Jalali dates in Asia/Tehran time (presentation only; runtime data stays UTC).
+* Localized queue status, event fallbacks, log levels, diagnostic messages, and unknown technical messages shown to Persian managers.
+
+= 1.8.2 =
+* Kept the chat widget fully available on WordPress-only websites.
+* Hid WooCommerce-only controls when WooCommerce is not active.
+* Improved built-in translation fallback and administrator guidance.
+* Added a resilient copy-to-clipboard fallback for older browsers.
+
+= 1.8.1 =
+* Kept the public chatbot loader and shortcode fully independent from WooCommerce.
+* Registered product, variation, product-meta, and WooCommerce permalink listeners only when WooCommerce is actually active.
+* Added runtime guards so direct or stale product callbacks stop safely when WooCommerce is unavailable.
+* Prevented WooCommerce synchronization from becoming effective solely from plan and panel settings on a WordPress-only site.
+
+= 1.8.0 =
+* Added a store-manager dashboard with connection, plan, pending queue, unsynchronized-item, and last-contact summaries.
+* Rebuilt the admin layout with responsive cards, clearer hierarchy, RTL support, mobile layouts, and accessible status badges.
+* Added exact four-stage feature explanations: purchased plan, MetisBot panel policy, local WordPress selection, and secure delivery readiness.
+* Renamed technical controls so WooCommerce and automatic data synchronization switches match their real backend behavior.
+* Moved tokens, endpoints, raw policy JSON, queue internals, and cron details into protected advanced or diagnostic sections.
+* Added human-readable product, post, taxonomy, event, and queue status labels while retaining technical IDs for support.
+* Added manager-facing help on pairing, content selection, queue replacement, retries, widget loading, and diagnostics.
+* Loaded the standard WordPress text domain and regenerated complete Persian and French PO/MO files while preserving the manual language selector.
+* Added confirmation before integration-token regeneration and copy controls for technical connection values.
+* Corrected the English WordPress tab label and translated health, log, status, and event output shown in the administration UI.
+
+= 1.7.0 =
+* Added authoritative connector panel policy in addition to price-plan entitlement and local WordPress settings.
+* Added separate product create, update, price, stock, URL, variation, taxonomy, relation, and delete gates.
+* Added WordPress and WooCommerce taxonomy create/update/delete webhooks with bounded affected-object fan-out.
+* Added object-level latest-wins queue replacement for products, variations, WordPress content, and taxonomy terms.
+* Made queue replacement atomic across concurrent WordPress requests and kept terminal failures out of automatic retry loops until a newer object state arrives.
+* Compacted worker and health snapshots to prevent recursive queue-status growth while preserving central diagnostics.
+* Added persistent synchronization-state tracking and lists for queued, sending, failed, dropped, accepted, and never-queued objects.
+* Added resumable initial taxonomy synchronization.
+* Added stable URL-change handling without using permalinks as object identity.
+* Added platform-side object cursor checks and distributed locks so stale Hangfire jobs cannot overwrite newer product or content state.
+
+= 1.6.0 =
+* Added authoritative price-plan capabilities for WordPress content, WooCommerce Basic, WooCommerce Pro, and order tracking.
+* Added plan-gated synchronization of published posts, pages, and public custom post types.
+* Added resumable initial synchronization for WordPress content and WooCommerce products in bounded batches.
+* Added fail-closed capability leases refreshed through pairing and health responses.
+* Added token-based worker and initial-sync locks.
+* Added platform drop handling for revoked or missing plan capabilities without retry storms.
+* Fixed dotted event names such as product.updated being altered during sanitization.
+
+= 1.5.2 =
+* Kept nonce verification and posted settings parsing in the same admin request handler for stricter static analysis.
+* Documented intentional no-cache behavior for real-time queue, webhook log, cleanup, and uninstall database operations.
+* Cleared the remaining WordPress Plugin Check warnings reported after version 1.5.1.
+
+= 1.5.1 =
+* Hardened admin actions with nonce-first request handling and field-level sanitization.
+* Reworked custom-table SQL to use identifier placeholders available in WordPress 6.2 and later.
+* Removed files not permitted in WordPress.org plugin packages.
+* Updated the CLI cron runner with direct-access protection and prefixed runtime variables.
+* Added explicit widget loader versioning and removed the inline script example from the settings source.
+
+= 1.5.0 =
+* Prepared plugin for WordPress.org submission.
+* Added French admin language support.
+* Updated manager-facing wording across the admin screens.
+* Added complete readme.txt sections, FAQ, privacy note, and compatibility information.
+* Added translation template and Persian/French translation files.
+
+= 1.4.10 =
+* Fixed missing cron callback methods.
+* Replaced custom recurring 300-second cron schedule with single-event self-rescheduling for stricter hosting environments.
+
+= 1.4.9 =
+* Fixed webhook table creation on MySQL/MariaDB by renaming the cursor column to event_cursor.
+* Fixed missing table installation callback.
+
+= 1.4.8 =
+* Hardened REST authentication by removing query-string tokens.
+* Made the webhook worker endpoint POST-only.
+* Made cron-runner.php CLI-only to prevent public web triggering.
+* Added WooCommerce compatibility headers and declared HPOS/custom order table compatibility.
+* Added directory-listing hardening files.
+
+= 1.4.6 =
+* Renamed visible plugin branding to MetisBot.
+* Added selectable webhook event subscriptions for created, updated, deleted, price, stock, variation, taxonomy and related-product changes.
+* Reports webhook subscriptions to the platform through health and webhook payloads.
+* Uses object-level dedupe so repeated queued changes for the same product are replaced before delivery.
