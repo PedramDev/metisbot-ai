@@ -1,5 +1,10 @@
 MetisBot AI Connector - complete changelog
 
+= 2.3.2 =
+* WooCommerce Basic: the Synchronization tab locked "Variation changes" behind WooCommerce Pro, so saving that tab on a Basic plan turned variation synchronization off. Variations and attributes are WooCommerce Basic on the MetisBot platform (only related, up-sell and cross-sell events need Pro), so the checkbox now follows the Basic plan and the MetisBot panel. Global attribute (pa_*) term changes are queued on Basic too. On update, a Basic site whose variation setting was stored as off by the old lock gets it back on once; a Pro site, or one whose MetisBot panel turns variations off, keeps its setting.
+* Synchronization queue: woocommerce.taxonomy.created/updated/deleted events show a readable label ("Product category, tag or attribute value changed" and similar) in all eight admin languages instead of the raw event name.
+* languages/: the .pot and the fa_IR/fr_FR .po/.mo files are regenerated from the admin string tables (tests/tools/generate-gettext.php) and a test keeps them in sync.
+
 = 2.3.1 =
 * WordPress.org readiness: readme rewritten for the plugin directory (external services, data sent, tested with WordPress 7.2); the full history moved to this file.
 * Fresh install: activation no longer prints or logs a "table doesn't exist" database error while it creates the plugin tables.

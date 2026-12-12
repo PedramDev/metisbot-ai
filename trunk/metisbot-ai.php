@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.1
+ * Version: 2.3.2
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.1');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.2');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.1';
+    const VERSION = '2.3.2';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -287,9 +287,34 @@ final class MetisBot_AI_Connector
         $db_version_raw = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, '');
         $db_version = is_scalar($db_version_raw) ? trim((string) $db_version_raw) : '';
         if ($db_version !== self::VERSION) {
+            if ($db_version !== '' && version_compare($db_version, '2.3.2', '<') && !$this->restore_basic_variation_event_option()) {
+                return false;
+            }
             return MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, self::VERSION);
         }
         return true;
+    }
+
+    /**
+     * 2.3.2: up to 2.3.1 the Synchronization tab locked "Variation changes" behind WooCommerce Pro, so saving that tab
+     * on a WooCommerce Basic plan stored the event as off although the site owner never had the choice. The platform
+     * syncs variations with WooCommerce Basic, so such a site gets the default (on) back once, when it updates.
+     * A site with WooCommerce Pro could choose, and a site whose MetisBot panel turns variations off keeps it off.
+     */
+    private function restore_basic_variation_event_option()
+    {
+        $options = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array());
+        if (!is_array($options) || !isset($options['webhook_event_variation_changed']) || $options['webhook_event_variation_changed'] !== '0') {
+            return true;
+        }
+        $capabilities = isset($options['capabilities']) && is_array($options['capabilities']) ? $options['capabilities'] : array();
+        $policy = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
+        if ((isset($capabilities['woocommerce_pro']) && $capabilities['woocommerce_pro'] === true)
+            || !isset($policy['variation_changed_enabled']) || $policy['variation_changed_enabled'] !== true) {
+            return true;
+        }
+        $options['webhook_event_variation_changed'] = '1';
+        return $this->persist_option_verified(self::OPTION_NAME, $options, false);
     }
 
     public static function activate()
@@ -1859,6 +1884,9 @@ final class MetisBot_AI_Connector
             'wordpress_taxonomy_created' => 'human_event_wordpress_taxonomy_created',
             'wordpress_taxonomy_updated' => 'human_event_wordpress_taxonomy_updated',
             'wordpress_taxonomy_deleted' => 'human_event_wordpress_taxonomy_deleted',
+            'woocommerce_taxonomy_created' => 'human_event_woocommerce_taxonomy_created',
+            'woocommerce_taxonomy_updated' => 'human_event_woocommerce_taxonomy_updated',
+            'woocommerce_taxonomy_deleted' => 'human_event_woocommerce_taxonomy_deleted',
         );
         if (isset($map[$normalized])) {
             return $this->t($map[$normalized]);
@@ -2485,10 +2513,12 @@ final class MetisBot_AI_Connector
                         array('webhook_event_price_changed','event_price_changed','price_changed_enabled',false),
                         array('webhook_event_stock_changed','event_stock_changed','stock_changed_enabled',false),
                         array('webhook_event_product_url_changed','event_product_url_changed','product_url_changed_enabled',false),
-                        array('webhook_event_variation_changed','event_variation_changed','variation_changed_enabled',true),
+                        array('webhook_event_variation_changed','event_variation_changed','variation_changed_enabled',false),
                         array('webhook_event_taxonomy_changed','event_taxonomy_changed','taxonomy_changed_enabled',false),
                         array('webhook_event_related_changed','event_related_changed','related_changed_enabled',true),
                     );
+                    // 2.3.2: only related, up-sell and cross-sell events need WooCommerce Pro (the platform's rule since
+                    // #1112 phase 2); variations and attributes are WooCommerce Basic.
                     foreach ($event_options as $event_option):
                         $allowed = ($event_option[3] ? $woo_pro_allowed : $woo_allowed) && $this->remote_policy_enabled($event_option[2], $options); ?>
                         <label class="mb-feature"><span class="mb-feature-title"><input type="checkbox" name="metisbot_ai[<?php echo esc_attr($event_option[0]); ?>]" value="1" <?php checked($options[$event_option[0]], '1'); ?> <?php disabled(!$allowed); ?> /> <?php echo esc_html($this->t($event_option[1])); ?></span><span class="mb-badge <?php echo $allowed ? 'mb-success' : 'mb-warning'; ?>"><?php echo esc_html($allowed ? $this->t('gate_allowed') : $this->t('gate_blocked')); ?></span></label>
@@ -4734,9 +4764,6 @@ final class MetisBot_AI_Connector
             if (!$this->is_webhook_subscription_enabled('taxonomy_changed')) {
                 return;
             }
-            if (strpos($taxonomy, 'pa_') === 0 && !$this->capability_enabled('woocommerce_pro')) {
-                return;
-            }
         } elseif (!$this->effective_wordpress_taxonomy_enabled() || !in_array($taxonomy, $this->get_syncable_wordpress_taxonomies(), true)) {
             return;
         }
@@ -4913,9 +4940,6 @@ final class MetisBot_AI_Connector
         if ($this->effective_woocommerce_enabled($options) && $this->is_webhook_subscription_enabled('taxonomy_changed')) {
             foreach (get_object_taxonomies('product', 'names') as $taxonomy) {
                 if (!$this->is_woocommerce_taxonomy($taxonomy) || !taxonomy_exists($taxonomy)) {
-                    continue;
-                }
-                if (strpos((string) $taxonomy, 'pa_') === 0 && !$this->capability_enabled('woocommerce_pro', $options)) {
                     continue;
                 }
                 $taxonomies[] = $taxonomy;

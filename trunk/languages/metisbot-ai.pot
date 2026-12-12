@@ -1,13 +1,17 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 1.8.2\n"
-"POT-Creation-Date: 2026-07-29 00:00+0000\n"
-"PO-Revision-Date: 2026-07-29 00:00+0000\n"
+"Project-Id-Version: MetisBot AI Connector 2.3.2\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
 msgid "%d of %d plan capabilities are available"
+msgstr ""
+
+msgid "%s failed item(s) were returned to the delivery queue."
+msgstr ""
+
+msgid "A compact view of connection, delivery queue, worker health and recent runtime behavior."
 msgstr ""
 
 msgid "A feature works only when the plan, MetisBot panel, and this WordPress site all allow it."
@@ -16,10 +20,16 @@ msgstr ""
 msgid "A newer change replaces an older waiting event for the same product, post, or taxonomy."
 msgstr ""
 
+msgid "A required configuration change could not be persisted."
+msgstr ""
+
 msgid "Accepted"
 msgstr ""
 
-msgid "Accepted means TopShippingAI received the request. Final AI processing can be reviewed in the MetisBot panel."
+msgid "Accepted means MetisBot received the request. Final AI processing can be reviewed in the MetisBot panel."
+msgstr ""
+
+msgid "Action required"
 msgstr ""
 
 msgid "Active"
@@ -46,6 +56,9 @@ msgstr ""
 msgid "Attempts"
 msgstr ""
 
+msgid "Authentication rejected"
+msgstr ""
+
 msgid "Auto based on WordPress locale"
 msgstr ""
 
@@ -53,6 +66,12 @@ msgid "Automatic data transfer"
 msgstr ""
 
 msgid "Automatic health reports"
+msgstr ""
+
+msgid "Average platform request"
+msgstr ""
+
+msgid "Background worker"
 msgstr ""
 
 msgid "Blocked"
@@ -97,16 +116,19 @@ msgstr ""
 msgid "Choose content"
 msgstr ""
 
-msgid "Choose which product information is available to MetisBot. Plan and panel restrictions cannot be bypassed here."
+msgid "Choose which WordPress content is sent to MetisBot. Only published public content is sent unless explicitly configured otherwise."
 msgstr ""
 
-msgid "Choose which WordPress content is sent to MetisBot. Only published public content is sent unless explicitly configured otherwise."
+msgid "Choose which product information is available to MetisBot. Plan and panel restrictions cannot be bypassed here."
 msgstr ""
 
 msgid "Clear logs"
 msgstr ""
 
 msgid "Compatibility risks"
+msgstr ""
+
+msgid "Configuration incomplete"
 msgstr ""
 
 msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
@@ -119,6 +141,9 @@ msgid "Connect your website, choose what may be synchronized, and monitor every 
 msgstr ""
 
 msgid "Connected"
+msgstr ""
+
+msgid "Connecting WordPress sites is not open on MetisBot right now. Please try again later."
 msgstr ""
 
 msgid "Connection"
@@ -142,12 +167,6 @@ msgstr ""
 msgid "Copy this value into the MetisBot panel when you create or edit the WordPress connection."
 msgstr ""
 
-msgid "cPanel / DirectAdmin when only PHP scripts are allowed"
-msgstr ""
-
-msgid "cPanel / DirectAdmin with URL commands allowed"
-msgstr ""
-
 msgid "Create a WordPress connection in the MetisBot panel and copy its pairing code."
 msgstr ""
 
@@ -166,7 +185,7 @@ msgstr ""
 msgid "Dashboard"
 msgstr ""
 
-msgid "days"
+msgid "Database version"
 msgstr ""
 
 msgid "Debug, info, and errors"
@@ -184,13 +203,16 @@ msgstr ""
 msgid "Details"
 msgstr ""
 
+msgid "Diagnostic Report"
+msgstr ""
+
 msgid "Diagnostic logs"
 msgstr ""
 
 msgid "Diagnostic logs cleared."
 msgstr ""
 
-msgid "Diagnostic Report"
+msgid "Diagnostic logs could not be cleared because the change was not persisted."
 msgstr ""
 
 msgid "Diagnostics"
@@ -205,13 +227,13 @@ msgstr ""
 msgid "Disabled on site"
 msgstr ""
 
+msgid "Do not load on My Account"
+msgstr ""
+
 msgid "Do not load on cart"
 msgstr ""
 
 msgid "Do not load on checkout"
-msgstr ""
-
-msgid "Do not load on My Account"
 msgstr ""
 
 msgid "Do not share the integration token. Regenerating it immediately invalidates the old token."
@@ -223,7 +245,19 @@ msgstr ""
 msgid "Downloads a support report. Private tokens and keys are removed."
 msgstr ""
 
+msgid "Each language is shown in its own script."
+msgstr ""
+
 msgid "Effective synchronization gate"
+msgstr ""
+
+msgid "Enable WooCommerce product synchronization"
+msgstr ""
+
+msgid "Enable WordPress category and taxonomy sync"
+msgstr ""
+
+msgid "Enable WordPress content sync"
 msgstr ""
 
 msgid "Enable automatic synchronization"
@@ -238,22 +272,10 @@ msgstr ""
 msgid "Enable widget"
 msgstr ""
 
-msgid "Enable WooCommerce product synchronization"
-msgstr ""
-
-msgid "Enable WordPress category and taxonomy sync"
-msgstr ""
-
-msgid "Enable WordPress content sync"
-msgstr ""
-
 msgid "Enabled"
 msgstr ""
 
 msgid "English"
-msgstr ""
-
-msgid "Enter the MetisBot platform address. Example: https://app.example.com"
 msgstr ""
 
 msgid "Enter the platform address and pairing code here. Plan permissions and secure endpoints are filled automatically."
@@ -277,10 +299,19 @@ msgstr ""
 msgid "Failed"
 msgstr ""
 
+msgid "Failed deliveries"
+msgstr ""
+
+msgid "File version"
+msgstr ""
+
 msgid "French"
 msgstr ""
 
 msgid "Global mode loads the widget on public pages except the exclusions below."
+msgstr ""
+
+msgid "HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff."
 msgstr ""
 
 msgid "Health"
@@ -301,9 +332,6 @@ msgstr ""
 msgid "How this section works"
 msgstr ""
 
-msgid "HTTP webhooks and remote logs are queued through Action Scheduler when available, with WP-Cron fallback and retry backoff."
-msgstr ""
-
 msgid "If the hosting panel asks only for a PHP script path and rejects commands, use this file path. This runner is CLI-only and returns 403 when requested over HTTP."
 msgstr ""
 
@@ -320,6 +348,9 @@ msgid "Info and errors"
 msgstr ""
 
 msgid "Initial synchronization"
+msgstr ""
+
+msgid "Initial synchronization could not be scheduled. Pending durable state will be retried."
 msgstr ""
 
 msgid "Initial synchronization was scheduled."
@@ -352,10 +383,19 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
+msgid "Last 24 hours"
+msgstr ""
+
 msgid "Last health report"
 msgstr ""
 
 msgid "Last platform contact"
+msgstr ""
+
+msgid "Last successful delivery"
+msgstr ""
+
+msgid "Last verification"
 msgstr ""
 
 msgid "Leave disabled unless the AI platform must index products that are not publicly published."
@@ -368,6 +408,9 @@ msgid "Load chatbot on the public website."
 msgstr ""
 
 msgid "Load mode"
+msgstr ""
+
+msgid "Local development address in use: %s. This site does not talk to metisbot.ir."
 msgstr ""
 
 msgid "Local logging"
@@ -385,6 +428,9 @@ msgstr ""
 msgid "Manage connection"
 msgstr ""
 
+msgid "Manual retries"
+msgstr ""
+
 msgid "Master switch for sending permitted WordPress and WooCommerce changes to MetisBot."
 msgstr ""
 
@@ -394,7 +440,16 @@ msgstr ""
 msgid "MetisBot"
 msgstr ""
 
+msgid "MetisBot answered without the connection details. Create a new pairing code and try again."
+msgstr ""
+
 msgid "MetisBot can check only products changed after a specific time when recovery is needed."
+msgstr ""
+
+msgid "MetisBot connection verification"
+msgstr ""
+
+msgid "MetisBot could not finish the pairing right now."
 msgstr ""
 
 msgid "MetisBot for WordPress"
@@ -403,7 +458,7 @@ msgstr ""
 msgid "MetisBot panel"
 msgstr ""
 
-msgid "MetisBot server URL"
+msgid "MetisBot rejected the connection key. Reconnect this site before retrying failed deliveries."
 msgstr ""
 
 msgid "MetisBot settings saved."
@@ -421,19 +476,28 @@ msgstr ""
 msgid "Needs attention"
 msgstr ""
 
+msgid "New WordPress content"
+msgstr ""
+
 msgid "New category or taxonomy"
 msgstr ""
 
 msgid "New product"
 msgstr ""
 
+msgid "New product category, tag or attribute value"
+msgstr ""
+
 msgid "New products"
 msgstr ""
 
-msgid "New WordPress content"
+msgid "Next"
 msgstr ""
 
-msgid "Next"
+msgid "Next, turn on \"Send WordPress content\" in the WordPress content tab and \"Automatic synchronization\" in the Synchronization tab."
+msgstr ""
+
+msgid "No automatic health report has reached MetisBot yet. Check that WP-Cron or a server cron runs on this site."
 msgstr ""
 
 msgid "No health check has been run in this session."
@@ -445,7 +509,13 @@ msgstr ""
 msgid "No matching items."
 msgstr ""
 
+msgid "No recent successful run"
+msgstr ""
+
 msgid "No successful contact yet"
+msgstr ""
+
+msgid "Normal"
 msgstr ""
 
 msgid "Not connected"
@@ -472,7 +542,13 @@ msgstr ""
 msgid "Not synchronized"
 msgstr ""
 
+msgid "Not verified yet"
+msgstr ""
+
 msgid "Object"
+msgstr ""
+
+msgid "Oldest waiting item"
 msgstr ""
 
 msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
@@ -481,7 +557,16 @@ msgstr ""
 msgid "Only where shortcode is used"
 msgstr ""
 
+msgid "Operational status"
+msgstr ""
+
 msgid "Order tracking"
+msgstr ""
+
+msgid "PHP"
+msgstr ""
+
+msgid "PHP-only hosting runner file"
 msgstr ""
 
 msgid "Pairing code"
@@ -496,13 +581,10 @@ msgstr ""
 msgid "Pass"
 msgstr ""
 
+msgid "Paused temporarily"
+msgstr ""
+
 msgid "Persian"
-msgstr ""
-
-msgid "PHP"
-msgstr ""
-
-msgid "PHP-only hosting runner file"
 msgstr ""
 
 msgid "Plan"
@@ -523,7 +605,22 @@ msgstr ""
 msgid "Platform plan status"
 msgstr ""
 
+msgid "Platform: %s"
+msgstr ""
+
 msgid "Plugin admin language"
+msgstr ""
+
+msgid "Plugin file integrity"
+msgstr ""
+
+msgid "Plugin files are correct"
+msgstr ""
+
+msgid "Plugin files are not correct"
+msgstr ""
+
+msgid "Plugin version"
 msgstr ""
 
 msgid "Posts, pages and public content"
@@ -533,6 +630,21 @@ msgid "Price changed"
 msgstr ""
 
 msgid "Price changes"
+msgstr ""
+
+msgid "Product URL changed"
+msgstr ""
+
+msgid "Product URL changes"
+msgstr ""
+
+msgid "Product URL or slug changes"
+msgstr ""
+
+msgid "Product category, tag or attribute value changed"
+msgstr ""
+
+msgid "Product category, tag or attribute value removed"
 msgstr ""
 
 msgid "Product changes to send"
@@ -554,15 +666,6 @@ msgid "Product price changes"
 msgstr ""
 
 msgid "Product stock changes"
-msgstr ""
-
-msgid "Product URL changed"
-msgstr ""
-
-msgid "Product URL changes"
-msgstr ""
-
-msgid "Product URL or slug changes"
 msgstr ""
 
 msgid "Product visibility"
@@ -589,10 +692,16 @@ msgstr ""
 msgid "Quick actions"
 msgstr ""
 
+msgid "REST API"
+msgstr ""
+
 msgid "Ready"
 msgstr ""
 
 msgid "Recent logs"
+msgstr ""
+
+msgid "Recovered interrupted jobs"
 msgstr ""
 
 msgid "Regenerate the integration token? The MetisBot panel must be updated if pairing does not refresh it automatically."
@@ -619,10 +728,25 @@ msgstr ""
 msgid "Remote log URL"
 msgstr ""
 
+msgid "Repeated temporary platform failures were detected. Delivery is paused briefly and will probe automatically."
+msgstr ""
+
 msgid "Replace the path with the real public_html or WordPress installation path."
 msgstr ""
 
-msgid "REST API"
+msgid "Retry a batch of failed items"
+msgstr ""
+
+msgid "Retry this item"
+msgstr ""
+
+msgid "Return the next bounded batch of failed items to the delivery queue?"
+msgstr ""
+
+msgid "Return this failed item to the delivery queue?"
+msgstr ""
+
+msgid "Review failed deliveries and retry them after the underlying problem is fixed."
 msgstr ""
 
 msgid "Run a health check after pairing, server changes, or when synchronization stops."
@@ -632,6 +756,15 @@ msgid "Run diagnostics"
 msgstr ""
 
 msgid "Run health check"
+msgstr ""
+
+msgid "Running normally"
+msgstr ""
+
+msgid "Runtime version"
+msgstr ""
+
+msgid "Runtime, installed file and database checkpoint must belong to the same plugin release."
 msgstr ""
 
 msgid "Save changes"
@@ -661,6 +794,9 @@ msgstr ""
 msgid "Sends product details and enables secure recovery checks. This is the main WooCommerce synchronization switch."
 msgstr ""
 
+msgid "Settings could not be saved. No follow-up synchronization was started."
+msgstr ""
+
 msgid "Setup Wizard"
 msgstr ""
 
@@ -674,6 +810,9 @@ msgid "Show raw technical details"
 msgstr ""
 
 msgid "Single product endpoint"
+msgstr ""
+
+msgid "Slowest platform request"
 msgstr ""
 
 msgid "Start full synchronization"
@@ -694,6 +833,9 @@ msgstr ""
 msgid "Store connection overview"
 msgstr ""
 
+msgid "Successful deliveries"
+msgstr ""
+
 msgid "Synchronization"
 msgstr ""
 
@@ -709,34 +851,79 @@ msgstr ""
 msgid "System summary"
 msgstr ""
 
-msgid "Technical details"
+msgid "Technical ID"
 msgstr ""
 
-msgid "Technical ID"
+msgid "Technical details"
 msgstr ""
 
 msgid "Technical settings"
 msgstr ""
 
+msgid "Temporarily unreachable"
+msgstr ""
+
+msgid "Temporary failure protection"
+msgstr ""
+
+msgid "Terminal failures"
+msgstr ""
+
 msgid "Test diagnostic log was created."
+msgstr ""
+
+msgid "Testing recovery"
+msgstr ""
+
+msgid "The WordPress connection is disabled in the MetisBot panel."
+msgstr ""
+
+msgid "The background worker has not completed successfully in the current diagnostics window. Check WordPress scheduling."
+msgstr ""
+
+msgid "The chatbot of this connection is not ready, or you no longer manage it. Check the connection in your MetisBot panel."
 msgstr ""
 
 msgid "The connection is incomplete. Pair the site again or check the webhook address."
 msgstr ""
 
+msgid "The delivery endpoint is managed automatically by MetisBot and cannot be edited here."
+msgstr ""
+
 msgid "The downloadable diagnostic report removes tokens and private keys."
+msgstr ""
+
+msgid "The failed item could not be retried because it no longer exists or its status changed."
+msgstr ""
+
+msgid "The failed item was returned to the delivery queue."
+msgstr ""
+
+msgid "The last automatic health report reached MetisBot %d minute(s) ago."
+msgstr ""
+
+msgid "The last automatic health report reached MetisBot %d minute(s) ago. Check that WP-Cron or a server cron runs on this site."
 msgstr ""
 
 msgid "The selected language affects every plugin administration page, status, event label and help text."
 msgstr ""
 
-msgid "The WordPress connection is disabled in the MetisBot panel."
+msgid "The signed platform request was accepted."
+msgstr ""
+
+msgid "The signed platform request was not accepted."
+msgstr ""
+
+msgid "There are no failed deliveries."
 msgstr ""
 
 msgid "There are no items waiting or failed."
 msgstr ""
 
 msgid "These choices are reported to MetisBot so your WordPress webhook plan can be applied correctly."
+msgstr ""
+
+msgid "These items reached the automatic retry limit or failed with a non-retryable configuration/authentication error. They remain stored until you retry them or a newer event replaces them."
 msgstr ""
 
 msgid "These values are normally managed by pairing. Change them only for troubleshooting or a custom deployment."
@@ -757,16 +944,34 @@ msgstr ""
 msgid "This page shows what is active, what is waiting, and what requires action."
 msgstr ""
 
+msgid "This pairing code is not valid. Copy it again from the WordPress connection in your MetisBot panel."
+msgstr ""
+
+msgid "This pairing code was already used or has expired. Create a new code in your MetisBot panel."
+msgstr ""
+
 msgid "This site does not use WooCommerce. WordPress posts, pages, categories, and taxonomies are controlled from the WordPress Content tab."
 msgstr ""
 
 msgid "Time (GMT)"
 msgstr ""
 
+msgid "Too many pairing attempts."
+msgstr ""
+
+msgid "Try again in %d minute(s)."
+msgstr ""
+
 msgid "Updated GMT"
 msgstr ""
 
+msgid "Upload or reinstall this MetisBot plugin version again so all files come from the same package."
+msgstr ""
+
 msgid "Used by MetisBot for setup, recovery, and product checks. It is protected by your connector token."
+msgstr ""
+
+msgid "VPS / Linux server"
 msgstr ""
 
 msgid "Variation changed"
@@ -778,10 +983,16 @@ msgstr ""
 msgid "Variations and advanced attributes"
 msgstr ""
 
+msgid "Verified"
+msgstr ""
+
+msgid "Verified platform connection"
+msgstr ""
+
 msgid "View synchronization"
 msgstr ""
 
-msgid "VPS / Linux server"
+msgid "WP-Cron"
 msgstr ""
 
 msgid "Waiting"
@@ -793,6 +1004,9 @@ msgstr ""
 msgid "Warning"
 msgstr ""
 
+msgid "Webhook URL"
+msgstr ""
+
 msgid "Webhook event subscriptions"
 msgstr ""
 
@@ -800,9 +1014,6 @@ msgid "Webhook queue"
 msgstr ""
 
 msgid "Webhook sender"
-msgstr ""
-
-msgid "Webhook URL"
 msgstr ""
 
 msgid "Webhooks"
@@ -835,6 +1046,9 @@ msgstr ""
 msgid "WooCommerce Basic"
 msgstr ""
 
+msgid "WooCommerce Pro"
+msgstr ""
+
 msgid "WooCommerce connection"
 msgstr ""
 
@@ -854,9 +1068,6 @@ msgid "WooCommerce is not installed. The chat widget still works normally; only 
 msgstr ""
 
 msgid "WooCommerce page exclusions"
-msgstr ""
-
-msgid "WooCommerce Pro"
 msgstr ""
 
 msgid "WooCommerce products"
@@ -892,8 +1103,20 @@ msgstr ""
 msgid "WordPress-only site"
 msgstr ""
 
-msgid "WP-Cron"
+msgid "Worker runs"
 msgstr ""
 
 msgid "You do not have permission to change these settings."
+msgstr ""
+
+msgid "cPanel / DirectAdmin when only PHP scripts are allowed"
+msgstr ""
+
+msgid "cPanel / DirectAdmin with URL commands allowed"
+msgstr ""
+
+msgid "days"
+msgstr ""
+
+msgid "ms"
 msgstr ""

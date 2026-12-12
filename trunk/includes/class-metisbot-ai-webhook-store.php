@@ -512,9 +512,6 @@ final class MetisBot_AI_Webhook_Store
             if (!self::effective_woocommerce_enabled($options) || !self::policy_enabled($options, 'taxonomy_changed_enabled') || empty($options['webhook_event_taxonomy_changed']) || $options['webhook_event_taxonomy_changed'] !== '1') {
                 return false;
             }
-            if (strpos($taxonomy, 'pa_') === 0 && !self::capability_enabled($options, 'woocommerce_pro')) {
-                return false;
-            }
         } elseif (!self::effective_wordpress_taxonomy_enabled($options)) {
             return false;
         }
@@ -1976,7 +1973,7 @@ final class MetisBot_AI_Webhook_Store
                 if (self::effective_woocommerce_enabled($options) && self::policy_enabled($options, 'taxonomy_changed_enabled') && !empty($options['webhook_event_taxonomy_changed']) && $options['webhook_event_taxonomy_changed'] === '1') {
                     foreach ((array) get_object_taxonomies('product', 'names') as $taxonomy) {
                         $taxonomy = sanitize_key((string) $taxonomy);
-                        if ($taxonomy === 'product_cat' || $taxonomy === 'product_tag' || $taxonomy === 'product_brand' || (strpos($taxonomy, 'pa_') === 0 && self::capability_enabled($options, 'woocommerce_pro'))) {
+                        if ($taxonomy === 'product_cat' || $taxonomy === 'product_tag' || $taxonomy === 'product_brand' || strpos($taxonomy, 'pa_') === 0) {
                             $taxonomies[] = $taxonomy;
                         }
                     }

@@ -10,7 +10,7 @@ if (!defined('WC_VERSION')) define('WC_VERSION','10.9.3');
 function sanitize_title($v){return sanitize_key(str_replace(' ','-',(string)$v));}
 function mysql2date($format,$date,$translate=true){$ts=strtotime($date.' UTC');return $ts?gmdate($format,$ts):'';}
 function wp_is_post_revision($id){return in_array((int)$id,(array)($GLOBALS['wp_revision_ids']??array()),true);} function wp_is_post_autosave($id){return in_array((int)$id,(array)($GLOBALS['wp_autosave_ids']??array()),true);}
-function get_object_taxonomies($type,$output='names'){ $names=array('category','post_tag'); if($type==='product'||$type==='product_variation')$names=array('product_cat','product_tag'); if($output==='objects'){ $o=array();foreach($names as $n)$o[$n]=(object)array('name'=>$n,'public'=>true);return $o;} return $names; }
+function get_object_taxonomies($type,$output='names'){ $names=array('category','post_tag'); if($type==='product'||$type==='product_variation')$names=array_merge(array('product_cat','product_tag'),isset($GLOBALS['wp_extra_product_taxonomies'])?(array)$GLOBALS['wp_extra_product_taxonomies']:array()); if($output==='objects'){ $o=array();foreach($names as $n)$o[$n]=(object)array('name'=>$n,'public'=>true);return $o;} return $names; }
 $root=dirname(__DIR__,2);
 require_once $root.'/metisbot-ai.php';
 function metisbot_test_connector(){return MetisBot_AI_Connector::instance();}
