@@ -70,3 +70,12 @@ The plugin runtime remains compatible with its declared WordPress/PHP requiremen
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File "C:\path\to\metisbot-ai\tests\Run-MetisBot-Tests.ps1"
 ```
+
+## Gettext files
+
+`languages/metisbot-ai.pot` and the `fa_IR` / `fr_FR` `.po`/`.mo` files are generated from the admin string tables (`MetisBot_AI_Admin_Localization::catalog()`); suite `131` fails when they drift.
+
+```bash
+php tests/tools/generate-gettext.php --check   # RESULT=PASS when languages/ matches the string tables
+php tests/tools/generate-gettext.php           # regenerate after changing an admin string
+```

@@ -76,7 +76,7 @@ try {
             '67832f36c1776d1ffb102239fddddab18d2547fdf534a89f0802a5bbe28c6dd6', 'b33c062e5cee50ca50b18c05838e46d7a904a68995202106185051721afcb93b',
             'e604438e7a82a02f8c33b896d0df14568bff9c6fa0f2bdb19b16562159057017'
         )
-        $images = Get-ChildItem (Join-Path $repo 'assets') -File | Where-Object { $_.Name -cmatch '^(banner-(772x250|1544x500)|icon-(128x128|256x256)|screenshot-\d+)(-[a-z_]+)?\.(png|jpg|gif)$|^icon\.svg$' }
+        $images = Get-ChildItem (Join-Path $repo 'assets') -File | Where-Object { $_.Name -cmatch '^(banner-(772x250|1544x500)|icon-(128x128|256x256)|screenshot-\d+)(-(rtl|[a-z]{2,3}(_[A-Z]{2})?))?\.(png|jpg|gif)$|^icon\.svg$' }
         $bad = $images | Where-Object { $placeholders -contains (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant() }
         if ($bad) { throw "Placeholder images are still in assets/: $($bad.Name -join ', '). Replace them first, or run without -IncludeAssets." }
         foreach ($img in $images) { Copy-Item -LiteralPath $img.FullName -Destination (Join-Path $svnAssets $img.Name) -Force }

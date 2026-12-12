@@ -6,7 +6,7 @@ Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 2.3.1
+Stable tag: 2.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,10 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 
 == Changelog ==
 
+= 2.3.2 =
+* WooCommerce Basic: "Variation changes" is no longer locked behind Pro in the Synchronization tab, and attribute changes are sent on Basic. Only related products and up-sells need Pro.
+* The synchronization queue names product category, tag and attribute value changes instead of showing a technical event name.
+
 = 2.3.1 =
 * WordPress.org readiness: readme rewritten for the plugin directory (external services, data sent, tested with WordPress 7.2); the full history moved to changelog.txt.
 * Fresh install: activation no longer prints or logs a "table doesn't exist" database error while it creates the plugin tables.
@@ -125,12 +129,12 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 = 2.2.0 =
 * Order status shows Iran Post and shipment-tracking codes and the expected delivery day; cross-sells are sent on WooCommerce Basic.
 
-= 2.0.0 =
-* Current MetisBot pairing contract, synchronization fixes on MySQL/MariaDB, and the admin interface in eight languages.
-
 The complete history is in changelog.txt.
 
 == Upgrade Notice ==
+
+= 2.3.2 =
+Stores on WooCommerce Basic: variation changes are synchronized again. Clearer event names in the synchronization queue.
 
 = 2.3.1 =
 WordPress.org release. Fresh installs no longer log a database error on activation; no other behaviour change.
