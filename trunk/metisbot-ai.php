@@ -3409,6 +3409,7 @@ final class MetisBot_AI_Connector
             }
             $current_path = isset($_SERVER['REQUEST_URI']) ? wp_parse_url(esc_url_raw(wp_unslash((string) $_SERVER['REQUEST_URI'])), PHP_URL_PATH) : '';
             $current_path = '/' . ltrim(is_scalar($current_path) ? (string) $current_path : '', '/');
+            $current_path = $this->normalize_excluded_path_for_compare($current_path);
             foreach ($excluded_paths as $path) {
                 if ($path !== '/' && strpos($current_path, $path) === 0) {
                     return false;
@@ -3437,12 +3438,31 @@ final class MetisBot_AI_Connector
             if ($line === '') {
                 continue;
             }
+            // A whole URL pasted from the address bar: keep its path only.
+            if (preg_match('#^https?://#i', $line)) {
+                $url_path = wp_parse_url($line, PHP_URL_PATH);
+                $line = is_string($url_path) ? $url_path : '/';
+            }
+            $line = $this->normalize_excluded_path_for_compare('/' . trim($line, '/'));
             $line = '/' . trim($line, '/');
             $paths[] = $line . '/';
             $paths[] = rtrim($line, '/');
         }
 
         return array_unique(array_filter($paths));
+    }
+
+    /**
+     * Excluded paths (TEST_GAPS 15 Dec 2026, row 47): browsers send a Persian path percent-encoded
+     * (/%D9%85%D8%AD%D8%B5%D9%88%D9%84) while the admin types it in Persian letters, and the old byte-exact,
+     * case-sensitive compare never matched. Both sides are percent-decoded and ASCII letters are lowercased
+     * (Persian and other scripts have no case in URLs here and are kept exactly), so /Private, /private,
+     * /محصول and its encoded form compare equal. Prefix matching itself is unchanged.
+     */
+    private function normalize_excluded_path_for_compare($path)
+    {
+        $path = rawurldecode((string) $path);
+        return strtr($path, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
     }
 
     public function shortcode_widget()
