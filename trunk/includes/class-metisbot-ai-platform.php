@@ -182,6 +182,9 @@ final class MetisBot_AI_Platform
             if ($observe_connection) {
                 if ($code === 401 || $code === 403) {
                     MetisBot_AI_Runtime_Diagnostics::record_connection('auth_failed', $code, 'authentication_rejected');
+                } elseif ($code === 429) {
+                    // 2.3.4: the platform answered and asked this site to slow down; it is reachable.
+                    MetisBot_AI_Runtime_Diagnostics::record_connection('verified', $code, 'platform_rate_limited');
                 } elseif ($transient) {
                     MetisBot_AI_Runtime_Diagnostics::record_connection('unreachable', $code, 'transient_http_failure');
                 }

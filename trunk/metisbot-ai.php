@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.3
+ * Version: 2.3.4
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.3');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.4');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.3';
+    const VERSION = '2.3.4';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -184,6 +184,12 @@ final class MetisBot_AI_Connector
         add_action('added_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
         add_action('updated_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
         add_action('deleted_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
+        // 2.3.4 (gap 9): WooCommerce writes order stock (checkout, cancellation, refund restock, order item edits) through
+        // wc_update_product_stock(), whose data store runs a direct SQL UPDATE on _stock: no *_post_meta hook fires for it.
+        // These two actions fire after every such write (and after admin/REST stock edits), once per product or variation
+        // whose stock changed, so woocommerce_reduce_order_stock / _restore_order_stock add nothing on top of them.
+        add_action('woocommerce_product_set_stock', array($this, 'schedule_product_stock_webhook'), 20, 1);
+        add_action('woocommerce_variation_set_stock', array($this, 'schedule_product_stock_webhook'), 20, 1);
         add_action('update_option_woocommerce_permalinks', array($this, 'handle_url_configuration_changed'), 20, 3);
         add_action(self::CRON_HOOK, array($this, 'send_scheduled_product_webhook'), 10, 2);
 
@@ -5700,6 +5706,37 @@ final class MetisBot_AI_Connector
         }
     }
 
+    /**
+     * 2.3.4 (gap 9): stock written by WooCommerce itself (orders, refunds, cancellations) bypasses the meta hooks.
+     * Queues the product (a variation's parent) as product.stock_changed. The queue is latest-wins per product and
+     * debounced, so a stock edit that also fires the _stock meta hook or woocommerce_update_product still sends once.
+     *
+     * @param WC_Product|int $product Product or variation whose stock changed.
+     */
+    public function schedule_product_stock_webhook($product)
+    {
+        if (!$this->is_woocommerce_active()) {
+            return false;
+        }
+        $product_id = 0;
+        if (is_object($product) && method_exists($product, 'get_id')) {
+            try {
+                $product_id = absint($product->get_id());
+            } catch (Throwable $e) {
+                $product_id = 0;
+            }
+        } elseif (is_scalar($product)) {
+            $product_id = absint($product);
+        }
+        if (!$product_id || !in_array(get_post_type($product_id), array('product', 'product_variation'), true)) {
+            return false;
+        }
+        if (!$this->is_webhook_subscription_enabled('stock_changed')) {
+            return false;
+        }
+        return $this->enqueue_dedicated_product_event('product.stock_changed', $product_id, 'woo-set-stock-hook');
+    }
+
     public function schedule_product_terms_webhook($object_id, $terms, $tt_ids, $taxonomy, $append, $old_tt_ids)
     {
         if (!is_scalar($object_id) || !is_scalar($taxonomy)) {
@@ -5773,7 +5810,11 @@ final class MetisBot_AI_Connector
                 return false;
             }
             $product_id = $parent_id;
-            $event_name = 'product.variation_changed';
+            // 2.3.4 (gap 9): a variation's stock change keeps its own event, so it reaches MetisBot whenever the stock
+            // subscription is on, even with variation updates switched off. The payload is still the whole parent.
+            if ($event_name !== 'product.stock_changed') {
+                $event_name = 'product.variation_changed';
+            }
         }
         if (class_exists('MetisBot_AI_Webhook_Store')) {
             $product_payload = null;

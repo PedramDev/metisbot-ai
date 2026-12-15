@@ -27,7 +27,7 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'handle_wordpress_content_transition','send_wordpress_content_deleted','handle_taxonomy_created','handle_taxonomy_updated',
         'handle_taxonomy_deleted','handle_taxonomy_meta_changed','run_taxonomy_fanout_slice','handle_url_configuration_changed','run_initial_sync_slice',
         'schedule_product_created_webhook','schedule_product_updated_webhook','schedule_variation_updated_webhook','schedule_product_content_webhook',
-        'schedule_product_meta_webhook','schedule_product_terms_webhook','send_product_trashed_webhook','send_scheduled_product_webhook',
+        'schedule_product_meta_webhook','schedule_product_stock_webhook','schedule_product_terms_webhook','send_product_trashed_webhook','send_scheduled_product_webhook',
         'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report',
         'normalize_integration_id','pairing_error_kind','clean_content_for_ai','elementor_text_from_data','non_content_post_types','strip_non_text_markup',
         // metisbot-ai#16 (lease rule shared with the webhook store) and #17 (product text cleaning).
@@ -182,7 +182,7 @@ test_case('public store entry point inventory is exact and review-gated', functi
 test_case('public platform circuit diagnostics lock integrity inventories are exact', function(){
     $expected=array(
       'MetisBot_AI_Platform'=>array('origin','dev_origin','normalize_dev_origin','endpoint','post','protocol_key','outbound_key','connector_key_matches','protocol_canonical_string','signed_headers','confirmed_protocol','note_protocol','remember_pairing_protocol','drop_reason','failure_meta'),
-      'MetisBot_AI_Circuit_Breaker'=>array('before_request','record_success','record_failure','get_state','reset','is_transient'),
+      'MetisBot_AI_Circuit_Breaker'=>array('before_request','record_success','record_failure','get_state','reset','is_transient','is_rate_limited'),
       'MetisBot_AI_Runtime_Diagnostics'=>array('increment','record_worker','record_transport','record_connection','snapshot','reset','flush'),
       'MetisBot_AI_Lock'=>array('acquire','renew','release','delete_all','last_failure_was_db_error'),
       'MetisBot_AI_Build_Integrity'=>array('current','evaluate','read_plugin_version'),

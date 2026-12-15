@@ -3,7 +3,8 @@
  * Small cross-request circuit breaker for the fixed MetisBot platform origin.
  *
  * It trips only on transient transport/server failures. Authentication failures
- * are surfaced separately and do not poison the transient-failure circuit.
+ * are surfaced separately and do not poison the transient-failure circuit, and a
+ * rate-limit answer (HTTP 429) closes it like any other concrete response (2.3.4).
  *
  * @package MetisBotAI
  */
@@ -67,7 +68,11 @@ final class MetisBot_AI_Circuit_Breaker
     {
         $http_status = self::safe_int($http_status);
         $is_transport_error = is_scalar($is_transport_error) ? (bool) $is_transport_error : false;
-        $transient = self::is_transient($http_status, $is_transport_error);
+        // 2.3.4 (gap 9): HTTP 429 is MetisBot's rate limit answering (for example 30 webhooks a minute during the first
+        // sync of a large store). It proves the platform is reachable, so it closes the circuit like any concrete answer
+        // instead of opening it after three throttled deliveries; the webhook queue waits for Retry-After on its own.
+        $rate_limited = self::is_rate_limited($http_status, $is_transport_error);
+        $transient = !$rate_limited && self::is_transient($http_status, $is_transport_error);
         if (!$transient) {
             // Any concrete non-transient HTTP response proves the transport path
             // recovered. Authentication/configuration failures are surfaced by
@@ -75,7 +80,7 @@ final class MetisBot_AI_Circuit_Breaker
             $state = self::get_state();
             if ($state['state'] !== 'closed' || absint($state['failureStreak']) > 0 || absint($state['openUntil']) > 0) {
                 $state['state'] = 'closed';
-                $state['reason'] = 'non_transient_response';
+                $state['reason'] = $rate_limited ? 'rate_limited' : 'non_transient_response';
                 $state['failureStreak'] = 0;
                 $state['openCount'] = 0;
                 $state['openUntil'] = 0;
@@ -169,6 +174,17 @@ final class MetisBot_AI_Circuit_Breaker
             return true;
         }
         return $http_status === 408 || $http_status === 429 || $http_status >= 500;
+    }
+
+    /**
+     * A platform rate-limit answer (HTTP 429), as opposed to a transport or server failure.
+     */
+    public static function is_rate_limited($http_status = 0, $is_transport_error = false)
+    {
+        if (is_scalar($is_transport_error) && (bool) $is_transport_error) {
+            return false;
+        }
+        return self::safe_int($http_status) === 429;
     }
 
     private static function release_probe($gate)

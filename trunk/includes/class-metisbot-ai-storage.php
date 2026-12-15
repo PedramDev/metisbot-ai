@@ -34,6 +34,7 @@ final class MetisBot_AI_Storage
     const PLATFORM_PROTOCOL_KEY = 'platform_protocol';
     /** Unix time the platform last accepted a signed request (metisbot-ai#16: renews the plan leases). */
     const PLATFORM_ACCEPTED_KEY = 'platform_last_accepted_at';
+    const WEBHOOK_THROTTLE_KEY = 'webhook_platform_throttle_until';
 
     private static $installed_in_request = false;
     private static $last_failure_was_db_error = false;

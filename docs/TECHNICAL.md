@@ -328,6 +328,22 @@ The plugin declares HPOS compatibility for custom order tables. Since this conne
 
 If WooCommerce introduces stable custom product tables in the future, the plugin should remain safer than direct SQL implementations because product data is read through WooCommerce APIs. Still, explicit compatibility testing should be done once that feature becomes generally available.
 
+### 11a. Stock written by WooCommerce, and the MetisBot rate limit (2.3.4)
+
+Measured in the local lab (WooCommerce 11.3.1, real Store API checkouts, fake MetisBot on loopback):
+
+| Path | Hooks that fired | `_stock` meta hook | Reached MetisBot on 2.3.3 |
+|---|---|---|---|
+| Checkout, simple product | `woocommerce_update_product`, `woocommerce_product_set_stock`, `woocommerce_reduce_order_stock` | no (direct SQL) | as `product.updated`, only while "product updated" is on |
+| Checkout, variation | `woocommerce_update_product_variation`, `woocommerce_variation_set_stock`, parent `woocommerce_update_product` | no (direct SQL) | as `product.variation_changed` / `product.updated`, only while those are on |
+| Order cancelled (restock) | `woocommerce_variation_set_stock`, `woocommerce_restore_order_stock` | no | same as above |
+| Refund with restock | `woocommerce_product_set_stock`, `woocommerce_restock_refunded_item` | no | same as above |
+| Admin stock edit | `updated_post_meta _stock`, `woocommerce_product_set_stock`, `woocommerce_update_product` | yes | yes |
+
+`wc_update_product_stock()` writes `_stock` with a direct SQL UPDATE in the data store, so `added/updated_post_meta` never sees an order. With "product updated" (or "variation changed") switched off, 2.3.3 sent nothing for a sale. 2.3.4 also listens to `woocommerce_product_set_stock` and `woocommerce_variation_set_stock` (they fire once per product or variation after every such write, so `woocommerce_reduce_order_stock` / `_restore_order_stock` add nothing) and queues `product.stock_changed`. A variation's stock change sends its parent under `product.stock_changed` instead of `product.variation_changed`, so it only needs the stock subscription. The queue is latest-wins per product and debounced, so an admin edit that fires all three hooks still sends one webhook.
+
+MetisBot admits `woocommerce.webhooks.per.minute` per connection (one WooCommerce capacity unit is 30 a minute) and answers 429 `webhook_rate_limited` with Retry-After above it. 2.3.3 counted 429 as a transport failure: three in a row opened the platform circuit (health reports paused with it) and each throttled delivery used an attempt. 2.3.4: a 429 closes the circuit like any concrete answer; the job keeps its attempt; the whole queue waits for Retry-After (60 s without one, at most 15 minutes, state `webhook_platform_throttle_until`) and the worker claims nothing meanwhile.
+
 ### 11b. Widget cache after pairing (2.3.3)
 
 The widget is a `<script>` tag in every public page: `{platform}/Widget/download/LoaderV3.js?apiKey=<bot key>&ver=<plugin version>-<revision>`.
@@ -527,6 +543,12 @@ Authorization: Bearer TOKEN
 افزونه برای محصول ها از API خود ووکامرس استفاده می کند، نه query مستقیم به جدول ها. این برای سازگاری آینده بهتر است.
 
 برای HPOS هم اعلام سازگاری شده است. چون افزونه فعلا سفارش ها را sync نمی کند و تمرکز آن روی محصول است، HPOS نباید مسیر اصلی افزونه را خراب کند.
+
+### ۸الف. موجودی که خود ووکامرس می‌نویسد، و سقف ارسال MetisBot (۲.۳.۴)
+
+در آزمایشگاه محلی (WooCommerce 11.3.1، خرید واقعی با Store API) ثابت شد که سفارش، لغو سفارش، استرداد با بازگشت موجودی و ویرایش سفارش، `_stock` را با SQL مستقیم می‌نویسند (`wc_update_product_stock`)، پس هیچ هوک `*_post_meta`ی اجرا نمی‌شود. فقط `woocommerce_product_set_stock` و `woocommerce_variation_set_stock` اجرا می‌شوند. در ۲.۳.۳ اگر «به‌روزرسانی محصول» (یا «تغییر متغیرها») خاموش بود، فروش هیچ پیامی به MetisBot نمی‌فرستاد. ۲.۳.۴ این دو هوک را هم گوش می‌دهد و `product.stock_changed` می‌فرستد؛ صف برای هر محصول فقط آخرین وضعیت را یک بار می‌فرستد.
+
+MetisBot بالاتر از سقف دقیقه‌ای پلن پاسخ 429 می‌دهد. در ۲.۳.۳ سه پاسخ 429 پشت سر هم قطع‌کن (circuit breaker) را باز می‌کرد و هر بار یک تلاش ارسال مصرف می‌شد. در ۲.۳.۴ پاسخ 429 قطع‌کن را باز نمی‌کند، تلاشی مصرف نمی‌شود و کل صف تا پایان Retry-After صبر می‌کند (بی Retry-After شصت ثانیه، حداکثر ۱۵ دقیقه).
 
 ### ۸ب. کش ویجت بعد از اتصال (۲.۳.۳)
 

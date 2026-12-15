@@ -749,14 +749,20 @@ final class MetisBot_AI_Webhook_Store
         $db_failed = false;
 
         $circuit_retry_after = 0;
+        $throttle_retry_after = 0;
         try {
             $limit = self::get_int_option('webhook_worker_batch_size', 10, 1, 50);
             // metisbot-ai#12: while the platform circuit is open nothing is claimed, so a
             // paused period never uses up delivery attempts; once the cooldown is over a
             // single job is the half-open probe.
             $circuit = self::circuit_gate();
+            $throttle_wait = self::throttle_wait_seconds();
             if ($circuit['open']) {
                 $circuit_retry_after = $circuit['retryAfter'];
+                $jobs = array();
+            } elseif ($throttle_wait > 0) {
+                // 2.3.4: MetisBot's rate-limit window is closed; claim nothing until it opens.
+                $throttle_retry_after = $throttle_wait;
                 $jobs = array();
             } else {
                 $jobs = self::claim_due_jobs($circuit['probe'] ? 1 : $limit);
@@ -778,6 +784,11 @@ final class MetisBot_AI_Webhook_Store
                         $sent++;
                     } elseif ($ok === 'replaced') {
                         $replaced_during_send++;
+                    } elseif ($ok === 'throttled') {
+                        // MetisBot answered 429 during this batch: the remaining claimed jobs are offered too, and
+                        // each waits for the window without a request and keeps its attempt.
+                        $throttle_retry_after = max($throttle_retry_after, self::throttle_wait_seconds());
+                        continue;
                     } elseif ($ok === 'deferred') {
                         // The circuit opened during this batch. The remaining claimed jobs are
                         // still offered: each is held by the circuit without a request and gets
@@ -852,7 +863,7 @@ final class MetisBot_AI_Webhook_Store
 
         $result = array(
             'success' => true,
-            'status' => $circuit_retry_after > 0 ? 'circuit-open' : 'completed',
+            'status' => $circuit_retry_after > 0 ? 'circuit-open' : ($throttle_retry_after > 0 ? 'rate-limited' : 'completed'),
             'source' => $source,
             'processed' => $processed,
             'sent' => $sent,
@@ -864,6 +875,8 @@ final class MetisBot_AI_Webhook_Store
         );
         if ($circuit_retry_after > 0) {
             $result['retryAfter'] = $circuit_retry_after;
+        } elseif ($throttle_retry_after > 0) {
+            $result['retryAfter'] = $throttle_retry_after;
         }
         if ($recovered_failed > 0) {
             $result['recoveredFailed'] = (int) $recovered_failed;
@@ -1044,7 +1057,23 @@ final class MetisBot_AI_Webhook_Store
             'cursor' => $cursor,
         );
 
+        // 2.3.4 (gap 9): while MetisBot's rate limit window is closed, a claimed job waits without a request.
+        $throttle_wait = self::throttle_wait_seconds();
+        if ($throttle_wait > 0) {
+            $deferred = self::defer_unsent_job($queue_id, $cursor, $event_name, $object_id, $attempt, 'MetisBot asked this site to slow down.', $throttle_wait, 'throttle');
+            return $deferred ? 'throttled' : 'db-error';
+        }
+
         $result = self::post_signed_webhook($payload, $attempt);
+        if (empty($result['success']) && isset($result['status']) && (int) $result['status'] === 429) {
+            // 2.3.4 (gap 9): HTTP 429 is backpressure, not a failed delivery. The job keeps its attempt and the whole
+            // queue waits for Retry-After (60 s without one), so a large first sync drains at the plan's per-minute
+            // rate instead of burning attempts and parking products as failed.
+            $wait = isset($result['retryAfter']) && absint($result['retryAfter']) > 0 ? absint($result['retryAfter']) : 60;
+            $wait = self::remember_throttle($wait);
+            $deferred = self::defer_unsent_job($queue_id, $cursor, $event_name, $object_id, $attempt, 'MetisBot asked this site to slow down (HTTP 429).', $wait, 'throttle');
+            return $deferred ? 'throttled' : 'db-error';
+        }
         if (empty($result['success']) && !empty($result['circuitOpen'])) {
             // metisbot-ai#12: nothing was sent; the job waits for the circuit without using an attempt.
             $deferred = self::defer_unsent_job(
@@ -1248,11 +1277,13 @@ final class MetisBot_AI_Webhook_Store
      * to pending without using its attempt, due again when the circuit allows a probe
      * (metisbot-ai#12).
      */
-    private static function defer_unsent_job($queue_id, $cursor, $event_name, $object_id, $attempt, $message, $retry_after = 0)
+    private static function defer_unsent_job($queue_id, $cursor, $event_name, $object_id, $attempt, $message, $retry_after = 0, $reason = 'circuit')
     {
         global $wpdb;
         $table = self::queue_table();
-        $delay = min(900, max(15, absint($retry_after)));
+        $throttled = $reason === 'throttle';
+        // A rate-limit window is at most a minute or so: wait exactly that long (at least 1 s), never the circuit's 15 s floor.
+        $delay = $throttled ? min(900, max(1, absint($retry_after))) : min(900, max(15, absint($retry_after)));
         $now = gmdate('Y-m-d H:i:s');
         $attempts_before = max(0, absint($attempt) - 1);
 
@@ -1289,11 +1320,43 @@ final class MetisBot_AI_Webhook_Store
                 return false;
             }
         }
-        self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivery waits for the MetisBot platform circuit; no attempt was used.', null, $attempts_before, array('next_delay_seconds' => $delay, 'status' => 'pending', 'circuit_open' => true));
+        if ($throttled) {
+            self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivery waits for the MetisBot rate limit; no attempt was used.', null, $attempts_before, array('next_delay_seconds' => $delay, 'status' => 'pending', 'rate_limited' => true));
+        } else {
+            self::write_log($queue_id, $cursor, $event_name, $object_id, 'info', 'Webhook delivery waits for the MetisBot platform circuit; no attempt was used.', null, $attempts_before, array('next_delay_seconds' => $delay, 'status' => 'pending', 'circuit_open' => true));
+        }
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
-            MetisBot_AI_Runtime_Diagnostics::increment('circuit_deferred');
+            MetisBot_AI_Runtime_Diagnostics::increment($throttled ? 'throttle_deferred' : 'circuit_deferred');
         }
         return true;
+    }
+
+    /**
+     * 2.3.4 (gap 9): seconds left in the rate-limit window MetisBot announced with its last HTTP 429 (0 = open).
+     */
+    private static function throttle_wait_seconds()
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return 0;
+        }
+        $until = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::WEBHOOK_THROTTLE_KEY, 0);
+        $until = is_scalar($until) && is_numeric($until) ? absint($until) : 0;
+        $now = time();
+        // A corrupt or far-future value never blocks the queue for more than 15 minutes.
+        return $until > $now ? min(900, $until - $now) : 0;
+    }
+
+    /**
+     * Remembers the rate-limit window from an HTTP 429 (clamped to 1..900 s) and returns the wait in seconds.
+     */
+    private static function remember_throttle($seconds)
+    {
+        $seconds = min(900, max(1, absint($seconds)));
+        if (class_exists('MetisBot_AI_Storage') && !MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::WEBHOOK_THROTTLE_KEY, time() + $seconds)) {
+            // Without the shared window each claimed job still waits on its own row, so nothing is sent early twice.
+            self::record_state_failure('throttle-persist');
+        }
+        return $seconds;
     }
 
     const PARKED_TRANSIENT_LIMIT = 500;
