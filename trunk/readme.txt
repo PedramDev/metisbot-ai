@@ -6,7 +6,7 @@ Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 10.9.3
-Stable tag: 2.3.2
+Stable tag: 2.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -65,7 +65,7 @@ Allow https://metisbot.ir in script-src (the widget loader) and in frame-src (th
 
 = What happens when a cache plugin keeps an old widget configuration? =
 
-When a saved widget setting changes the page output, the plugin asks WP Rocket, LiteSpeed Cache, W3 Total Cache and WP Super Cache to purge their page cache when their APIs are available.
+When the widget on your pages changes (pairing to a bot, pairing again, a new bot key, turning the widget on or off, its load rules, or activating or deactivating the plugin), the plugin asks every page cache it finds to clear all pages: LiteSpeed Cache, WP Rocket, W3 Total Cache, WP Super Cache, WP Fastest Cache, Cache Enabler, SiteGround Speed Optimizer, Breeze, Nginx Helper, Hummingbird, WP-Optimize, Comet Cache, Swift Performance, Proxy Cache Purge, Autoptimize, Cloudflare (official plugin), Kinsta, WP Engine and Pantheon. On Hostinger, the Hostinger Tools plugin also clears the Hostinger CDN when LiteSpeed Cache clears its cache. A CDN or host cache that cannot be cleared from WordPress must be cleared in its own panel; after pairing the plugin shows how (Hostinger: hPanel, Websites, Manage site, Performance, CDN, Flush cache). The widget script URL also changes with each connection, so a browser never reuses the previous bot's script. Developers can clear other caches on the metisbot_ai_purge_page_cache action.
 
 = What happens if the site cannot reach MetisBot for a while? =
 
@@ -111,6 +111,11 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 
 == Changelog ==
 
+= 2.3.3 =
+* After pairing to another bot, visitors could keep chatting with the previous bot for days, because cached pages still embedded the old widget. Pairing, a new bot key, turning the widget on or off, its load rules and activating or deactivating the plugin now clear the page caches of about twenty cache plugins and hosts (LiteSpeed Cache with Hostinger CDN, WP Rocket, W3 Total Cache, WP Super Cache, WP Fastest Cache, Cache Enabler, SiteGround, Breeze, Nginx Helper, Cloudflare, Kinsta, WP Engine and others).
+* After pairing, a notice explains how to clear a CDN or host cache that WordPress cannot reach (with the Hostinger hPanel steps), in all eight admin languages.
+* The widget script URL carries a connection revision, so a new connection never reuses a cached copy of the previous one.
+
 = 2.3.2 =
 * WooCommerce Basic: "Variation changes" is no longer locked behind Pro in the Synchronization tab, and attribute changes are sent on Basic. Only related products and up-sells need Pro.
 * The synchronization queue names product category, tag and attribute value changes instead of showing a technical event name.
@@ -132,6 +137,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 The complete history is in changelog.txt.
 
 == Upgrade Notice ==
+
+= 2.3.3 =
+Recommended: after pairing to another bot, cached pages and CDNs no longer keep showing the previous bot's widget.
 
 = 2.3.2 =
 Stores on WooCommerce Basic: variation changes are synchronized again. Clearer event names in the synchronization queue.

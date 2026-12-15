@@ -389,4 +389,8 @@ return array(
     'health_auto_report_recent' => 'Het laatste automatische statusrapport bereikte MetisBot %d minuut/minuten geleden.',
     'health_auto_report_late' => 'Het laatste automatische statusrapport bereikte MetisBot %d minuut/minuten geleden. Controleer of WP-Cron of een servercron op deze site draait.',
     'health_auto_report_never' => 'Er heeft nog geen automatisch statusrapport MetisBot bereikt. Controleer of WP-Cron of een servercron op deze site draait.',
+    'widget_cache_notice' => 'Gebruikt je site een CDN of een cache van je host, leeg die cache dan zodat bezoekers de widget van de nieuwe bot zien.',
+    'widget_cache_cleared' => 'Automatisch geleegd: %s.',
+    'widget_cache_hostinger_howto' => 'Hostinger: open in hPanel Websites → Manage site → Performance → CDN en klik op "Flush cache"; voor de servercache open je Websites → Manage site → Cache Manager en leeg je alles.',
+    'widget_cache_other_hosts' => 'Andere hosts en Cloudflare: gebruik "Purge all" of "Purge everything" in het paneel van je host of CDN. Tot dan kunnen eerder opgeslagen pagina’s nog de vorige bot tonen.',
 );

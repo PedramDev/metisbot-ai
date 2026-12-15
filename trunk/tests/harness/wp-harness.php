@@ -15,6 +15,8 @@ class WP_Query { public $posts=array(),$found_posts=0,$max_num_pages=0,$query_va
 function add_action($hook,$cb,$priority=10,$accepted_args=1){$GLOBALS['wp_actions'][$hook][] = array($priority,$cb,$accepted_args);}
 function add_filter($hook,$cb,$priority=10,$accepted_args=1){$GLOBALS['wp_filters'][$hook][] = array($priority,$cb,$accepted_args);}
 function add_shortcode($tag,$cb){$GLOBALS['wp_shortcodes'][$tag]=$cb;}
+function has_action($hook,$cb=false){$list=$GLOBALS['wp_actions'][$hook]??array(); if($cb===false)return !empty($list); foreach($list as $e){if($e[1]===$cb)return $e[0];} return false;}
+function get_current_blog_id(){return (int)($GLOBALS['wp_blog_id']??1);}
 function do_action($hook,...$args){$list=$GLOBALS['wp_actions'][$hook]??array(); usort($list,fn($a,$b)=>$a[0]<=>$b[0]); foreach($list as $e) call_user_func_array($e[1],array_slice($args,0,$e[2]));}
 function apply_filters($hook,$value,...$args){$list=$GLOBALS['wp_filters'][$hook]??array(); usort($list,fn($a,$b)=>$a[0]<=>$b[0]); foreach($list as $e) $value=call_user_func_array($e[1],array_slice(array_merge(array($value),$args),0,$e[2])); return $value;}
 function register_rest_route($namespace,$route,$args){$GLOBALS['wp_rest_routes'][$namespace.$route]=$args; return true;}

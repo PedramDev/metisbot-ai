@@ -389,4 +389,8 @@ return array(
     'health_auto_report_recent' => 'El último informe de salud automático llegó a MetisBot hace %d minuto(s).',
     'health_auto_report_late' => 'El último informe de salud automático llegó a MetisBot hace %d minuto(s). Comprueba que WP-Cron o un cron del servidor se ejecuta en este sitio.',
     'health_auto_report_never' => 'Todavía no ha llegado ningún informe de salud automático a MetisBot. Comprueba que WP-Cron o un cron del servidor se ejecuta en este sitio.',
+    'widget_cache_notice' => 'Si tu sitio usa una CDN o una caché del hosting, vacía esa caché para que los visitantes vean el widget del nuevo bot.',
+    'widget_cache_cleared' => 'Vaciadas automáticamente: %s.',
+    'widget_cache_hostinger_howto' => 'Hostinger: en hPanel abre Websites → Manage site → Performance → CDN y pulsa «Flush cache»; para la caché del servidor abre Websites → Manage site → Cache Manager y vacíala por completo.',
+    'widget_cache_other_hosts' => 'Otros hostings y Cloudflare: usa «Purge all» o «Purge everything» en el panel del hosting o de la CDN. Hasta entonces, las páginas guardadas antes pueden seguir mostrando el bot anterior.',
 );

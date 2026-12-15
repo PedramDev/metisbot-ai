@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.2\n"
+"Project-Id-Version: MetisBot AI Connector 2.3.3\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -126,6 +126,9 @@ msgstr "مشخص کنید چه اطلاعاتی از محصولات برای Met
 
 msgid "Clear logs"
 msgstr "پاک کردن گزارش‌ها"
+
+msgid "Cleared automatically: %s."
+msgstr "این کش‌ها خودکار پاک شدند: %s."
 
 msgid "Compatibility risks"
 msgstr "ریسک های سازگاری"
@@ -331,6 +334,9 @@ msgstr "نشانی بررسی سلامت"
 msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
 msgstr "برای کاهش تداخل ابزارک گفتگو با افزونه‌های کش، افزایش سرعت و امنیت، تنظیمات سازگاری مناسب را به بارگذاری اسکریپت اضافه می‌کند."
 
+msgid "Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click \"Flush cache\"; for the server cache open Websites → Manage site → Cache Manager and purge all."
+msgstr "هاستینگر: در hPanel مسیر Websites ← Manage site ← Performance ← CDN را باز کنید و «Flush cache» را بزنید؛ برای کش سرور، Websites ← Manage site ← Cache Manager را باز کنید و همه را پاک کنید."
+
 msgid "How this section works"
 msgstr "این بخش چگونه کار می‌کند؟"
 
@@ -339,6 +345,9 @@ msgstr "اگر پنل هاست فقط مسیر فایل PHP می‌پذیرد، 
 
 msgid "If the same product changes again during this delay, only the latest update is sent."
 msgstr "اگر همان مورد در این فاصله دوباره تغییر کند، فقط آخرین وضعیت ارسال می‌شود."
+
+msgid "If your site uses a CDN or a host cache, clear that cache so visitors see the widget of the new bot."
+msgstr "اگر سایت شما CDN یا کش میزبان دارد، کش را پاک کنید تا ویجت ربات جدید نمایش داده شود."
 
 msgid "In progress"
 msgstr "در حال اجرا"
@@ -564,6 +573,9 @@ msgstr "وضعیت عملیاتی سیستم"
 
 msgid "Order tracking"
 msgstr "رهگیری سفارش"
+
+msgid "Other hosts and Cloudflare: use \"Purge all\" or \"Purge everything\" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot."
+msgstr "میزبان‌های دیگر و Cloudflare: در پنل میزبان یا CDN گزینهٔ «Purge all» یا «Purge everything» را بزنید. تا آن موقع ممکن است صفحه‌هایی که قبلاً ذخیره شده‌اند هنوز ربات قبلی را نشان دهند."
 
 msgid "PHP"
 msgstr "PHP"
