@@ -389,4 +389,8 @@ return array(
     'health_auto_report_recent' => 'Son otomatik sağlık raporu MetisBot\'a %d dakika önce ulaştı.',
     'health_auto_report_late' => 'Son otomatik sağlık raporu MetisBot\'a %d dakika önce ulaştı. Bu sitede WP-Cron\'un veya bir sunucu cron görevinin çalıştığını kontrol edin.',
     'health_auto_report_never' => 'Henüz hiçbir otomatik sağlık raporu MetisBot\'a ulaşmadı. Bu sitede WP-Cron\'un veya bir sunucu cron görevinin çalıştığını kontrol edin.',
+    'widget_cache_notice' => 'Siteniz bir CDN veya barındırma önbelleği kullanıyorsa, ziyaretçilerin yeni botun widget’ını görmesi için bu önbelleği temizleyin.',
+    'widget_cache_cleared' => 'Otomatik temizlenenler: %s.',
+    'widget_cache_hostinger_howto' => 'Hostinger: hPanel’de Websites → Manage site → Performance → CDN bölümünü açıp "Flush cache" düğmesine tıklayın; sunucu önbelleği için Websites → Manage site → Cache Manager bölümünü açıp tümünü temizleyin.',
+    'widget_cache_other_hosts' => 'Diğer barındırma firmaları ve Cloudflare: barındırma veya CDN panelinde "Purge all" ya da "Purge everything" seçeneğini kullanın. O zamana kadar önceden kaydedilmiş sayfalar hâlâ önceki botu gösterebilir.',
 );

@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.2
+ * Version: 2.3.3
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.2');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.3');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.2';
+    const VERSION = '2.3.3';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -87,6 +87,13 @@ final class MetisBot_AI_Connector
      * is built again when the request ends and queued again only if its text changed.
      */
     private $deferred_content_rebuilds = array();
+    /**
+     * Page caches asked to clear in this request because what the widget embeds changed (cache ids), or null when
+     * nothing changed. handle_admin_actions() turns it into the «clear your CDN» notice.
+     */
+    private $widget_cache_purged = null;
+    /** Re-entry guard: logging from the purge reads the options, which may persist them again. */
+    private $widget_cache_purge_running = false;
 
     public static function instance()
     {
@@ -361,6 +368,9 @@ final class MetisBot_AI_Connector
             }
         }
 
+        // Reactivated with a configured widget: cached pages were stored without it while the plugin was off.
+        self::purge_page_cache_for_stored_widget($options);
+
         if (!MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY, '1', 60)) { return false; }
         wp_clear_scheduled_hook(self::HEALTH_REPORT_HOOK);
         $health_scheduled = self::instance()->ensure_health_report_schedule();
@@ -373,6 +383,10 @@ final class MetisBot_AI_Connector
 
     public static function deactivate()
     {
+        // Deactivated: cached pages would keep loading the widget for visitors although the plugin is off.
+        if (class_exists('MetisBot_AI_Storage')) {
+            self::purge_page_cache_for_stored_widget(MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array()));
+        }
         if (function_exists('wp_unschedule_hook')) {
             wp_unschedule_hook(self::CRON_HOOK);
             wp_unschedule_hook(self::QUEUE_HOOK);
@@ -381,6 +395,21 @@ final class MetisBot_AI_Connector
             wp_unschedule_hook(self::TAXONOMY_FANOUT_HOOK);
             wp_unschedule_hook(self::WEBHOOK_WORKER_HOOK);
             wp_unschedule_hook(self::WEBHOOK_CLEANUP_HOOK);
+        }
+    }
+
+    /** Activation and deactivation: clears page caches when the stored configuration embeds the widget. */
+    private static function purge_page_cache_for_stored_widget($options)
+    {
+        try {
+            $connector = self::instance();
+            if ($connector->widget_embed_signature(is_array($options) ? $options : array()) === '') {
+                return false;
+            }
+            $connector->purge_widget_page_cache();
+            return true;
+        } catch (Throwable $e) {
+            return false;
         }
     }
 
@@ -566,6 +595,11 @@ final class MetisBot_AI_Connector
             $ok = $current !== $missing && $current === $value
                 ? true
                 : MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, $value);
+            // Every write of the connector options goes through here (pairing, the widget tab, the setup tab,
+            // platform updates), so this is the one place that notices when cached pages embed a stale widget.
+            if ($ok && $current !== $value) {
+                $this->purge_page_cache_if_widget_changed($current === $missing ? array() : $current, $value);
+            }
         } elseif ($name === self::LOG_OPTION) {
             $current = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::CONNECTOR_LOGS_KEY, $missing);
             $ok = $current !== $missing && $current === $value
@@ -1495,11 +1529,9 @@ final class MetisBot_AI_Connector
             $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, $tab);
             $start_initial_sync = $this->should_start_initial_sync_after_settings_save($current, $options, $tab);
-            $widget_cache_changed = $tab === 'widget' && $this->widget_cache_fingerprint($current) !== $this->widget_cache_fingerprint($options);
             if ($this->persist_option_verified(self::OPTION_NAME, $options, false)) {
-                if ($widget_cache_changed) {
-                    $this->purge_widget_page_cache();
-                }
+                // persist_option_verified() already purged the page caches if what the widget embeds changed.
+                $redirect_args = array_merge($redirect_args, $this->widget_cache_notice_args());
                 if ($start_initial_sync) {
                     $this->start_initial_sync();
                     $redirect_args['sync_started'] = '1';
@@ -1525,6 +1557,9 @@ final class MetisBot_AI_Connector
                 if ($result['ok']) {
                     $redirect_args['pairing_success'] = '1';
                     $redirect_args['tab'] = 'health';
+                    // A host CDN (Hostinger hCDN and others) may keep serving pages with the previous bot's widget
+                    // for days, and PHP cannot always clear it, so every successful pairing asks the owner to check.
+                    $redirect_args = array_merge($redirect_args, $this->widget_cache_notice_args(true));
                 } else {
                     $redirect_args['pairing_failed'] = '1';
                     $redirect_args['pairing_error'] = isset($result['remote_error']) && is_scalar($result['remote_error'])
@@ -1653,6 +1688,9 @@ final class MetisBot_AI_Connector
         }
         if ('1' === $this->get_admin_query_arg('pairing_success')) {
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->t('pairing_next_steps')) . '</p></div>';
+        }
+        if ('1' === $this->get_admin_query_arg('cache_notice')) {
+            $this->render_widget_cache_notice($this->get_admin_query_arg('cache_cleared'));
         }
         if ('1' === $this->get_admin_query_arg('pairing_failed')) {
             echo '<div class="notice notice-error is-dismissible"><p>' . esc_html($this->pairing_failure_message($this->get_admin_query_arg('pairing_error'), $this->get_admin_query_arg('retry_minutes'))) . '</p></div>';
@@ -2861,8 +2899,24 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        wp_register_script(self::HANDLE, $src, array(), self::VERSION, true);
+        wp_register_script(self::HANDLE, $src, array(), $this->get_widget_script_version($options), true);
         wp_enqueue_script(self::HANDLE);
+    }
+
+    /**
+     * The loader's ?ver=: the plugin version plus a short revision of the connection (bot key and integration id).
+     * After pairing to another bot, or pairing again, the loader URL is new, so no browser or CDN copy of the old
+     * loader URL is reused. The bot key is already public in the same URL (apiKey=), so the hash reveals nothing.
+     */
+    private function get_widget_script_version($options = null)
+    {
+        $options = is_array($options) ? $options : $this->get_options();
+        $api_key = isset($options['api_key']) && is_scalar($options['api_key']) ? trim((string) $options['api_key']) : '';
+        $integration = isset($options['integration_account_id']) && is_scalar($options['integration_account_id']) ? trim((string) $options['integration_account_id']) : '';
+        if ($api_key === '') {
+            return self::VERSION;
+        }
+        return self::VERSION . '-' . substr(hash('sha256', $api_key . '|' . $integration), 0, 10);
     }
 
     public function filter_widget_script_tag($tag, $handle, $src)
@@ -2944,7 +2998,7 @@ final class MetisBot_AI_Connector
     private function widget_cache_fingerprint($options)
     {
         $options = is_array($options) ? $options : array();
-        $keys = array('widget_enabled', 'api_key', 'load_mode', 'anti_optimization_attrs', 'exclude_cart', 'exclude_checkout', 'exclude_my_account', 'excluded_paths');
+        $keys = array('widget_enabled', 'api_key', 'integration_account_id', 'load_mode', 'anti_optimization_attrs', 'exclude_cart', 'exclude_checkout', 'exclude_my_account', 'excluded_paths');
         $render = array();
         foreach ($keys as $key) {
             $value = array_key_exists($key, $options) && is_scalar($options[$key]) ? (string) $options[$key] : '';
@@ -2954,34 +3008,322 @@ final class MetisBot_AI_Connector
         return is_string($json) ? hash('sha256', $json) : '';
     }
 
+    /**
+     * What cached public pages contain because of the widget: '' when no page embeds it (widget off or no bot key),
+     * otherwise the fingerprint of every setting that changes the embed (bot key, connection, where it loads).
+     */
+    private function widget_embed_signature($options)
+    {
+        $options = is_array($options) ? $options : array();
+        $enabled = isset($options['widget_enabled']) && $options['widget_enabled'] === '1';
+        $api_key = isset($options['api_key']) && is_scalar($options['api_key']) ? trim((string) $options['api_key']) : '';
+        if (!$enabled || $api_key === '') {
+            return '';
+        }
+        return $this->widget_cache_fingerprint($options);
+    }
+
+    /**
+     * Called after every durable write of the connector options. When cached pages would now embed the wrong widget
+     * (another bot after pairing, a widget turned on or off, a changed key or load rule), asks every page cache
+     * this site has to clear itself, once per request.
+     */
+    private function purge_page_cache_if_widget_changed($before, $after)
+    {
+        if ($this->widget_cache_purge_running || $this->widget_embed_signature($before) === $this->widget_embed_signature($after)) {
+            return false;
+        }
+        $this->widget_cache_purge_running = true;
+        try {
+            $purged = $this->purge_widget_page_cache();
+            $this->widget_cache_purged = $purged;
+            $this->log('info', 'Widget embed changed; page caches asked to clear.', array('caches' => empty($purged) ? 'none detected' : implode(',', $purged)), false);
+        } finally {
+            $this->widget_cache_purge_running = false;
+        }
+        return true;
+    }
+
+    /**
+     * Page caches and host caches this plugin can clear, cache id => name shown to the site owner. Each one is
+     * called only when its plugin or host API is present (function_exists, class_exists, has_action).
+     */
+    private static function widget_cache_labels()
+    {
+        return array(
+            'litespeed'     => 'LiteSpeed Cache',
+            'hostinger_cdn' => 'Hostinger CDN (Hostinger Tools)',
+            'rocket'        => 'WP Rocket',
+            'w3tc'          => 'W3 Total Cache',
+            'supercache'    => 'WP Super Cache',
+            'fastest'       => 'WP Fastest Cache',
+            'cache_enabler' => 'Cache Enabler',
+            'siteground'    => 'SiteGround Speed Optimizer',
+            'breeze'        => 'Breeze',
+            'nginx_helper'  => 'Nginx Helper',
+            'kinsta'        => 'Kinsta',
+            'wpengine'      => 'WP Engine',
+            'cloudflare'    => 'Cloudflare',
+            'hummingbird'   => 'Hummingbird',
+            'wp_optimize'   => 'WP-Optimize',
+            'comet'         => 'Comet Cache',
+            'swift'         => 'Swift Performance',
+            'pantheon'      => 'Pantheon',
+            'varnish'       => 'Proxy Cache Purge (Varnish)',
+            'autoptimize'   => 'Autoptimize',
+        );
+    }
+
+    /**
+     * Best effort: asks every page cache present on this site to clear all pages, so visitors stop getting pages
+     * whose HTML still embeds an old widget. Returns the ids (widget_cache_labels()) of the caches that were asked.
+     * A failing or missing cache never throws and never rolls back the saved configuration.
+     *
+     * Hostinger: Hostinger Tools (3.0.79+) clears the Hostinger CDN (hCDN) when LiteSpeed Cache purges everything,
+     * so litespeed_purge_all covers both there. Without LiteSpeed Cache no PHP call clears hCDN; the admin notice
+     * after pairing tells the owner how to flush it in hPanel.
+     */
     private function purge_widget_page_cache()
     {
-        try {
-            if (function_exists('rocket_clean_domain')) {
+        $reason = 'MetisBot widget configuration changed';
+        $attempts = array(
+            // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- third-party caches' own public purge hooks.
+            'litespeed' => function () use ($reason) {
+                if (!has_action('litespeed_purge_all')) {
+                    return false;
+                }
+                do_action('litespeed_purge_all', $reason);
+                return true;
+            },
+            'rocket' => function () {
+                if (!function_exists('rocket_clean_domain')) {
+                    return false;
+                }
                 rocket_clean_domain();
-            }
-        } catch (Throwable $e) {
-            // Cache invalidation is best-effort and must never roll back saved MetisBot configuration.
-        }
-        try {
-            do_action('litespeed_purge_all', 'MetisBot widget configuration changed'); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- LiteSpeed Cache's own public purge hook.
-        } catch (Throwable $e) {
-            // See above: third-party cache failures are isolated from the connector configuration transaction.
-        }
-        try {
-            if (function_exists('w3tc_flush_all')) {
+                return true;
+            },
+            'w3tc' => function () {
+                if (!function_exists('w3tc_flush_all')) {
+                    return false;
+                }
                 w3tc_flush_all();
+                return true;
+            },
+            'supercache' => function () {
+                if (!function_exists('wp_cache_clear_cache')) {
+                    return false;
+                }
+                wp_cache_clear_cache(is_multisite() ? get_current_blog_id() : 0);
+                return true;
+            },
+            'fastest' => function () {
+                if (has_action('wpfc_clear_all_cache')) {
+                    do_action('wpfc_clear_all_cache');
+                    return true;
+                }
+                if (isset($GLOBALS['wp_fastest_cache']) && is_object($GLOBALS['wp_fastest_cache']) && method_exists($GLOBALS['wp_fastest_cache'], 'deleteCache')) {
+                    $GLOBALS['wp_fastest_cache']->deleteCache();
+                    return true;
+                }
+                return false;
+            },
+            'cache_enabler' => function () {
+                if (has_action('cache_enabler_clear_site_cache')) {
+                    do_action('cache_enabler_clear_site_cache');
+                    return true;
+                }
+                if (class_exists('Cache_Enabler') && method_exists('Cache_Enabler', 'clear_complete_cache')) {
+                    call_user_func(array('Cache_Enabler', 'clear_complete_cache'));
+                    return true;
+                }
+                return false;
+            },
+            'siteground' => function () {
+                if (function_exists('sg_cachepress_purge_everything')) {
+                    sg_cachepress_purge_everything();
+                    return true;
+                }
+                if (function_exists('sg_cachepress_purge_cache')) {
+                    sg_cachepress_purge_cache();
+                    return true;
+                }
+                return false;
+            },
+            'breeze' => function () {
+                if (!has_action('breeze_clear_all_cache')) {
+                    return false;
+                }
+                do_action('breeze_clear_all_cache');
+                return true;
+            },
+            'nginx_helper' => function () {
+                if (!has_action('rt_nginx_helper_purge_all')) {
+                    return false;
+                }
+                do_action('rt_nginx_helper_purge_all');
+                return true;
+            },
+            'kinsta' => function () {
+                $kinsta = isset($GLOBALS['kinsta_cache']) && is_object($GLOBALS['kinsta_cache']) && isset($GLOBALS['kinsta_cache']->kinsta_cache_purge)
+                    ? $GLOBALS['kinsta_cache']->kinsta_cache_purge
+                    : null;
+                if (!is_object($kinsta) || !method_exists($kinsta, 'purge_complete_caches')) {
+                    return false;
+                }
+                $kinsta->purge_complete_caches();
+                return true;
+            },
+            'wpengine' => function () {
+                if (!class_exists('WpeCommon') || !method_exists('WpeCommon', 'purge_varnish_cache')) {
+                    return false;
+                }
+                call_user_func(array('WpeCommon', 'purge_varnish_cache'));
+                if (method_exists('WpeCommon', 'purge_memcached')) {
+                    call_user_func(array('WpeCommon', 'purge_memcached'));
+                }
+                return true;
+            },
+            'cloudflare' => function () {
+                $hooks = isset($GLOBALS['cloudflareHooks']) && is_object($GLOBALS['cloudflareHooks']) ? $GLOBALS['cloudflareHooks'] : null;
+                if ($hooks === null) {
+                    foreach (array('\\Cloudflare\\APO\\WordPress\\Hooks', '\\CF\\WordPress\\Hooks') as $class) {
+                        if (class_exists($class)) {
+                            $hooks = new $class();
+                            break;
+                        }
+                    }
+                }
+                if (!is_object($hooks) || !method_exists($hooks, 'purgeCacheEverything')) {
+                    return false;
+                }
+                $hooks->purgeCacheEverything();
+                return true;
+            },
+            'hummingbird' => function () {
+                if (!has_action('wphb_clear_page_cache')) {
+                    return false;
+                }
+                do_action('wphb_clear_page_cache');
+                return true;
+            },
+            'wp_optimize' => function () {
+                if (!function_exists('WP_Optimize')) {
+                    return false;
+                }
+                $wpo = WP_Optimize();
+                if (!is_object($wpo) || !method_exists($wpo, 'get_page_cache')) {
+                    return false;
+                }
+                $cache = $wpo->get_page_cache();
+                if (!is_object($cache) || !method_exists($cache, 'purge')) {
+                    return false;
+                }
+                $cache->purge();
+                return true;
+            },
+            'comet' => function () {
+                if (!class_exists('comet_cache') || !method_exists('comet_cache', 'clear')) {
+                    return false;
+                }
+                call_user_func(array('comet_cache', 'clear'));
+                return true;
+            },
+            'swift' => function () {
+                if (!class_exists('Swift_Performance_Cache') || !method_exists('Swift_Performance_Cache', 'clear_all_cache')) {
+                    return false;
+                }
+                call_user_func(array('Swift_Performance_Cache', 'clear_all_cache'));
+                return true;
+            },
+            'pantheon' => function () {
+                if (function_exists('pantheon_wp_clear_edge_all')) {
+                    pantheon_wp_clear_edge_all();
+                    return true;
+                }
+                if (function_exists('pantheon_clear_edge_all')) {
+                    pantheon_clear_edge_all();
+                    return true;
+                }
+                return false;
+            },
+            'varnish' => function () {
+                if (!class_exists('VarnishPurger') || !method_exists('VarnishPurger', 'purge_url') || !method_exists('VarnishPurger', 'the_home_url')) {
+                    return false;
+                }
+                call_user_func(array('VarnishPurger', 'purge_url'), call_user_func(array('VarnishPurger', 'the_home_url')) . '/?vhp-regex');
+                return true;
+            },
+            // Autoptimize is not a page cache, but clearing it tells about fifteen page caches (and Cloudflare)
+            // to clear as well, which reaches caches this list does not know.
+            'autoptimize' => function () {
+                if (!class_exists('autoptimizeCache') || !method_exists('autoptimizeCache', 'clearall')) {
+                    return false;
+                }
+                call_user_func(array('autoptimizeCache', 'clearall'));
+                return true;
+            },
+            // phpcs:enable WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+        );
+
+        $purged = array();
+        foreach ($attempts as $id => $attempt) {
+            try {
+                if ($attempt() === true) {
+                    $purged[] = $id;
+                }
+            } catch (Throwable $e) {
+                // Cache invalidation is best-effort and must never roll back saved MetisBot configuration.
             }
-        } catch (Throwable $e) {
-            // W3 Total Cache is optional; cache failures do not invalidate the saved connector configuration.
+        }
+        if (in_array('litespeed', $purged, true) && class_exists('Hostinger\\Cdn\\LiteSpeedHooks') && !empty($_SERVER['H_PLATFORM'])) {
+            $purged[] = 'hostinger_cdn';
         }
         try {
-            if (function_exists('wp_cache_clear_cache')) {
-                wp_cache_clear_cache();
-            }
+            /**
+             * Lets a host or a site's own code clear a cache this plugin does not know (a CDN API, a reverse proxy).
+             *
+             * @param string[] $purged Ids of the caches already asked to clear.
+             */
+            do_action('metisbot_ai_purge_page_cache', $purged);
         } catch (Throwable $e) {
-            // WP Super Cache is optional; cache failures do not invalidate the saved connector configuration.
+            // Same rule for site-specific purge code.
         }
+        return $purged;
+    }
+
+    /**
+     * Redirect arguments for the «clear your CDN» notice: after a widget change that purged caches, and after
+     * every successful pairing ($always).
+     */
+    private function widget_cache_notice_args($always = false)
+    {
+        if ($this->widget_cache_purged === null && !$always) {
+            return array();
+        }
+        $args = array('cache_notice' => '1');
+        if (!empty($this->widget_cache_purged)) {
+            $args['cache_cleared'] = implode(',', $this->widget_cache_purged);
+        }
+        return $args;
+    }
+
+    /** The «clear your CDN» notice: what was cleared automatically, and how to flush a host CDN (Hostinger). */
+    private function render_widget_cache_notice($cleared_raw)
+    {
+        $labels = self::widget_cache_labels();
+        $names = array();
+        foreach (explode(',', is_scalar($cleared_raw) ? (string) $cleared_raw : '') as $id) {
+            $id = sanitize_key($id);
+            if ($id !== '' && isset($labels[$id]) && !in_array($labels[$id], $names, true)) {
+                $names[] = $labels[$id];
+            }
+        }
+        echo '<div class="notice notice-warning is-dismissible metisbot-ai-cache-notice"><p><strong>' . esc_html($this->t('widget_cache_notice')) . '</strong></p>';
+        if (!empty($names)) {
+            echo '<p>' . esc_html($this->t('widget_cache_cleared', array(implode(', ', $names)))) . '</p>';
+        }
+        echo '<p>' . esc_html($this->t('widget_cache_hostinger_howto')) . '</p>';
+        echo '<p>' . esc_html($this->t('widget_cache_other_hosts')) . '</p></div>';
     }
 
     private function should_load_widget_globally()
@@ -3087,7 +3429,7 @@ final class MetisBot_AI_Connector
         }
 
         if (!wp_script_is(self::HANDLE, 'registered')) {
-            wp_register_script(self::HANDLE, $src, array(), self::VERSION, true);
+            wp_register_script(self::HANDLE, $src, array(), $this->get_widget_script_version($options), true);
         }
         wp_enqueue_script(self::HANDLE);
 

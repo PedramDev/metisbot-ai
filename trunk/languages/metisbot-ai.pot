@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.2\n"
+"Project-Id-Version: MetisBot AI Connector 2.3.3\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -123,6 +123,9 @@ msgid "Choose which product information is available to MetisBot. Plan and panel
 msgstr ""
 
 msgid "Clear logs"
+msgstr ""
+
+msgid "Cleared automatically: %s."
 msgstr ""
 
 msgid "Compatibility risks"
@@ -329,6 +332,9 @@ msgstr ""
 msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
 msgstr ""
 
+msgid "Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click \"Flush cache\"; for the server cache open Websites → Manage site → Cache Manager and purge all."
+msgstr ""
+
 msgid "How this section works"
 msgstr ""
 
@@ -336,6 +342,9 @@ msgid "If the hosting panel asks only for a PHP script path and rejects commands
 msgstr ""
 
 msgid "If the same product changes again during this delay, only the latest update is sent."
+msgstr ""
+
+msgid "If your site uses a CDN or a host cache, clear that cache so visitors see the widget of the new bot."
 msgstr ""
 
 msgid "In progress"
@@ -561,6 +570,9 @@ msgid "Operational status"
 msgstr ""
 
 msgid "Order tracking"
+msgstr ""
+
+msgid "Other hosts and Cloudflare: use \"Purge all\" or \"Purge everything\" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot."
 msgstr ""
 
 msgid "PHP"

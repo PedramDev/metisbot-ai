@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.2\n"
+"Project-Id-Version: MetisBot AI Connector 2.3.3\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -126,6 +126,9 @@ msgstr "Choisissez les informations produit mises à la disposition de MetisBot.
 
 msgid "Clear logs"
 msgstr "Effacer les journaux"
+
+msgid "Cleared automatically: %s."
+msgstr "Vidés automatiquement : %s."
 
 msgid "Compatibility risks"
 msgstr "Risques de compatibilité"
@@ -331,6 +334,9 @@ msgstr "Endpoint de santé"
 msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
 msgstr "Aide le widget de chat à se charger correctement lorsque des extensions de cache, d’optimisation ou de sécurité sont actives."
 
+msgid "Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click \"Flush cache\"; for the server cache open Websites → Manage site → Cache Manager and purge all."
+msgstr "Hostinger : dans hPanel, ouvrez Websites → Manage site → Performance → CDN et cliquez sur « Flush cache » ; pour le cache serveur, ouvrez Websites → Manage site → Cache Manager et purgez tout."
+
 msgid "How this section works"
 msgstr "Fonctionnement de cette section"
 
@@ -339,6 +345,9 @@ msgstr "Si le panneau de votre hébergement demande uniquement le chemin d’un 
 
 msgid "If the same product changes again during this delay, only the latest update is sent."
 msgstr "Si le même produit est de nouveau modifié pendant ce délai, seule la dernière mise à jour est envoyée."
+
+msgid "If your site uses a CDN or a host cache, clear that cache so visitors see the widget of the new bot."
+msgstr "Si votre site utilise un CDN ou un cache d’hébergeur, videz ce cache pour que les visiteurs voient le widget du nouveau bot."
 
 msgid "In progress"
 msgstr "En cours"
@@ -564,6 +573,9 @@ msgstr "État opérationnel"
 
 msgid "Order tracking"
 msgstr "Suivi des commandes"
+
+msgid "Other hosts and Cloudflare: use \"Purge all\" or \"Purge everything\" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot."
+msgstr "Autres hébergeurs et Cloudflare : utilisez « Purge all » ou « Purge everything » dans le panneau de l’hébergeur ou du CDN. D’ici là, les pages enregistrées auparavant peuvent encore afficher l’ancien bot."
 
 msgid "PHP"
 msgstr "PHP"

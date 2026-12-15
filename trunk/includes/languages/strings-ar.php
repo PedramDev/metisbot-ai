@@ -389,4 +389,8 @@ return array(
     'health_auto_report_recent' => 'وصل آخر تقرير حالة تلقائي إلى MetisBot قبل %d دقيقة.',
     'health_auto_report_late' => 'وصل آخر تقرير حالة تلقائي إلى MetisBot قبل %d دقيقة. تأكد من أن WP-Cron أو مهمة cron على الخادم تعمل على هذا الموقع.',
     'health_auto_report_never' => 'لم يصل أي تقرير حالة تلقائي إلى MetisBot بعد. تأكد من أن WP-Cron أو مهمة cron على الخادم تعمل على هذا الموقع.',
+    'widget_cache_notice' => 'إذا كان موقعك يستخدم شبكة CDN أو ذاكرة تخزين مؤقت لدى الاستضافة، فامسح هذه الذاكرة ليرى الزوار أداة الروبوت الجديد.',
+    'widget_cache_cleared' => 'تم المسح تلقائيًا: %s.',
+    'widget_cache_hostinger_howto' => 'Hostinger: في hPanel افتح Websites ← Manage site ← Performance ← CDN وانقر «Flush cache»؛ ولذاكرة الخادم افتح Websites ← Manage site ← Cache Manager وامسح الكل.',
+    'widget_cache_other_hosts' => 'الاستضافات الأخرى وCloudflare: استخدم «Purge all» أو «Purge everything» في لوحة الاستضافة أو CDN. وحتى ذلك الحين قد تعرض الصفحات المحفوظة سابقًا الروبوت السابق.',
 );

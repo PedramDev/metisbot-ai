@@ -1373,6 +1373,10 @@ final class MetisBot_AI_Admin_Localization
                 'health_auto_report_recent' => 'The last automatic health report reached MetisBot %d minute(s) ago.',
                 'health_auto_report_late' => 'The last automatic health report reached MetisBot %d minute(s) ago. Check that WP-Cron or a server cron runs on this site.',
                 'health_auto_report_never' => 'No automatic health report has reached MetisBot yet. Check that WP-Cron or a server cron runs on this site.',
+                'widget_cache_notice' => 'If your site uses a CDN or a host cache, clear that cache so visitors see the widget of the new bot.',
+                'widget_cache_cleared' => 'Cleared automatically: %s.',
+                'widget_cache_hostinger_howto' => 'Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click "Flush cache"; for the server cache open Websites → Manage site → Cache Manager and purge all.',
+                'widget_cache_other_hosts' => 'Other hosts and Cloudflare: use "Purge all" or "Purge everything" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot.',
             ),
             'fa' => array(
                 'pairing_next_steps' => 'حالا «ارسال محتوای وردپرس» را در بخش محتوای وردپرس و «فعال‌سازی همگام‌سازی خودکار» را در بخش همگام‌سازی روشن کنید.',
@@ -1390,6 +1394,10 @@ final class MetisBot_AI_Admin_Localization
                 'health_auto_report_recent' => 'آخرین گزارش خودکار وضعیت %d دقیقه پیش به پلتفرم رسید.',
                 'health_auto_report_late' => 'آخرین گزارش خودکار وضعیت %d دقیقه پیش به پلتفرم رسید. بررسی کنید زمان‌بندی داخلی وردپرس یا زمان‌بندی سرور روی این سایت اجرا می‌شود.',
                 'health_auto_report_never' => 'هنوز هیچ گزارش خودکار وضعیتی به پلتفرم نرسیده است. بررسی کنید زمان‌بندی داخلی وردپرس یا زمان‌بندی سرور روی این سایت اجرا می‌شود.',
+                'widget_cache_notice' => 'اگر سایت شما CDN یا کش میزبان دارد، کش را پاک کنید تا ویجت ربات جدید نمایش داده شود.',
+                'widget_cache_cleared' => 'این کش‌ها خودکار پاک شدند: %s.',
+                'widget_cache_hostinger_howto' => 'هاستینگر: در hPanel مسیر Websites ← Manage site ← Performance ← CDN را باز کنید و «Flush cache» را بزنید؛ برای کش سرور، Websites ← Manage site ← Cache Manager را باز کنید و همه را پاک کنید.',
+                'widget_cache_other_hosts' => 'میزبان‌های دیگر و Cloudflare: در پنل میزبان یا CDN گزینهٔ «Purge all» یا «Purge everything» را بزنید. تا آن موقع ممکن است صفحه‌هایی که قبلاً ذخیره شده‌اند هنوز ربات قبلی را نشان دهند.',
             ),
             'fr' => array(
                 'pairing_next_steps' => 'Activez ensuite « Envoyer le contenu WordPress » dans l’onglet Contenu WordPress et « Synchronisation automatique » dans l’onglet Synchronisation.',
@@ -1407,6 +1415,10 @@ final class MetisBot_AI_Admin_Localization
                 'health_auto_report_recent' => 'Le dernier rapport de santé automatique est parvenu à MetisBot il y a %d minute(s).',
                 'health_auto_report_late' => 'Le dernier rapport de santé automatique est parvenu à MetisBot il y a %d minute(s). Vérifiez que WP-Cron ou une tâche cron du serveur s’exécute sur ce site.',
                 'health_auto_report_never' => 'Aucun rapport de santé automatique n’est encore parvenu à MetisBot. Vérifiez que WP-Cron ou une tâche cron du serveur s’exécute sur ce site.',
+                'widget_cache_notice' => 'Si votre site utilise un CDN ou un cache d’hébergeur, videz ce cache pour que les visiteurs voient le widget du nouveau bot.',
+                'widget_cache_cleared' => 'Vidés automatiquement : %s.',
+                'widget_cache_hostinger_howto' => 'Hostinger : dans hPanel, ouvrez Websites → Manage site → Performance → CDN et cliquez sur « Flush cache » ; pour le cache serveur, ouvrez Websites → Manage site → Cache Manager et purgez tout.',
+                'widget_cache_other_hosts' => 'Autres hébergeurs et Cloudflare : utilisez « Purge all » ou « Purge everything » dans le panneau de l’hébergeur ou du CDN. D’ici là, les pages enregistrées auparavant peuvent encore afficher l’ancien bot.',
             ),
         );
     }

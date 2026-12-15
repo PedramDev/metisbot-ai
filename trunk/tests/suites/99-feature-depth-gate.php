@@ -99,6 +99,7 @@ test_case('every operational subsystem has happy failure recovery and security d
         'property boundaries' => array('52-property-boundary-depth.php', array('endpoint attack corpus','widget script source','Jalali','retry hints')),
         'compatibility risks' => array('54-compatibility-risk-boundaries.php', array('corrupt plugin metadata','multisite','cache security')),
         'widget cache compatibility' => array('122-widget-cache-csp-depth.php', array('data-nowprocket','widget_cache_fingerprint','purge_widget_page_cache','litespeed_purge_all','rocket_clean_domain')),
+        'widget cache purge on pairing' => array('132-widget-cache-purge-on-pairing.php', array('purge_page_cache_if_widget_changed','Hostinger','get_widget_script_version','cache_notice','deactivation')),
         'hook argument boundaries' => array('57-hook-argument-boundaries.php', array('WordPress content deletion','taxonomy lifecycle','Woo product','Woo meta','Woo terms')),
         'PHP 7.4 compatibility' => array('72-php74-compatibility-depth.php', array('declared PHP floor remains exactly 7.4','no language tokens introduced after PHP 7.4','no union intersection or mixed types','constructor property promotion')),
         'SQL boundary' => array('73-sql-boundary-depth.php', array('injection-shaped value cannot widen result set','limit is clamped','use wpdb prepare','request globals','prepare argument arrays')),

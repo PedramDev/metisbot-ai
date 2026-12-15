@@ -328,6 +328,30 @@ The plugin declares HPOS compatibility for custom order tables. Since this conne
 
 If WooCommerce introduces stable custom product tables in the future, the plugin should remain safer than direct SQL implementations because product data is read through WooCommerce APIs. Still, explicit compatibility testing should be done once that feature becomes generally available.
 
+### 11b. Widget cache after pairing (2.3.3)
+
+The widget is a `<script>` tag in every public page: `{platform}/Widget/download/LoaderV3.js?apiKey=<bot key>&ver=<plugin version>-<revision>`.
+A page cache or CDN that stored a page before a pairing keeps serving the previous bot's key until it expires
+(Hostinger CDN: `Cache-Control: public, max-age=604800`, seven days).
+
+- **When the plugin purges.** `persist_option_verified()` is the only writer of the connector options. After each durable write it compares
+  `widget_embed_signature()` before and after: empty when no page embeds the widget (widget off or no key), otherwise a hash of the widget switch,
+  bot key, integration id, load mode, page exclusions and optimizer attributes. A change calls `purge_widget_page_cache()` once per request.
+  This covers pairing, pairing again, the widget tab, and any later write. `activate()` and `deactivate()` purge when the stored widget is on.
+- **What it purges.** Every cache whose API is present (`function_exists` / `class_exists` / `has_action`), each call in its own `try`:
+  LiteSpeed Cache (`litespeed_purge_all`), WP Rocket, W3 Total Cache, WP Super Cache, WP Fastest Cache, Cache Enabler, SiteGround Optimizer, Breeze,
+  Nginx Helper, Kinsta, WP Engine, Cloudflare (official plugin), Hummingbird, WP-Optimize, Comet Cache, Swift Performance, Pantheon,
+  Proxy Cache Purge, Autoptimize; then the action `metisbot_ai_purge_page_cache` with the list of cache ids.
+- **Hostinger.** Hostinger documents no PHP API for its CDN. Hostinger Tools 3.0.79+ purges the CDN through the Hostinger API when LiteSpeed Cache
+  fires `litespeed_purged_all` (only on the Hostinger platform, `$_SERVER['H_PLATFORM']`), so `litespeed_purge_all` covers both there.
+  Without LiteSpeed Cache the CDN cannot be cleared from PHP: after every successful pairing the admin shows a notice with the hPanel steps
+  (Websites → Manage site → Performance → CDN → Flush cache; server cache: Cache Manager).
+- **Loader revision.** `ver` is `VERSION-` plus the first 10 hex characters of `sha256(apiKey|integrationAccountId)`, so a new connection gets a
+  new loader URL even with the same key. The key is already public in the same URL.
+- **Server side (MetisBot, not this plugin).** A page that a CDN still serves with an old key keeps loading the old bot until the cache expires.
+  The backend should refuse the widget key of a WordPress connection that a newer pairing replaced (the loader and widget session answer
+  "this widget was replaced" instead of opening the old bot). This is a separate MetisBot change.
+
 ### 12. Internationalization
 
 Text domain:
@@ -503,6 +527,15 @@ Authorization: Bearer TOKEN
 افزونه برای محصول ها از API خود ووکامرس استفاده می کند، نه query مستقیم به جدول ها. این برای سازگاری آینده بهتر است.
 
 برای HPOS هم اعلام سازگاری شده است. چون افزونه فعلا سفارش ها را sync نمی کند و تمرکز آن روی محصول است، HPOS نباید مسیر اصلی افزونه را خراب کند.
+
+### ۸ب. کش ویجت بعد از اتصال (۲.۳.۳)
+
+ویجت یک تگ `<script>` در همهٔ صفحه‌هاست و کلید ربات در نشانی آن است. اگر کش صفحه یا CDN صفحه را قبل از اتصال ذخیره کرده باشد، تا پایان عمر کش ربات قبلی نمایش داده می‌شود (CDN هاستینگر: هفت روز).
+
+- هر بار که تنظیمات افزونه ذخیره می‌شود (`persist_option_verified`) و آنچه صفحه‌ها نشان می‌دهند عوض شده باشد (اتصال به ربات دیگر، اتصال دوباره، کلید تازه، روشن یا خاموش کردن ویجت، قواعد بارگذاری، فعال یا غیرفعال کردن افزونه)، همهٔ کش‌های موجود پاک می‌شوند: LiteSpeed، WP Rocket، W3TC، WP Super Cache، WP Fastest Cache، Cache Enabler، SiteGround، Breeze، Nginx Helper، Kinsta، WP Engine، Cloudflare و چند مورد دیگر.
+- هاستینگر: افزونهٔ Hostinger Tools (۳.۰.۷۹ به بعد) وقتی LiteSpeed کش را پاک می‌کند، CDN هاستینگر را هم پاک می‌کند. بدون LiteSpeed راهی از PHP نیست؛ بعد از هر اتصال پیامی مسیر hPanel را نشان می‌دهد (Websites ← Manage site ← Performance ← CDN ← Flush cache).
+- نشانی اسکریپت ویجت با هر اتصال عوض می‌شود (`ver` = نسخه + خلاصهٔ کلید و شناسهٔ اتصال).
+- سمت سرور (جدا از افزونه): MetisBot باید کلید ویجتِ اتصالی را که با اتصال تازه جایگزین شده رد کند تا صفحهٔ کش‌شده ربات قدیمی را باز نکند.
 
 ### 9. چند زبانه
 
