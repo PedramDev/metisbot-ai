@@ -115,6 +115,8 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 * WooCommerce stock changes from orders, cancellations, refunds with restock and order edits now always reach MetisBot as a stock change, also when product or variation updates are switched off.
 * When MetisBot asks the site to slow down (HTTP 429, for example during the first sync of a large store), the queue waits and retries without using up delivery attempts or pausing the connection.
 * The first pairing now turns on the synchronization your plan includes (WordPress content, categories, WooCommerce products and automatic synchronization) and starts the first sync right away, with a notice listing what was turned on. Re-pairing never changes a choice you made, and every switch stays editable.
+* Pages excluded from the widget now also match when the path is in Persian or another non-Latin script (typed in letters or copied encoded from the address bar, on every supported PHP version), and Latin letters match without regard to case, so /Private also excludes /private.
+* Release packages are built only after the full test suite passes.
 
 = 2.3.3 =
 * After pairing to another bot, visitors could keep chatting with the previous bot for days, because cached pages still embedded the old widget. Pairing, a new bot key, turning the widget on or off, its load rules and activating or deactivating the plugin now clear the page caches of about twenty cache plugins and hosts (LiteSpeed Cache with Hostinger CDN, WP Rocket, W3 Total Cache, WP Super Cache, WP Fastest Cache, Cache Enabler, SiteGround, Breeze, Nginx Helper, Cloudflare, Kinsta, WP Engine and others).

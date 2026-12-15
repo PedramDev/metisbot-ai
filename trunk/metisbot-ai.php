@@ -1646,7 +1646,8 @@ final class MetisBot_AI_Connector
 
     /**
      * The sentence after "Pairing completed": what the first pairing turned on, or, when it turned on nothing,
-     * how to turn synchronization on by hand.
+     * how to turn synchronization on by hand. A re-pair where both switches that sentence names ("Send WordPress
+     * content" and "Automatic synchronization") are already on gets no instruction at all.
      */
     private function pairing_follow_up_text($auto_enabled)
     {
@@ -1658,6 +1659,10 @@ final class MetisBot_AI_Connector
             }
         }
         if (empty($labels)) {
+            $options = $this->get_options();
+            if ('1' === $options['wordpress_sync_enabled'] && '1' === $options['webhook_enabled']) {
+                return '';
+            }
             return $this->t('pairing_next_steps');
         }
 
@@ -1725,7 +1730,7 @@ final class MetisBot_AI_Connector
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('test_log_sent')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_success')) {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->pairing_follow_up_text($this->get_admin_query_arg('auto_enabled'))) . '</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html(trim($this->t('pairing_success') . ' ' . $this->pairing_follow_up_text($this->get_admin_query_arg('auto_enabled')))) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('cache_notice')) {
             $this->render_widget_cache_notice($this->get_admin_query_arg('cache_cleared'));
@@ -3407,8 +3412,9 @@ final class MetisBot_AI_Connector
             if (isset($_SERVER['REQUEST_URI']) && !is_scalar($_SERVER['REQUEST_URI'])) {
                 return false;
             }
-            $current_path = isset($_SERVER['REQUEST_URI']) ? wp_parse_url(esc_url_raw(wp_unslash((string) $_SERVER['REQUEST_URI'])), PHP_URL_PATH) : '';
-            $current_path = '/' . ltrim(is_scalar($current_path) ? (string) $current_path : '', '/');
+            $current_path = isset($_SERVER['REQUEST_URI']) ? $this->excluded_paths_url_path(esc_url_raw(wp_unslash((string) $_SERVER['REQUEST_URI']))) : '';
+            $current_path = '/' . ltrim($current_path, '/');
+            $current_path = $this->normalize_excluded_path_for_compare($current_path);
             foreach ($excluded_paths as $path) {
                 if ($path !== '/' && strpos($current_path, $path) === 0) {
                     return false;
@@ -3437,12 +3443,47 @@ final class MetisBot_AI_Connector
             if ($line === '') {
                 continue;
             }
+            // A whole URL pasted from the address bar: keep its path only.
+            if (preg_match('#^https?://#i', $line)) {
+                $url_path = $this->excluded_paths_url_path($line);
+                $line = $url_path !== '' ? $url_path : '/';
+            }
+            $line = $this->normalize_excluded_path_for_compare('/' . trim($line, '/'));
             $line = '/' . trim($line, '/');
             $paths[] = $line . '/';
             $paths[] = rtrim($line, '/');
         }
 
         return array_unique(array_filter($paths));
+    }
+
+    /**
+     * Excluded paths (TEST_GAPS 15 Dec 2026, row 47): browsers send a Persian path percent-encoded
+     * (/%D9%85%D8%AD%D8%B5%D9%88%D9%84) while the admin types it in Persian letters, and the old byte-exact,
+     * case-sensitive compare never matched. Both sides are percent-decoded and ASCII letters are lowercased
+     * (Persian and other scripts have no case in URLs here and are kept exactly), so /Private, /private,
+     * /محصول and its encoded form compare equal. Prefix matching itself is unchanged.
+     */
+    /**
+     * The path of a request URI or a pasted URL, for the excluded-paths compare. PHP 7.4's parse_url (which
+     * wp_parse_url calls) is not byte-safe on raw non-ASCII input: it turns one byte of «ح» into "_", so /محصول
+     * came back as a broken path (PHP 8 keeps it). Every byte from 0x80 up is percent-encoded first, so the parser
+     * only ever sees ASCII and still splits off the query and fragment itself; normalize_excluded_path_for_compare
+     * decodes the bytes again. Returns '' when there is no path.
+     */
+    private function excluded_paths_url_path($url)
+    {
+        $ascii = preg_replace_callback('/[\x80-\xFF]/', function ($byte) {
+            return '%' . strtoupper(bin2hex($byte[0]));
+        }, (string) $url);
+        $path = wp_parse_url(is_string($ascii) ? $ascii : '', PHP_URL_PATH);
+        return is_string($path) ? $path : '';
+    }
+
+    private function normalize_excluded_path_for_compare($path)
+    {
+        $path = rawurldecode((string) $path);
+        return strtr($path, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
     }
 
     public function shortcode_widget()
