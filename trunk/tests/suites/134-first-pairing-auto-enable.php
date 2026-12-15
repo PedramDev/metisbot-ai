@@ -194,6 +194,11 @@ test_case('auto_enable_granted_sync_switches and pairing_follow_up_text directly
     assert_same(fpa_catalog('en')['pairing_next_steps'],invoke_private($c,'pairing_follow_up_text',array('')));
     assert_same(fpa_catalog('en')['pairing_next_steps'],invoke_private($c,'pairing_follow_up_text',array(array('webhooks'))));
     assert_contains('WooCommerce products, automatic synchronization.',invoke_private($c,'pairing_follow_up_text',array('woocommerce_products,webhooks,woocommerce_products')));
+    // A re-pair with both switches of the manual sentence already on: no instruction to turn them on.
+    $o=invoke_private($c,'get_options'); $o['wordpress_sync_enabled']='1'; $o['webhook_enabled']='1'; MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY,$o);
+    assert_same('',invoke_private($c,'pairing_follow_up_text',array('')),'both switches already on: no manual steps');
+    $o['webhook_enabled']='0'; MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY,$o);
+    assert_same(fpa_catalog('en')['pairing_next_steps'],invoke_private($c,'pairing_follow_up_text',array('')),'one switch still off: the manual steps stay');
 });
 
 exit(run_registered_tests());
