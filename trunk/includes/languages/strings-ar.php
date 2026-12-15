@@ -393,4 +393,10 @@ return array(
     'widget_cache_cleared' => 'تم المسح تلقائيًا: %s.',
     'widget_cache_hostinger_howto' => 'Hostinger: في hPanel افتح Websites ← Manage site ← Performance ← CDN وانقر «Flush cache»؛ ولذاكرة الخادم افتح Websites ← Manage site ← Cache Manager وامسح الكل.',
     'widget_cache_other_hosts' => 'الاستضافات الأخرى وCloudflare: استخدم «Purge all» أو «Purge everything» في لوحة الاستضافة أو CDN. وحتى ذلك الحين قد تعرض الصفحات المحفوظة سابقًا الروبوت السابق.',
+    'pairing_auto_enabled' => 'بناءً على خطتك، تم تفعيل ما يلي: %s. بدأت المزامنة الأولى؛ يمكنك إيقاف أي منها مرة أخرى من تبويبه.',
+    'auto_enabled_wordpress_content' => 'محتوى WordPress',
+    'auto_enabled_wordpress_taxonomies' => 'تصنيفات WordPress',
+    'auto_enabled_woocommerce_products' => 'منتجات WooCommerce',
+    'auto_enabled_webhooks' => 'المزامنة التلقائية',
+    'auto_enabled_separator' => '، ',
 );

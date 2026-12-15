@@ -344,6 +344,15 @@ Measured in the local lab (WooCommerce 11.3.1, real Store API checkouts, fake Me
 
 MetisBot admits `woocommerce.webhooks.per.minute` per connection (one WooCommerce capacity unit is 30 a minute) and answers 429 `webhook_rate_limited` with Retry-After above it. 2.3.3 counted 429 as a transport failure: three in a row opened the platform circuit (health reports paused with it) and each throttled delivery used an attempt. 2.3.4: a 429 closes the circuit like any concrete answer; the job keeps its attempt; the whole queue waits for Retry-After (60 s without one, at most 15 minutes, state `webhook_platform_throttle_until`) and the worker claims nothing meanwhile.
 
+**First pairing turns synchronization on (2.3.4, owner decision 15 Dec).** Before 2.3.4 `apply_remote_capabilities()` granted the plan but left
+`wordpress_sync_enabled`, `wordpress_taxonomy_sync_enabled`, `woo_endpoint_enabled` and `webhook_enabled` at `0`, so the `start_initial_sync()` that
+pairing calls marked every part done and sent nothing. Now `resolve_pairing_code()` calls `auto_enable_granted_sync_switches()` when the site was
+never paired (`setup_completed` is not `1`) and the admin never saved a synchronization tab (`sync_settings_saved`, set by `save_settings` on the
+`dashboard`, `wordpress`, `woocommerce` and `webhooks` tabs = `SYNC_SETTING_TABS`). It turns on each switch whose capability and connector policy
+(including `master_enabled`) are granted, Woo only while WooCommerce is active, and `webhook_enabled` when any of them was turned on. It never turns
+anything off. The redirect carries `auto_enabled=<parts>` and the notice lists them (`pairing_auto_enabled`, 8 languages); without parts it shows
+the manual steps (`pairing_next_steps`) as before. Later plan refreshes keep the old rule: a plan grants, only the admin turns on.
+
 ### 11b. Widget cache after pairing (2.3.3)
 
 The widget is a `<script>` tag in every public page: `{platform}/Widget/download/LoaderV3.js?apiKey=<bot key>&ver=<plugin version>-<revision>`.
@@ -549,6 +558,8 @@ Authorization: Bearer TOKEN
 در آزمایشگاه محلی (WooCommerce 11.3.1، خرید واقعی با Store API) ثابت شد که سفارش، لغو سفارش، استرداد با بازگشت موجودی و ویرایش سفارش، `_stock` را با SQL مستقیم می‌نویسند (`wc_update_product_stock`)، پس هیچ هوک `*_post_meta`ی اجرا نمی‌شود. فقط `woocommerce_product_set_stock` و `woocommerce_variation_set_stock` اجرا می‌شوند. در ۲.۳.۳ اگر «به‌روزرسانی محصول» (یا «تغییر متغیرها») خاموش بود، فروش هیچ پیامی به MetisBot نمی‌فرستاد. ۲.۳.۴ این دو هوک را هم گوش می‌دهد و `product.stock_changed` می‌فرستد؛ صف برای هر محصول فقط آخرین وضعیت را یک بار می‌فرستد.
 
 MetisBot بالاتر از سقف دقیقه‌ای پلن پاسخ 429 می‌دهد. در ۲.۳.۳ سه پاسخ 429 پشت سر هم قطع‌کن (circuit breaker) را باز می‌کرد و هر بار یک تلاش ارسال مصرف می‌شد. در ۲.۳.۴ پاسخ 429 قطع‌کن را باز نمی‌کند، تلاشی مصرف نمی‌شود و کل صف تا پایان Retry-After صبر می‌کند (بی Retry-After شصت ثانیه، حداکثر ۱۵ دقیقه).
+
+**اولین اتصال همگام‌سازی را روشن می‌کند (۲.۳.۴، تصمیم مالک ۱۵ دسامبر).** تا ۲.۳.۳ اتصال پلن را اعمال می‌کرد ولی کلیدهای همگام‌سازی محلی خاموش می‌ماندند و همگام‌سازی اولیه چیزی نمی‌فرستاد. حالا اگر سایت هیچ‌وقت متصل نشده باشد (`setup_completed`) و مدیر هیچ‌وقت بخش‌های داشبورد، محتوای وردپرس، ووکامرس یا همگام‌سازی را ذخیره نکرده باشد (`sync_settings_saved`)، اولین اتصال موفق دقیقاً همان کلیدهایی را روشن می‌کند که پلن و سیاست اتصال اجازه داده‌اند و همگام‌سازی اولیه را شروع می‌کند. اتصال دوباره انتخاب مدیر را تغییر نمی‌دهد، این کار هیچ کلیدی را خاموش نمی‌کند و همهٔ کلیدها قابل ویرایش می‌مانند. پیام بعد از اتصال به هشت زبان می‌گوید چه چیزهایی روشن شد.
 
 ### ۸ب. کش ویجت بعد از اتصال (۲.۳.۳)
 

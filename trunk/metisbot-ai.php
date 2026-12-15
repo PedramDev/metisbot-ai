@@ -53,6 +53,10 @@ final class MetisBot_AI_Connector
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
     const LOG_OPTION = 'metisbot_ai_connector_logs';
+    /** Admin tabs that hold synchronization switches; saving one records the admin's choice (2.3.4). */
+    const SYNC_SETTING_TABS = array('dashboard', 'wordpress', 'woocommerce', 'webhooks');
+    /** What the first pairing may turn on, in notice order (2.3.4). */
+    const AUTO_ENABLE_PARTS = array('wordpress_content', 'wordpress_taxonomies', 'woocommerce_products', 'webhooks');
     const HANDLE = 'metisbot-ai-widget-loader';
     const CRON_HOOK = 'metisbot_ai_send_product_webhook';
     const QUEUE_HOOK = 'metisbot_ai_process_http_queue';
@@ -440,6 +444,7 @@ final class MetisBot_AI_Connector
             'widget_enabled'           => '0',
             'pairing_code'            => '',
             'setup_completed'         => '0',
+            'sync_settings_saved'     => '0',
             'api_key'                  => '',
             'load_mode'                => 'global',
             'anti_optimization_attrs'  => '1',
@@ -1534,6 +1539,10 @@ final class MetisBot_AI_Connector
             $current = $this->get_options();
             $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, $tab);
+            if (in_array($tab, self::SYNC_SETTING_TABS, true)) {
+                // 2.3.4: the admin has made a choice on a synchronization tab; a later first pairing respects it.
+                $options['sync_settings_saved'] = '1';
+            }
             $start_initial_sync = $this->should_start_initial_sync_after_settings_save($current, $options, $tab);
             if ($this->persist_option_verified(self::OPTION_NAME, $options, false)) {
                 // persist_option_verified() already purged the page caches if what the widget embeds changed.
@@ -1562,6 +1571,9 @@ final class MetisBot_AI_Connector
                 $result = $this->resolve_pairing_code($options);
                 if ($result['ok']) {
                     $redirect_args['pairing_success'] = '1';
+                    if (!empty($result['auto_enabled']) && is_array($result['auto_enabled'])) {
+                        $redirect_args['auto_enabled'] = implode(',', $result['auto_enabled']);
+                    }
                     $redirect_args['tab'] = 'health';
                     // A host CDN (Hostinger hCDN and others) may keep serving pages with the previous bot's widget
                     // for days, and PHP cannot always clear it, so every successful pairing asks the owner to check.
@@ -1632,6 +1644,26 @@ final class MetisBot_AI_Connector
         exit;
     }
 
+    /**
+     * The sentence after "Pairing completed": what the first pairing turned on, or, when it turned on nothing,
+     * how to turn synchronization on by hand.
+     */
+    private function pairing_follow_up_text($auto_enabled)
+    {
+        $labels = array();
+        foreach (explode(',', is_scalar($auto_enabled) ? (string) $auto_enabled : '') as $part) {
+            $part = sanitize_key($part);
+            if (in_array($part, self::AUTO_ENABLE_PARTS, true)) {
+                $labels[$part] = $this->t('auto_enabled_' . $part);
+            }
+        }
+        if (empty($labels)) {
+            return $this->t('pairing_next_steps');
+        }
+
+        return sprintf($this->t('pairing_auto_enabled'), implode($this->t('auto_enabled_separator'), array_values($labels)));
+    }
+
     private function get_admin_query_arg($key)
     {
         $key = (string) $key;
@@ -1693,7 +1725,7 @@ final class MetisBot_AI_Connector
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('test_log_sent')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_success')) {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->t('pairing_next_steps')) . '</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->pairing_follow_up_text($this->get_admin_query_arg('auto_enabled'))) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('cache_notice')) {
             $this->render_widget_cache_notice($this->get_admin_query_arg('cache_cleared'));
@@ -6728,6 +6760,10 @@ final class MetisBot_AI_Connector
         }
 
         $current = $this->get_options();
+        // 2.3.4 (owner decision, 15 Dec): only a site that was never paired and whose admin never saved a
+        // synchronization tab gets the plan-granted switches turned on. A re-pair keeps the admin's choices.
+        $first_pairing = (!isset($current['setup_completed']) || $current['setup_completed'] !== '1')
+            && (!isset($current['sync_settings_saved']) || $current['sync_settings_saved'] !== '1');
         $webhook_value = isset($data['webhookUrl']) && is_scalar($data['webhookUrl']) ? trim((string) $data['webhookUrl']) : '';
         $remote_log_value = isset($data['remoteLogUrl']) && is_scalar($data['remoteLogUrl']) ? trim((string) $data['remoteLogUrl']) : '';
         $remote_health_value = isset($data['healthReportUrl']) && is_scalar($data['healthReportUrl']) ? trim((string) $data['healthReportUrl']) : '';
@@ -6755,6 +6791,7 @@ final class MetisBot_AI_Connector
             ? $data['connectorPolicy']
             : (!empty($data['policy']) && is_array($data['policy']) ? $data['policy'] : array());
         $this->apply_remote_policy($remote_policy, $current);
+        $auto_enabled = $first_pairing ? $this->auto_enable_granted_sync_switches($current) : array();
         $current['setup_completed'] = '1';
         if (!empty($current['remote_log_url'])) {
             $current['remote_logging_enabled'] = '1';
@@ -6778,10 +6815,46 @@ final class MetisBot_AI_Connector
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
             MetisBot_AI_Runtime_Diagnostics::record_connection('verified', 200, 'pairing_succeeded');
         }
-        $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin()));
+        $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin(), 'first_pairing' => $first_pairing, 'auto_enabled' => $auto_enabled));
         $this->start_initial_sync();
         $this->send_periodic_health_report();
-        return array('ok' => true);
+        return array('ok' => true, 'auto_enabled' => $auto_enabled);
+    }
+
+    /**
+     * Turns on the synchronization switches the plan and the connector policy grant, for the first pairing only
+     * (see resolve_pairing_code()). It never turns anything off and the admin can change every switch afterwards.
+     *
+     * @return string[] The parts that were turned on, from AUTO_ENABLE_PARTS.
+     */
+    private function auto_enable_granted_sync_switches(&$options)
+    {
+        $enabled = array();
+        if (!$this->remote_policy_enabled('master_enabled', $options)) {
+            return $enabled;
+        }
+        if ($this->capability_enabled('wordpress_content', $options)
+            && $this->remote_policy_enabled('wordpress_content_enabled', $options)) {
+            $options['wordpress_sync_enabled'] = '1';
+            $enabled[] = 'wordpress_content';
+        }
+        if ($this->capability_enabled('wordpress_content', $options)
+            && $this->remote_policy_enabled('wordpress_taxonomies_enabled', $options)) {
+            $options['wordpress_taxonomy_sync_enabled'] = '1';
+            $enabled[] = 'wordpress_taxonomies';
+        }
+        if ($this->is_woocommerce_active()
+            && $this->capability_enabled('woocommerce_basic', $options)
+            && $this->remote_policy_enabled('woocommerce_products_enabled', $options)) {
+            $options['woo_endpoint_enabled'] = '1';
+            $enabled[] = 'woocommerce_products';
+        }
+        if (!empty($enabled)) {
+            $options['webhook_enabled'] = '1';
+            $enabled[] = 'webhooks';
+        }
+
+        return $enabled;
     }
 
     private function build_diagnostic_report($deep = false)

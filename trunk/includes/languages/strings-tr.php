@@ -393,4 +393,10 @@ return array(
     'widget_cache_cleared' => 'Otomatik temizlenenler: %s.',
     'widget_cache_hostinger_howto' => 'Hostinger: hPanel’de Websites → Manage site → Performance → CDN bölümünü açıp "Flush cache" düğmesine tıklayın; sunucu önbelleği için Websites → Manage site → Cache Manager bölümünü açıp tümünü temizleyin.',
     'widget_cache_other_hosts' => 'Diğer barındırma firmaları ve Cloudflare: barındırma veya CDN panelinde "Purge all" ya da "Purge everything" seçeneğini kullanın. O zamana kadar önceden kaydedilmiş sayfalar hâlâ önceki botu gösterebilir.',
+    'pairing_auto_enabled' => 'Planınıza göre şunlar açıldı: %s. İlk eşitleme başladı; her birini kendi sekmesinden yeniden kapatabilirsiniz.',
+    'auto_enabled_wordpress_content' => 'WordPress içeriği',
+    'auto_enabled_wordpress_taxonomies' => 'WordPress kategorileri ve taksonomileri',
+    'auto_enabled_woocommerce_products' => 'WooCommerce ürünleri',
+    'auto_enabled_webhooks' => 'otomatik eşitleme',
+    'auto_enabled_separator' => ', ',
 );
