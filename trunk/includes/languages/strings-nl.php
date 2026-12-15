@@ -393,4 +393,10 @@ return array(
     'widget_cache_cleared' => 'Automatisch geleegd: %s.',
     'widget_cache_hostinger_howto' => 'Hostinger: open in hPanel Websites → Manage site → Performance → CDN en klik op "Flush cache"; voor de servercache open je Websites → Manage site → Cache Manager en leeg je alles.',
     'widget_cache_other_hosts' => 'Andere hosts en Cloudflare: gebruik "Purge all" of "Purge everything" in het paneel van je host of CDN. Tot dan kunnen eerder opgeslagen pagina’s nog de vorige bot tonen.',
+    'pairing_auto_enabled' => 'Op basis van je abonnement is het volgende ingeschakeld: %s. De eerste synchronisatie is gestart; je kunt elke optie in het eigen tabblad weer uitzetten.',
+    'auto_enabled_wordpress_content' => 'WordPress-content',
+    'auto_enabled_wordpress_taxonomies' => 'WordPress-categorieën en -taxonomieën',
+    'auto_enabled_woocommerce_products' => 'WooCommerce-producten',
+    'auto_enabled_webhooks' => 'automatische synchronisatie',
+    'auto_enabled_separator' => ', ',
 );

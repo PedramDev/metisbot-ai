@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.3\n"
+"Project-Id-Version: MetisBot AI Connector 2.3.4\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -9,6 +9,9 @@ msgid "%d of %d plan capabilities are available"
 msgstr ""
 
 msgid "%s failed item(s) were returned to the delivery queue."
+msgstr ""
+
+msgid ", "
 msgstr ""
 
 msgid "A compact view of connection, delivery queue, worker health and recent runtime behavior."
@@ -72,6 +75,9 @@ msgid "Average platform request"
 msgstr ""
 
 msgid "Background worker"
+msgstr ""
+
+msgid "Based on your plan, these were turned on: %s. The first synchronization has started; you can turn any of them off again in its tab."
 msgstr ""
 
 msgid "Blocked"
@@ -1091,6 +1097,9 @@ msgstr ""
 msgid "WordPress Content"
 msgstr ""
 
+msgid "WordPress categories and taxonomies"
+msgstr ""
+
 msgid "WordPress content"
 msgstr ""
 
@@ -1119,6 +1128,9 @@ msgid "Worker runs"
 msgstr ""
 
 msgid "You do not have permission to change these settings."
+msgstr ""
+
+msgid "automatic synchronization"
 msgstr ""
 
 msgid "cPanel / DirectAdmin when only PHP scripts are allowed"

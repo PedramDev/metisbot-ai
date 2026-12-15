@@ -1377,6 +1377,12 @@ final class MetisBot_AI_Admin_Localization
                 'widget_cache_cleared' => 'Cleared automatically: %s.',
                 'widget_cache_hostinger_howto' => 'Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click "Flush cache"; for the server cache open Websites → Manage site → Cache Manager and purge all.',
                 'widget_cache_other_hosts' => 'Other hosts and Cloudflare: use "Purge all" or "Purge everything" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot.',
+                'pairing_auto_enabled' => 'Based on your plan, these were turned on: %s. The first synchronization has started; you can turn any of them off again in its tab.',
+                'auto_enabled_wordpress_content' => 'WordPress content',
+                'auto_enabled_wordpress_taxonomies' => 'WordPress categories and taxonomies',
+                'auto_enabled_woocommerce_products' => 'WooCommerce products',
+                'auto_enabled_webhooks' => 'automatic synchronization',
+                'auto_enabled_separator' => ', ',
             ),
             'fa' => array(
                 'pairing_next_steps' => 'حالا «ارسال محتوای وردپرس» را در بخش محتوای وردپرس و «فعال‌سازی همگام‌سازی خودکار» را در بخش همگام‌سازی روشن کنید.',
@@ -1398,6 +1404,12 @@ final class MetisBot_AI_Admin_Localization
                 'widget_cache_cleared' => 'این کش‌ها خودکار پاک شدند: %s.',
                 'widget_cache_hostinger_howto' => 'هاستینگر: در hPanel مسیر Websites ← Manage site ← Performance ← CDN را باز کنید و «Flush cache» را بزنید؛ برای کش سرور، Websites ← Manage site ← Cache Manager را باز کنید و همه را پاک کنید.',
                 'widget_cache_other_hosts' => 'میزبان‌های دیگر و Cloudflare: در پنل میزبان یا CDN گزینهٔ «Purge all» یا «Purge everything» را بزنید. تا آن موقع ممکن است صفحه‌هایی که قبلاً ذخیره شده‌اند هنوز ربات قبلی را نشان دهند.',
+                'pairing_auto_enabled' => 'بر اساس پلن شما این موارد روشن شد: %s. همگام‌سازی اولیه شروع شد؛ هر کدام را می‌توانید در بخش خودش دوباره خاموش کنید.',
+                'auto_enabled_wordpress_content' => 'محتوای وردپرس',
+                'auto_enabled_wordpress_taxonomies' => 'دسته‌ها و طبقه‌بندی‌های وردپرس',
+                'auto_enabled_woocommerce_products' => 'محصولات ووکامرس',
+                'auto_enabled_webhooks' => 'همگام‌سازی خودکار',
+                'auto_enabled_separator' => '، ',
             ),
             'fr' => array(
                 'pairing_next_steps' => 'Activez ensuite « Envoyer le contenu WordPress » dans l’onglet Contenu WordPress et « Synchronisation automatique » dans l’onglet Synchronisation.',
@@ -1419,6 +1431,12 @@ final class MetisBot_AI_Admin_Localization
                 'widget_cache_cleared' => 'Vidés automatiquement : %s.',
                 'widget_cache_hostinger_howto' => 'Hostinger : dans hPanel, ouvrez Websites → Manage site → Performance → CDN et cliquez sur « Flush cache » ; pour le cache serveur, ouvrez Websites → Manage site → Cache Manager et purgez tout.',
                 'widget_cache_other_hosts' => 'Autres hébergeurs et Cloudflare : utilisez « Purge all » ou « Purge everything » dans le panneau de l’hébergeur ou du CDN. D’ici là, les pages enregistrées auparavant peuvent encore afficher l’ancien bot.',
+                'pairing_auto_enabled' => 'Selon votre offre, ces options ont été activées : %s. La première synchronisation a commencé ; vous pouvez désactiver chacune d’elles dans son onglet.',
+                'auto_enabled_wordpress_content' => 'contenu WordPress',
+                'auto_enabled_wordpress_taxonomies' => 'catégories et taxonomies WordPress',
+                'auto_enabled_woocommerce_products' => 'produits WooCommerce',
+                'auto_enabled_webhooks' => 'synchronisation automatique',
+                'auto_enabled_separator' => ', ',
             ),
         );
     }

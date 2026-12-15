@@ -31,6 +31,7 @@ test_case('WooCommerce listeners register once with exact ordering after plugins
     hpc_action('woocommerce_new_product_variation','schedule_product_created_webhook',20,1);hpc_action('woocommerce_update_product_variation','schedule_variation_updated_webhook',20,1);
     hpc_action('before_delete_post','send_product_deleted_webhook',20,1);hpc_action('wp_trash_post','send_product_trashed_webhook',20,1);hpc_action('untrashed_post','schedule_product_updated_webhook',20,1);
     hpc_action('added_post_meta','schedule_product_meta_webhook',20,4);hpc_action('updated_post_meta','schedule_product_meta_webhook',20,4);hpc_action('deleted_post_meta','schedule_product_meta_webhook',20,4);
+    hpc_action('woocommerce_product_set_stock','schedule_product_stock_webhook',20,1);hpc_action('woocommerce_variation_set_stock','schedule_product_stock_webhook',20,1);
     hpc_action('update_option_woocommerce_permalinks','handle_url_configuration_changed',20,3);hpc_action(MetisBot_AI_Connector::CRON_HOOK,'send_scheduled_product_webhook',10,2);
 });
 

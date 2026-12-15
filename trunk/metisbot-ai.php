@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.3
+ * Version: 2.3.4
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.3');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.4');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,11 +48,15 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.3';
+    const VERSION = '2.3.4';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
     const LOG_OPTION = 'metisbot_ai_connector_logs';
+    /** Admin tabs that hold synchronization switches; saving one records the admin's choice (2.3.4). */
+    const SYNC_SETTING_TABS = array('dashboard', 'wordpress', 'woocommerce', 'webhooks');
+    /** What the first pairing may turn on, in notice order (2.3.4). */
+    const AUTO_ENABLE_PARTS = array('wordpress_content', 'wordpress_taxonomies', 'woocommerce_products', 'webhooks');
     const HANDLE = 'metisbot-ai-widget-loader';
     const CRON_HOOK = 'metisbot_ai_send_product_webhook';
     const QUEUE_HOOK = 'metisbot_ai_process_http_queue';
@@ -184,6 +188,12 @@ final class MetisBot_AI_Connector
         add_action('added_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
         add_action('updated_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
         add_action('deleted_post_meta', array($this, 'schedule_product_meta_webhook'), 20, 4);
+        // 2.3.4 (gap 9): WooCommerce writes order stock (checkout, cancellation, refund restock, order item edits) through
+        // wc_update_product_stock(), whose data store runs a direct SQL UPDATE on _stock: no *_post_meta hook fires for it.
+        // These two actions fire after every such write (and after admin/REST stock edits), once per product or variation
+        // whose stock changed, so woocommerce_reduce_order_stock / _restore_order_stock add nothing on top of them.
+        add_action('woocommerce_product_set_stock', array($this, 'schedule_product_stock_webhook'), 20, 1);
+        add_action('woocommerce_variation_set_stock', array($this, 'schedule_product_stock_webhook'), 20, 1);
         add_action('update_option_woocommerce_permalinks', array($this, 'handle_url_configuration_changed'), 20, 3);
         add_action(self::CRON_HOOK, array($this, 'send_scheduled_product_webhook'), 10, 2);
 
@@ -434,6 +444,7 @@ final class MetisBot_AI_Connector
             'widget_enabled'           => '0',
             'pairing_code'            => '',
             'setup_completed'         => '0',
+            'sync_settings_saved'     => '0',
             'api_key'                  => '',
             'load_mode'                => 'global',
             'anti_optimization_attrs'  => '1',
@@ -1528,6 +1539,10 @@ final class MetisBot_AI_Connector
             $current = $this->get_options();
             $input = $posted_settings;
             $options = $this->sanitize_options_for_tab($input, $current, $tab);
+            if (in_array($tab, self::SYNC_SETTING_TABS, true)) {
+                // 2.3.4: the admin has made a choice on a synchronization tab; a later first pairing respects it.
+                $options['sync_settings_saved'] = '1';
+            }
             $start_initial_sync = $this->should_start_initial_sync_after_settings_save($current, $options, $tab);
             if ($this->persist_option_verified(self::OPTION_NAME, $options, false)) {
                 // persist_option_verified() already purged the page caches if what the widget embeds changed.
@@ -1556,6 +1571,9 @@ final class MetisBot_AI_Connector
                 $result = $this->resolve_pairing_code($options);
                 if ($result['ok']) {
                     $redirect_args['pairing_success'] = '1';
+                    if (!empty($result['auto_enabled']) && is_array($result['auto_enabled'])) {
+                        $redirect_args['auto_enabled'] = implode(',', $result['auto_enabled']);
+                    }
                     $redirect_args['tab'] = 'health';
                     // A host CDN (Hostinger hCDN and others) may keep serving pages with the previous bot's widget
                     // for days, and PHP cannot always clear it, so every successful pairing asks the owner to check.
@@ -1626,6 +1644,26 @@ final class MetisBot_AI_Connector
         exit;
     }
 
+    /**
+     * The sentence after "Pairing completed": what the first pairing turned on, or, when it turned on nothing,
+     * how to turn synchronization on by hand.
+     */
+    private function pairing_follow_up_text($auto_enabled)
+    {
+        $labels = array();
+        foreach (explode(',', is_scalar($auto_enabled) ? (string) $auto_enabled : '') as $part) {
+            $part = sanitize_key($part);
+            if (in_array($part, self::AUTO_ENABLE_PARTS, true)) {
+                $labels[$part] = $this->t('auto_enabled_' . $part);
+            }
+        }
+        if (empty($labels)) {
+            return $this->t('pairing_next_steps');
+        }
+
+        return sprintf($this->t('pairing_auto_enabled'), implode($this->t('auto_enabled_separator'), array_values($labels)));
+    }
+
     private function get_admin_query_arg($key)
     {
         $key = (string) $key;
@@ -1687,7 +1725,7 @@ final class MetisBot_AI_Connector
             echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('test_log_sent')) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('pairing_success')) {
-            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->t('pairing_next_steps')) . '</p></div>';
+            echo '<div class="notice notice-success is-dismissible"><p>' . esc_html($this->t('pairing_success')) . ' ' . esc_html($this->pairing_follow_up_text($this->get_admin_query_arg('auto_enabled'))) . '</p></div>';
         }
         if ('1' === $this->get_admin_query_arg('cache_notice')) {
             $this->render_widget_cache_notice($this->get_admin_query_arg('cache_cleared'));
@@ -5700,6 +5738,37 @@ final class MetisBot_AI_Connector
         }
     }
 
+    /**
+     * 2.3.4 (gap 9): stock written by WooCommerce itself (orders, refunds, cancellations) bypasses the meta hooks.
+     * Queues the product (a variation's parent) as product.stock_changed. The queue is latest-wins per product and
+     * debounced, so a stock edit that also fires the _stock meta hook or woocommerce_update_product still sends once.
+     *
+     * @param WC_Product|int $product Product or variation whose stock changed.
+     */
+    public function schedule_product_stock_webhook($product)
+    {
+        if (!$this->is_woocommerce_active()) {
+            return false;
+        }
+        $product_id = 0;
+        if (is_object($product) && method_exists($product, 'get_id')) {
+            try {
+                $product_id = absint($product->get_id());
+            } catch (Throwable $e) {
+                $product_id = 0;
+            }
+        } elseif (is_scalar($product)) {
+            $product_id = absint($product);
+        }
+        if (!$product_id || !in_array(get_post_type($product_id), array('product', 'product_variation'), true)) {
+            return false;
+        }
+        if (!$this->is_webhook_subscription_enabled('stock_changed')) {
+            return false;
+        }
+        return $this->enqueue_dedicated_product_event('product.stock_changed', $product_id, 'woo-set-stock-hook');
+    }
+
     public function schedule_product_terms_webhook($object_id, $terms, $tt_ids, $taxonomy, $append, $old_tt_ids)
     {
         if (!is_scalar($object_id) || !is_scalar($taxonomy)) {
@@ -5773,7 +5842,11 @@ final class MetisBot_AI_Connector
                 return false;
             }
             $product_id = $parent_id;
-            $event_name = 'product.variation_changed';
+            // 2.3.4 (gap 9): a variation's stock change keeps its own event, so it reaches MetisBot whenever the stock
+            // subscription is on, even with variation updates switched off. The payload is still the whole parent.
+            if ($event_name !== 'product.stock_changed') {
+                $event_name = 'product.variation_changed';
+            }
         }
         if (class_exists('MetisBot_AI_Webhook_Store')) {
             $product_payload = null;
@@ -6687,6 +6760,10 @@ final class MetisBot_AI_Connector
         }
 
         $current = $this->get_options();
+        // 2.3.4 (owner decision, 15 Dec): only a site that was never paired and whose admin never saved a
+        // synchronization tab gets the plan-granted switches turned on. A re-pair keeps the admin's choices.
+        $first_pairing = (!isset($current['setup_completed']) || $current['setup_completed'] !== '1')
+            && (!isset($current['sync_settings_saved']) || $current['sync_settings_saved'] !== '1');
         $webhook_value = isset($data['webhookUrl']) && is_scalar($data['webhookUrl']) ? trim((string) $data['webhookUrl']) : '';
         $remote_log_value = isset($data['remoteLogUrl']) && is_scalar($data['remoteLogUrl']) ? trim((string) $data['remoteLogUrl']) : '';
         $remote_health_value = isset($data['healthReportUrl']) && is_scalar($data['healthReportUrl']) ? trim((string) $data['healthReportUrl']) : '';
@@ -6714,6 +6791,7 @@ final class MetisBot_AI_Connector
             ? $data['connectorPolicy']
             : (!empty($data['policy']) && is_array($data['policy']) ? $data['policy'] : array());
         $this->apply_remote_policy($remote_policy, $current);
+        $auto_enabled = $first_pairing ? $this->auto_enable_granted_sync_switches($current) : array();
         $current['setup_completed'] = '1';
         if (!empty($current['remote_log_url'])) {
             $current['remote_logging_enabled'] = '1';
@@ -6737,10 +6815,46 @@ final class MetisBot_AI_Connector
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
             MetisBot_AI_Runtime_Diagnostics::record_connection('verified', 200, 'pairing_succeeded');
         }
-        $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin()));
+        $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin(), 'first_pairing' => $first_pairing, 'auto_enabled' => $auto_enabled));
         $this->start_initial_sync();
         $this->send_periodic_health_report();
-        return array('ok' => true);
+        return array('ok' => true, 'auto_enabled' => $auto_enabled);
+    }
+
+    /**
+     * Turns on the synchronization switches the plan and the connector policy grant, for the first pairing only
+     * (see resolve_pairing_code()). It never turns anything off and the admin can change every switch afterwards.
+     *
+     * @return string[] The parts that were turned on, from AUTO_ENABLE_PARTS.
+     */
+    private function auto_enable_granted_sync_switches(&$options)
+    {
+        $enabled = array();
+        if (!$this->remote_policy_enabled('master_enabled', $options)) {
+            return $enabled;
+        }
+        if ($this->capability_enabled('wordpress_content', $options)
+            && $this->remote_policy_enabled('wordpress_content_enabled', $options)) {
+            $options['wordpress_sync_enabled'] = '1';
+            $enabled[] = 'wordpress_content';
+        }
+        if ($this->capability_enabled('wordpress_content', $options)
+            && $this->remote_policy_enabled('wordpress_taxonomies_enabled', $options)) {
+            $options['wordpress_taxonomy_sync_enabled'] = '1';
+            $enabled[] = 'wordpress_taxonomies';
+        }
+        if ($this->is_woocommerce_active()
+            && $this->capability_enabled('woocommerce_basic', $options)
+            && $this->remote_policy_enabled('woocommerce_products_enabled', $options)) {
+            $options['woo_endpoint_enabled'] = '1';
+            $enabled[] = 'woocommerce_products';
+        }
+        if (!empty($enabled)) {
+            $options['webhook_enabled'] = '1';
+            $enabled[] = 'webhooks';
+        }
+
+        return $enabled;
     }
 
     private function build_diagnostic_report($deep = false)

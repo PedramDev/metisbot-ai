@@ -29,6 +29,7 @@ test_case('Woo product create update variation hooks reject malformed ids quietl
         hab_assert_quiet(fn()=>$c->schedule_product_created_webhook($bad),'create');
         hab_assert_quiet(fn()=>$c->schedule_product_updated_webhook($bad),'update');
         hab_assert_quiet(fn()=>$c->schedule_variation_updated_webhook($bad),'variation');
+        hab_assert_quiet(fn()=>$c->schedule_product_stock_webhook($bad),'stock');
     }
 });
 

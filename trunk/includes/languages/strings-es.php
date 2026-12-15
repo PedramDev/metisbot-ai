@@ -393,4 +393,10 @@ return array(
     'widget_cache_cleared' => 'Vaciadas automáticamente: %s.',
     'widget_cache_hostinger_howto' => 'Hostinger: en hPanel abre Websites → Manage site → Performance → CDN y pulsa «Flush cache»; para la caché del servidor abre Websites → Manage site → Cache Manager y vacíala por completo.',
     'widget_cache_other_hosts' => 'Otros hostings y Cloudflare: usa «Purge all» o «Purge everything» en el panel del hosting o de la CDN. Hasta entonces, las páginas guardadas antes pueden seguir mostrando el bot anterior.',
+    'pairing_auto_enabled' => 'Según tu plan, se activó lo siguiente: %s. La primera sincronización ya comenzó; puedes desactivar cada opción en su pestaña.',
+    'auto_enabled_wordpress_content' => 'contenido de WordPress',
+    'auto_enabled_wordpress_taxonomies' => 'categorías y taxonomías de WordPress',
+    'auto_enabled_woocommerce_products' => 'productos de WooCommerce',
+    'auto_enabled_webhooks' => 'sincronización automática',
+    'auto_enabled_separator' => ', ',
 );
