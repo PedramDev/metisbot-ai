@@ -25,6 +25,8 @@ final class MetisBot_AI_Webhook_Store
     const STATUS_REST_ROUTE = 'metisbot/v1/webhooks/status';
 
     private static $database_operation_failed = false;
+    /** Bug hunt 2 (BH2-P7): database failures recorded in this request, so a caller can tell a failed write from a refusal. */
+    private static $database_failure_count = 0;
 
     public static function queue_table()
     {
@@ -945,6 +947,7 @@ final class MetisBot_AI_Webhook_Store
         }
 
         $claimed = array();
+        $max_attempts = self::get_int_option('webhook_max_attempts', 5, 1, 20);
         foreach ($rows as $row) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Dedicated queue writes must be committed immediately and cannot use stale cached state.
             $row_id = isset($row['id']) && is_scalar($row['id']) ? absint($row['id']) : 0;
@@ -952,6 +955,18 @@ final class MetisBot_AI_Webhook_Store
             $row_attempts = isset($row['attempts']) && is_scalar($row['attempts']) ? absint($row['attempts']) : 0;
             $row_dedupe_key = isset($row['dedupe_key']) && is_scalar($row['dedupe_key']) ? trim((string) $row['dedupe_key']) : '';
             if (!$row_id || !$row_cursor) {
+                continue;
+            }
+            // Bug hunt 2 (BH2-P10): every claim counts an attempt and every answer goes through mark_failed, which ends
+            // the row at the last attempt. A pending row already at the limit therefore stopped the worker itself on each
+            // try (PHP fatal error, time limit) and came back through the recovery above. It has the lowest cursor, so it
+            // was claimed first on every run and the queue behind it never moved. It fails for good instead.
+            if ($row_attempts >= $max_attempts) {
+                $event = isset($row['event_name']) && is_scalar($row['event_name']) ? (string) $row['event_name'] : '';
+                $object = isset($row['object_id']) && is_scalar($row['object_id']) ? absint($row['object_id']) : 0;
+                if (!self::mark_failed($row_id, $row_cursor, $event, $object, $row_attempts, 'Sending this event stopped the worker on every attempt (PHP fatal error or time limit); it is not retried again.', null, false)) {
+                    return false;
+                }
                 continue;
             }
             self::clear_db_error();
@@ -1039,6 +1054,11 @@ final class MetisBot_AI_Webhook_Store
         if (!is_array($payload)) {
             $marked = self::mark_failed($queue_id, $cursor, $event_name, $object_id, $attempt, 'Invalid JSON payload.', null, false);
             return $marked ? false : 'db-error';
+        }
+        // Bug hunt 2 (BH2-P13): decoding to arrays turns the stored "taxonomies":{} of a post without terms (every page)
+        // into array(), which went out as "taxonomies":[]; MetisBot reads a map there. Send the object the mapper built.
+        if (isset($payload['content']) && is_array($payload['content']) && array_key_exists('taxonomies', $payload['content']) && $payload['content']['taxonomies'] === array()) {
+            $payload['content']['taxonomies'] = new stdClass();
         }
 
         // Queue row identity is authoritative. Persisted payloads can be stale or
@@ -1591,6 +1611,14 @@ final class MetisBot_AI_Webhook_Store
             rest_url(self::WORKER_REST_ROUTE)
         );
 
+        // Bug hunt 2 (BH2-P2): the kick goes to the site's public URL (through a CDN or proxy, on an http:// site in
+        // clear text), so it carries the derived outbound key, which rest_token_permission_check accepts, never the
+        // paired token itself (whoever holds that can sign requests to MetisBot as this site).
+        $runner_key = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::outbound_key($token) : '';
+        if ($runner_key === '') {
+            $runner_key = $token;
+        }
+
         $response = wp_remote_post($url, array(
             'timeout'     => 1,
             'redirection' => 0,
@@ -1598,7 +1626,7 @@ final class MetisBot_AI_Webhook_Store
             'sslverify'   => (bool) apply_filters('metisbot_ai_self_runner_sslverify', true),
             'headers'     => array(
                 'Accept' => 'application/json',
-                'X-MetisBot-Key' => $token,
+                'X-MetisBot-Key' => $runner_key,
                 'X-MetisBot-Self-Runner' => '1',
             ),
         ));
@@ -2313,9 +2341,20 @@ final class MetisBot_AI_Webhook_Store
             && trim((string) $wpdb->last_error) !== '';
     }
 
+    /**
+     * Bug hunt 2 (BH2-P7): how many database failures this request recorded. An enqueue that returned false while this
+     * number stayed the same was refused by configuration or data (a switch turned off, a payload that cannot be built),
+     * which a retry in 30 seconds cannot change.
+     */
+    public static function database_failure_count()
+    {
+        return self::$database_failure_count;
+    }
+
     private static function record_db_failure($operation)
     {
         self::$database_operation_failed = true;
+        self::$database_failure_count++;
         if (class_exists('MetisBot_AI_Runtime_Diagnostics')) {
             MetisBot_AI_Runtime_Diagnostics::increment('db_failures');
         }

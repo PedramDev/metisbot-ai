@@ -117,6 +117,12 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 * The first pairing now turns on the synchronization your plan includes (WordPress content, categories, WooCommerce products and automatic synchronization) and starts the first sync right away, with a notice listing what was turned on. Re-pairing never changes a choice you made, and every switch stays editable.
 * Pages excluded from the widget now also match when the path is in Persian or another non-Latin script (typed in letters or copied encoded from the address bar, on every supported PHP version), and Latin letters match without regard to case, so /Private also excludes /private.
 * Release packages are built only after the full test suite passes.
+* Password-protected products no longer share their description with the chatbot.
+* Permanently deleted or trashed products are reliably removed from the chatbot catalog, and a deleted variation no longer comes back.
+* The first sync no longer repeats itself when a synchronization switch is turned off while it runs.
+* Publishing a product no longer re-sends every product of its categories.
+* After pairing again, deletions made while the site was disconnected are sent to the new connection.
+* Deleting the plugin on a multisite network cleans every site.
 
 = 2.3.3 =
 * After pairing to another bot, visitors could keep chatting with the previous bot for days, because cached pages still embedded the old widget. Pairing, a new bot key, turning the widget on or off, its load rules and activating or deactivating the plugin now clear the page caches of about twenty cache plugins and hosts (LiteSpeed Cache with Hostinger CDN, WP Rocket, W3 Total Cache, WP Super Cache, WP Fastest Cache, Cache Enabler, SiteGround, Breeze, Nginx Helper, Cloudflare, Kinsta, WP Engine and others).

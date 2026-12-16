@@ -175,7 +175,7 @@ test_case('compatibility risk detector covers multisite known and heuristic plug
 
 /* Store/include class entrypoint omission gates. */
 test_case('public store entry point inventory is exact and review-gated', function(){
-    $expected=array('queue_table','log_table','sync_table','install','maybe_install','uninstall','schedule_events','unschedule_events','enqueue_product_event','enqueue_content_event','enqueue_taxonomy_event','enqueue_deleted_product','run_worker','kick_self_runner','cleanup_old_logs','get_status','retry_failed_item','retry_all_failed','get_queue_items','get_unsynced_items');
+    $expected=array('queue_table','log_table','sync_table','install','maybe_install','uninstall','schedule_events','unschedule_events','enqueue_product_event','enqueue_content_event','enqueue_taxonomy_event','enqueue_deleted_product','run_worker','kick_self_runner','cleanup_old_logs','get_status','retry_failed_item','retry_all_failed','get_queue_items','get_unsynced_items','database_failure_count');
     $actual=array();$rc=new ReflectionClass('MetisBot_AI_Webhook_Store');foreach($rc->getMethods(ReflectionMethod::IS_PUBLIC) as $m)if($m->getDeclaringClass()->getName()==='MetisBot_AI_Webhook_Store')$actual[]=$m->getName();sort($expected);sort($actual);assert_same($expected,$actual);
 });
 
