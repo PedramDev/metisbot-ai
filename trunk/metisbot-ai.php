@@ -81,8 +81,15 @@ final class MetisBot_AI_Connector
 
     private static $instance = null;
 
-    /** Variation ids being deleted right now (left out of their parent's payload). */
+    /** Variation ids deleted in this request (left out of their parent's payload). */
     private $variations_being_deleted = array();
+    /**
+     * Bug hunt 2 (BH2-P4): product ids permanently deleted in this request. wp_delete_post() deletes the product's meta
+     * rows (deleted_post_meta for _price, _stock...) and WooCommerce deletes its variations AFTER before_delete_post queued
+     * product.deleted; without this guard each of those hooks queued a full product snapshot that replaced the delete
+     * (the queue keeps the latest event per product), so the product stayed in the MetisBot catalog.
+     */
+    private $products_being_deleted = array();
     private $remote_log_guard = false;
     private $woocommerce_hooks_registered = false;
     /**
@@ -3867,7 +3874,10 @@ final class MetisBot_AI_Connector
                 $product = $parent;
                 $product_id = absint($product->get_id());
             }
-            if ($options['woo_include_unpublished'] !== '1' && get_post_status($product_id) !== 'publish') {
+            // Bug hunt 2 (BH2-P12): the same statuses as the products list; "include unpublished" never meant trash,
+            // auto-draft or scheduled (future) products.
+            $allowed_statuses = $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish');
+            if (!in_array(get_post_status($product_id), $allowed_statuses, true)) {
                 return new WP_Error('metisbot_ai_product_not_found', 'Product not found.', array('status' => 404));
             }
 
@@ -4353,6 +4363,11 @@ final class MetisBot_AI_Connector
 
         $related_source_id = $parent_id ?: $product_id;
 
+        // Bug hunt 2 (BH2-P1): a password-protected product (Visibility "Password protected", which a variation takes
+        // from its parent) shows its name and price in the shop, but its texts only to readers who know the password.
+        // The public assistant must not learn them, as for password-protected posts.
+        $texts_protected = $this->is_password_protected_post(get_post($parent_id ?: $product_id));
+
         $payload = array(
             'id'                => (int) $product_id,
             'parent_id'         => $parent_id ?: null,
@@ -4365,8 +4380,8 @@ final class MetisBot_AI_Connector
             'modified_gmt'      => get_post_modified_time('c', true, $product_id),
             // #17: the same cleaning as post content (#11): <script>/<style>/<noscript>... go with their inner text
             // before wp_kses_post, which would drop only the tags and keep the code as product text.
-            'short_description' => wp_kses_post(self::clean_content_for_ai($string_value($product->get_short_description()))),
-            'description'       => wp_kses_post(self::clean_content_for_ai($string_value($product->get_description()))),
+            'short_description' => $texts_protected ? '' : wp_kses_post(self::clean_content_for_ai($string_value($product->get_short_description()))),
+            'description'       => $texts_protected ? '' : wp_kses_post(self::clean_content_for_ai($string_value($product->get_description()))),
             'sku'               => $string_value($product->get_sku()),
             'price'             => $string_value($product->get_price()),
             'regular_price'     => $string_value($product->get_regular_price()),
@@ -5158,6 +5173,14 @@ final class MetisBot_AI_Connector
         if (!is_scalar($term_id)) {
             return;
         }
+        // Bug hunt 2 (BH2-P8): WooCommerce rewrites product_count_<taxonomy> on the term and all its ancestors whenever a
+        // product is published, unpublished, trashed or re-categorised (_wc_term_recount), and 'order' / 'order_<attribute>'
+        // when terms are sorted. None of them is in any payload, yet each one sent the term and re-sent every product in
+        // it (a 5,000-product category: 5,000 webhooks for one new product).
+        $meta_key = is_scalar($meta_key) ? (string) $meta_key : '';
+        if (strpos($meta_key, 'product_count_') === 0 || $meta_key === 'order' || strpos($meta_key, 'order_') === 0) {
+            return;
+        }
         $term_id = absint($term_id);
         if (!$term_id) {
             return;
@@ -5443,6 +5466,22 @@ final class MetisBot_AI_Connector
         return true;
     }
 
+    /**
+     * Bug hunt 2 (BH2-P7): true when an initial-sync enqueue returned false without a database failure and the storage
+     * schema is there, so the store refused the item (switch off, no delivery settings, payload not buildable). Replaying
+     * the page in 30 seconds cannot change that; it re-sent the same page every 30 seconds and never finished.
+     */
+    private function initial_sync_refusal_is_final($db_failures_before)
+    {
+        if (!class_exists('MetisBot_AI_Webhook_Store')) {
+            return false;
+        }
+        if (MetisBot_AI_Webhook_Store::database_failure_count() !== $db_failures_before) {
+            return false;
+        }
+        return MetisBot_AI_Webhook_Store::maybe_install() !== false;
+    }
+
     public function run_initial_sync_slice()
     {
         $token = class_exists('MetisBot_AI_Lock') ? MetisBot_AI_Lock::acquire('initial_sync', 90) : false;
@@ -5488,7 +5527,12 @@ final class MetisBot_AI_Connector
                         return;
                     }
                     if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
+                        $db_failures = MetisBot_AI_Webhook_Store::database_failure_count();
                         if (!MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $post_id, 'initial-sync', $payload)) {
+                            if ($this->initial_sync_refusal_is_final($db_failures)) {
+                                $this->log('warning', 'Initial WordPress content item was not queued (refused, not a database failure); the first synchronization goes on without it.', array('post_id' => absint($post_id)), false);
+                                continue;
+                            }
                             $this->log('error', 'Initial WordPress content enqueue failed; the current durable page will be replayed.', array('post_id' => absint($post_id), 'page' => absint($state['content_page'])), false);
                             $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
                             return;
@@ -5526,11 +5570,23 @@ final class MetisBot_AI_Connector
                 $product_snapshot_event = isset($state['product_event'])
                     ? self::sanitize_product_snapshot_event($state['product_event'])
                     : $this->get_initial_product_snapshot_event();
+                // Bug hunt 2 (BH2-P7): the event chosen when the sync started may have been switched off since; the store
+                // then refuses every product and the slice replayed its page every 30 seconds for ever. Use what is on now.
+                $current_snapshot_event = $this->get_initial_product_snapshot_event($product_snapshot_event);
+                if ($current_snapshot_event !== $product_snapshot_event) {
+                    $product_snapshot_event = $current_snapshot_event;
+                    $state['product_event'] = $current_snapshot_event;
+                }
                 foreach ($query->posts as $product_id) {
                     $event_name = get_post_type($product_id) === 'product_variation'
                         ? 'product.variation_changed'
                         : $product_snapshot_event;
+                    $db_failures = class_exists('MetisBot_AI_Webhook_Store') ? MetisBot_AI_Webhook_Store::database_failure_count() : 0;
                     if ($event_name !== '' && !$this->enqueue_dedicated_product_event($event_name, $product_id, 'initial-sync')) {
+                        if ($this->initial_sync_refusal_is_final($db_failures)) {
+                            $this->log('warning', 'Initial WooCommerce product was not queued (refused, not a database failure); the first synchronization goes on without it.', array('product_id' => absint($product_id), 'event' => $event_name), false);
+                            continue;
+                        }
                         $this->log('error', 'Initial WooCommerce product enqueue failed; the current durable page will be replayed.', array('product_id' => absint($product_id), 'page' => absint($state['product_page']), 'event' => $event_name), false);
                         $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
                         return;
@@ -5562,7 +5618,13 @@ final class MetisBot_AI_Connector
                         $payload = $this->map_taxonomy_term_for_ai($term, $taxonomy);
                         if ($payload && class_exists('MetisBot_AI_Webhook_Store')) {
                             $prefix = $this->is_woocommerce_taxonomy($taxonomy) ? 'woocommerce' : 'wordpress';
+                            $db_failures = MetisBot_AI_Webhook_Store::database_failure_count();
                             if (!MetisBot_AI_Webhook_Store::enqueue_taxonomy_event($prefix . '.taxonomy.updated', $taxonomy, $term->term_id, 'initial-sync', $payload)) {
+                                if ($this->initial_sync_refusal_is_final($db_failures)) {
+                                    // BH2-P7: taxonomy sync (or the taxonomy event) switched off during the sync.
+                                    $this->log('warning', 'Initial taxonomy term was not queued (refused, not a database failure); the first synchronization goes on without it.', array('taxonomy' => $taxonomy, 'term_id' => absint($term->term_id)), false);
+                                    continue;
+                                }
                                 $this->log('error', 'Initial taxonomy enqueue failed; the current durable offset will be replayed.', array('taxonomy' => $taxonomy, 'term_id' => absint($term->term_id), 'offset' => $offset), false);
                                 $this->schedule_wp_single_event_verified(self::INITIAL_SYNC_HOOK, array(), 30);
                                 return;
@@ -5592,6 +5654,9 @@ final class MetisBot_AI_Connector
                     $this->log('error', 'Initial synchronization continuation scheduling failed; durable state will be recovered on init.', array(), false);
                 }
             } else {
+                // Bug hunt 2 (BH2-P11): read the options again. $options was read when the slice started; a pairing or a
+                // policy update from a health report saved meanwhile would be overwritten with the old token and policy.
+                $options = $this->get_options();
                 $options['last_initial_sync_gmt'] = gmdate('c');
                 if ($this->persist_option_verified(self::OPTION_NAME, $options, false)) {
                     $state['completion_pending'] = false;
@@ -5860,7 +5925,11 @@ final class MetisBot_AI_Connector
             return;
         }
 
-        $this->send_product_deleted_webhook($post_id);
+        $result = $this->send_product_deleted_webhook($post_id);
+        if (is_scalar($post_id)) {
+            unset($this->products_being_deleted[absint($post_id)]);
+        }
+        return $result;
     }
 
     private function enqueue_dedicated_product_event($event_name, $product_id, $source)
@@ -5888,6 +5957,13 @@ final class MetisBot_AI_Connector
             if ($event_name !== 'product.stock_changed') {
                 $event_name = 'product.variation_changed';
             }
+        }
+        // Bug hunt 2 (BH2-P4/P5): a product deleted in this request, or already in the trash, was sent as product.deleted;
+        // a later snapshot (meta deleted by wp_delete_post, the trash status update with its __trashed slug, a variation
+        // removed with its parent) must not replace that delete. Nothing to send, so this is not a failure.
+        if (isset($this->products_being_deleted[absint($product_id)]) || get_post_status(absint($product_id)) === 'trash') {
+            $this->log('debug', 'Product webhook skipped because the product is deleted or in the trash.', array('event' => $event_name, 'product_id' => absint($product_id), 'source' => $source));
+            return true;
         }
         if (class_exists('MetisBot_AI_Webhook_Store')) {
             $product_payload = null;
@@ -5969,16 +6045,19 @@ final class MetisBot_AI_Connector
 
         if (get_post_type($post_id) === 'product_variation') {
             // 2.1: a deleted variation changes its parent product, which is sent without it.
+            // Bug hunt 2 (BH2-P6): it stays left out for the rest of the request. wp_delete_post() deletes the variation's
+            // meta afterwards (deleted_post_meta for _price, _stock), and each of those hooks sends the parent again; while
+            // the variation row still exists it must not come back into that payload.
+            $this->variations_being_deleted[$post_id] = true;
             if (!$this->is_webhook_subscription_enabled('variation_changed')) {
                 return;
             }
-            $this->variations_being_deleted[$post_id] = true;
-            try {
-                return $this->enqueue_dedicated_product_event('product.variation_changed', $post_id, 'woo-variation-delete-hook');
-            } finally {
-                unset($this->variations_being_deleted[$post_id]);
-            }
+            return $this->enqueue_dedicated_product_event('product.variation_changed', $post_id, 'woo-variation-delete-hook');
         }
+
+        // BH2-P4: before_delete_post (permanent delete). send_product_trashed_webhook takes the mark off again: a trashed
+        // product's status becomes 'trash' (checked by enqueue_dedicated_product_event) and it can still be restored.
+        $this->products_being_deleted[$post_id] = true;
 
         if (!$this->is_webhook_subscription_enabled('product_deleted')) {
             return;
@@ -6857,6 +6936,18 @@ final class MetisBot_AI_Connector
             MetisBot_AI_Runtime_Diagnostics::record_connection('verified', 200, 'pairing_succeeded');
         }
         $this->log('info', 'Pairing completed.', array('platform' => MetisBot_AI_Platform::origin(), 'first_pairing' => $first_pairing, 'auto_enabled' => $auto_enabled));
+        // Bug hunt 2 (BH2-P9): MetisBot answers 401/403 while a connection is disconnected or its token was replaced, and
+        // every queued event then failed for good. The initial sync below re-sends objects that still exist (its upserts
+        // replace their failed rows), but a delete has no object left to re-send: without this the deleted product or post
+        // stayed in MetisBot after the site was paired again. The new connection gets every failed event once more.
+        if (class_exists('MetisBot_AI_Webhook_Store')) {
+            $requeued = MetisBot_AI_Webhook_Store::retry_all_failed();
+            if ($requeued === false) {
+                $this->log('error', 'Failed queue items could not be queued again after pairing.', array(), false);
+            } elseif ($requeued > 0) {
+                $this->log('info', 'Failed queue items were queued again after pairing.', array('count' => absint($requeued)));
+            }
+        }
         $this->start_initial_sync();
         $this->send_periodic_health_report();
         return array('ok' => true, 'auto_enabled' => $auto_enabled);

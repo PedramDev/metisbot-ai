@@ -52,7 +52,7 @@ test_case('self runner posts only to local REST route with secret in header not 
     wl_reset(array('self_runner_enabled'=>'1','integration_token'=>'SELFSECRET','self_runner_min_interval_seconds'=>'0'));
     $GLOBALS['wp_remote_handler']=fn($u,$a)=>metisbot_test_http_response(202,'');
     $r=MetisBot_AI_Webhook_Store::kick_self_runner('worker-continue',true);assert_same('dispatched',$r['status']);assert_count(1,$GLOBALS['wp_remote_calls']);
-    $call=$GLOBALS['wp_remote_calls'][0];assert_contains('shop.example.test/wp-json/metisbot/v1/worker/run',$call['url']);assert_contains('source=worker-continue',$call['url']);assert_not_contains('SELFSECRET',$call['url']);assert_same('SELFSECRET',$call['args']['headers']['X-MetisBot-Key']);assert_false($call['args']['blocking']);assert_same(0,$call['args']['redirection']);
+    $call=$GLOBALS['wp_remote_calls'][0];assert_contains('shop.example.test/wp-json/metisbot/v1/worker/run',$call['url']);assert_contains('source=worker-continue',$call['url']);assert_not_contains('SELFSECRET',$call['url']);assert_same(MetisBot_AI_Platform::outbound_key('SELFSECRET'),$call['args']['headers']['X-MetisBot-Key']);assert_not_contains('SELFSECRET',json_encode($call['args']['headers']));assert_false($call['args']['blocking']);assert_same(0,$call['args']['redirection']);
 });
 
 test_case('self runner sslverify filter is honored without changing target authority',function(){
