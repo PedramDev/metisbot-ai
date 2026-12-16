@@ -123,6 +123,7 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 * Publishing a product no longer re-sends every product of its categories.
 * After pairing again, deletions made while the site was disconnected are sent to the new connection.
 * Deleting the plugin on a multisite network cleans every site.
+* Security: the connection to MetisBot uses only connector protocol 2. The plugin never sends the older protocol 1 signature, and its REST routes no longer accept the paired token itself, only the key derived from it, so the token never has to leave the site.
 
 = 2.3.3 =
 * After pairing to another bot, visitors could keep chatting with the previous bot for days, because cached pages still embedded the old widget. Pairing, a new bot key, turning the widget on or off, its load rules and activating or deactivating the plugin now clear the page caches of about twenty cache plugins and hosts (LiteSpeed Cache with Hostinger CDN, WP Rocket, W3 Total Cache, WP Super Cache, WP Fastest Cache, Cache Enabler, SiteGround, Breeze, Nginx Helper, Cloudflare, Kinsta, WP Engine and others).

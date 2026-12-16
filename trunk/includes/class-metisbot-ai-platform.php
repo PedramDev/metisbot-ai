@@ -198,10 +198,12 @@ final class MetisBot_AI_Platform
      * Connector protocol 2 (#449). The paired token is never used directly: HKDF-SHA256
      * derives an inbound key (signs requests to MetisBot) and an outbound key (what
      * MetisBot sends as X-MetisBot-Key). The v2 signature covers method, path,
-     * integration id, timestamp, a single-use nonce and the body hash. Until MetisBot
-     * answers a v2 request with X-MetisBot-Protocol: 2, the v1 signature is sent as
-     * well, so an older server keeps working. MetisBot implements the same rules in
-     * ConnectorProtocol.cs; both test suites pin the same vectors.
+     * integration id, timestamp, a single-use nonce and the body hash. Protocol 1
+     * (an HMAC over "timestamp.body" with the token itself, and the token itself as
+     * X-MetisBot-Key) is retired on both sides (security Q6, 16 Dec 2026): this plugin
+     * never sends a v1 signature and never accepts the token itself on its REST
+     * routes. MetisBot implements the same rules in ConnectorProtocol.cs; both test
+     * suites pin the same vectors.
      */
     const PROTOCOL_V2 = 2;
     const PROTOCOL_INBOUND_INFO = 'metisbot-connector-v2 inbound';
@@ -229,8 +231,10 @@ final class MetisBot_AI_Platform
     }
 
     /**
-     * True when $provided is the connector token itself (protocol 1, the site's own
-     * self-runner) or its outbound key (protocol 2). Constant-time comparisons.
+     * True when $provided is the connector token's outbound key (protocol 2), which is
+     * what MetisBot and the site's own self-runner send. The token itself is refused:
+     * protocol 1 is retired (security Q6, 16 Dec 2026), so the master secret, which can
+     * sign requests to MetisBot as this site, never has to travel. Constant time.
      */
     public static function connector_key_matches($token, $provided)
     {
@@ -239,9 +243,8 @@ final class MetisBot_AI_Platform
         if ($token === '' || $provided === '') {
             return false;
         }
-        $raw = hash_equals($token, $provided);
-        $derived = hash_equals(self::outbound_key($token), $provided);
-        return $raw || $derived;
+        $expected = self::outbound_key($token);
+        return $expected !== '' && hash_equals($expected, $provided);
     }
 
     /**
@@ -262,8 +265,8 @@ final class MetisBot_AI_Platform
     }
 
     /**
-     * Signature headers for a POST to MetisBot: always v2 (timestamp, nonce, v2
-     * signature), plus the v1 signature until MetisBot has confirmed protocol 2.
+     * Signature headers for a POST to MetisBot: v2 only (timestamp, protocol, nonce,
+     * v2 signature). The v1 signature is never sent: protocol 1 is retired.
      * $timestamp and $nonce are for tests; production passes null.
      */
     public static function signed_headers($url, $body, $token, $integration_id, $timestamp = null, $nonce = null)
@@ -279,9 +282,6 @@ final class MetisBot_AI_Platform
             'X-MetisBot-Nonce'        => $nonce,
             'X-MetisBot-Signature-V2' => 'v2=' . hash_hmac('sha256', $canonical, self::protocol_key($token, self::PROTOCOL_INBOUND_INFO)),
         );
-        if (self::confirmed_protocol() < self::PROTOCOL_V2) {
-            $headers['X-MetisBot-Signature'] = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $body, $token);
-        }
         return $headers;
     }
 

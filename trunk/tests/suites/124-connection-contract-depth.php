@@ -87,7 +87,8 @@ test_case('signed webhook carries the integration id and attempt headers',functi
     assert_true($r['success']);
     $call=end($GLOBALS['wp_remote_calls']); $h=$call['args']['headers'];
     assert_same(CC_GUID,$h['X-MetisBot-Integration-Id']); assert_same('3',$h['X-MetisBot-Attempt']);
-    assert_same('sha256='.hash_hmac('sha256',$h['X-MetisBot-Timestamp'].'.'.$call['args']['body'],'test-token'),$h['X-MetisBot-Signature']);
+    assert_same(metisbot_test_v2_signature($call['url'],$h,$call['args']['body']),$h['X-MetisBot-Signature-V2']);
+    assert_false(array_key_exists('X-MetisBot-Signature',$h),'protocol 1 is retired: no v1 signature');
 });
 test_case('signed calls refuse to send without an integration id',function(){
     metisbot_test_reset_all(); metisbot_test_options(array('integration_account_id'=>'','self_runner_enabled'=>'0','remote_health_url'=>'https://metisbot.ir/api/integrations/wordpress/health'));

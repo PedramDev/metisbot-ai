@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__.'/../harness/load-plugin.php';
 function fii_reset($over=array()){metisbot_test_reset_all();return array(metisbot_test_connector(),metisbot_test_options($over));}
-function fii_req($route='/metisbot/v1/products',$p=array()){ $r=new WP_REST_Request('GET',$route); foreach($p as $k=>$v)$r->set_param($k,$v); $r->set_header('x-metisbot-key','test-token'); return $r; }
+function fii_req($route='/metisbot/v1/products',$p=array()){ $r=new WP_REST_Request('GET',$route); foreach($p as $k=>$v)$r->set_param($k,$v); $r->set_header('x-metisbot-key',metisbot_test_key()); return $r; }
 
 // REST must convert dependency exceptions into stable API errors rather than fatal requests.
 test_case('products REST converts WP_Query exception into stable 500 error',function(){[$c,$o]=fii_reset();$GLOBALS['wp_query_throw']=true;$e=$c->rest_products(fii_req());assert_instance_of('WP_Error',$e);assert_same('metisbot_ai_products_failed',$e->get_error_code());assert_same(500,$e->get_error_data()['status']);});

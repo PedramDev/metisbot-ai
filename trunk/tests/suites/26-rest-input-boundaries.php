@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__.'/../harness/load-plugin.php';
 function rib_reset($overrides=array()){ metisbot_test_reset_all(); return array(metisbot_test_connector(), metisbot_test_options($overrides)); }
-function rib_req($method='GET',$route='/metisbot/v1/products',$params=array()){ $r=new WP_REST_Request($method,$route); foreach($params as $k=>$v){ $r->set_param($k,$v); } $r->set_header('x-metisbot-key','test-token'); return $r; }
+function rib_req($method='GET',$route='/metisbot/v1/products',$params=array()){ $r=new WP_REST_Request($method,$route); foreach($params as $k=>$v){ $r->set_param($k,$v); } $r->set_header('x-metisbot-key',metisbot_test_key()); return $r; }
 function rib_err_code($v){ return $v instanceof WP_Error ? $v->get_error_code() : ''; }
 
 $bad=array(array('x'),array(array('nested')),(object)array('x'=>1));

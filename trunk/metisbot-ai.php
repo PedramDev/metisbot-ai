@@ -3576,7 +3576,7 @@ final class MetisBot_AI_Connector
             }
         }
 
-        // #449: the token itself (protocol 1, the self-runner) or its outbound key (protocol 2).
+        // #449 / security Q6: only the token's outbound key (MetisBot and the self-runner send it); the token itself is refused.
         if ($provided === '' || !MetisBot_AI_Platform::connector_key_matches($expected, $provided)) {
             // Never persist attacker-controlled authentication failures. These
             // public REST routes can be probed without a valid token; writing a

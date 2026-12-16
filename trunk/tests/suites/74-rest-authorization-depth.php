@@ -1,7 +1,7 @@
 <?php
 require_once __DIR__.'/../harness/load-plugin.php';
 function rad_reset($over=array()){metisbot_test_reset_all();metisbot_test_options($over);return metisbot_test_connector();}
-function rad_req($token='test-token',$route='/metisbot/v1/products'){$r=new WP_REST_Request('GET',$route);if($token!==null)$r->set_header('x-metisbot-key',$token);return $r;}
+function rad_req($token=false,$route='/metisbot/v1/products'){$r=new WP_REST_Request('GET',$route);if($token===false)$token=metisbot_test_key();if($token!==null)$r->set_header('x-metisbot-key',$token);return $r;}
 function rad_code($v){return $v instanceof WP_Error?$v->get_error_code():'';}
 
 test_case('invalid REST token is rejected before product entitlement details are disclosed',function(){
@@ -28,8 +28,8 @@ test_case('invalid REST authentication is fail-closed and produces no durable wr
 });
 
 test_case('Bearer authorization accepts exact scheme token and rejects malformed alternatives',function(){
-    $c=rad_reset();$r=rad_req(null);$r->set_header('authorization','Bearer test-token');assert_true($c->rest_token_permission_check($r)===true);
-    foreach(array('Basic test-token','Bearer','Bearer wrong','test-token','Bearer test-token extra') as $h){$r=rad_req(null);$r->set_header('authorization',$h);assert_same('metisbot_ai_forbidden',rad_code($c->rest_token_permission_check($r)),$h);}
+    $c=rad_reset();$r=rad_req(null);$r->set_header('authorization','Bearer '.metisbot_test_key());assert_true($c->rest_token_permission_check($r)===true);
+    foreach(array('Basic '.metisbot_test_key(),'Bearer','Bearer wrong',metisbot_test_key().'x','Bearer '.metisbot_test_key().' extra','Bearer test-token') as $h){$r=rad_req(null);$r->set_header('authorization',$h);assert_same('metisbot_ai_forbidden',rad_code($c->rest_token_permission_check($r)),$h);}
 });
 
 exit(run_registered_tests());

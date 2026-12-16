@@ -33,7 +33,7 @@ test_case('auto learning entitlement remains metadata-only and cannot activate d
 test_case('WooCommerce Pro downgrade blocks variation-only paths but keeps Basic products available',function(){
     metisbot_test_reset_all();$c=metisbot_test_connector();$o=cfi_options();$o['capabilities']['woocommerce_pro']=false;metisbot_test_set_owned(MetisBot_AI_Connector::OPTION_NAME,array_merge(MetisBot_AI_Connector::default_options(),$o),false);
     assert_true(invoke_private($c,'capability_enabled',array('woocommerce_basic',$o)));assert_false(invoke_private($c,'capability_enabled',array('woocommerce_pro',$o)));
-    $req=new WP_REST_Request('GET','/metisbot/v1/products');$req->set_header('x-metisbot-key','tok');assert_true($c->rest_product_permission_check($req));
+    $req=new WP_REST_Request('GET','/metisbot/v1/products');$req->set_header('x-metisbot-key',metisbot_test_key('tok'));assert_true($c->rest_product_permission_check($req));
 });
 
 exit(run_registered_tests());

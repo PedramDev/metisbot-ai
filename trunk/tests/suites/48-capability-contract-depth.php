@@ -13,7 +13,7 @@ function ccd_reset($overrides = array())
 function ccd_request($method, $route)
 {
     $request = new WP_REST_Request($method, $route);
-    $request->set_header('x-metisbot-key', 'test-token');
+    $request->set_header('x-metisbot-key', metisbot_test_key());
     return $request;
 }
 

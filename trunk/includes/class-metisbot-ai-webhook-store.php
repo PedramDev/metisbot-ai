@@ -1613,10 +1613,12 @@ final class MetisBot_AI_Webhook_Store
 
         // Bug hunt 2 (BH2-P2): the kick goes to the site's public URL (through a CDN or proxy, on an http:// site in
         // clear text), so it carries the derived outbound key, which rest_token_permission_check accepts, never the
-        // paired token itself (whoever holds that can sign requests to MetisBot as this site).
+        // paired token itself (whoever holds that can sign requests to MetisBot as this site). Security Q6 (16 Dec
+        // 2026): there is no fallback to the token; without an outbound key the kick is not sent (the cron runner
+        // still drains the queue).
         $runner_key = class_exists('MetisBot_AI_Platform') ? MetisBot_AI_Platform::outbound_key($token) : '';
         if ($runner_key === '') {
-            $runner_key = $token;
+            return array('success' => false, 'status' => 'missing-runner-key');
         }
 
         $response = wp_remote_post($url, array(

@@ -335,7 +335,7 @@ final class MetisBot_AI_Admin_Localization
                 'endpoint_desc' => 'یک endpoint فقط خواندنی و محافظت شده با token برای MetisBot منتشر می کند.',
                 'integration_token' => 'توکن اتصال',
                 'regenerate_token' => 'هنگام ذخیره تنظیمات، توکن جدید ساخته شود',
-                'token_desc' => 'این توکن را با X-MetisBot-Key یا Authorization: Bearer ارسال کنید. توکن را داخل URL قرار ندهید.',
+                'token_desc' => 'این توکن را محرمانه نگه دارید. MetisBot با آن این فروشگاه را به‌صورت امن شناسایی می‌کند.',
                 'dotnet_key' => 'مقدار ExternalStoreKey در .NET',
                 'dotnet_key_desc' => 'این مقدار را در فیلد ExternalStoreKey اتصال .NET بگذارید تا سرویس سینک .NET به جای WooCommerce REST API اصلی، از endpoint همین پلاگین استفاده کند.',
                 'product_visibility' => 'نمایش محصولات',

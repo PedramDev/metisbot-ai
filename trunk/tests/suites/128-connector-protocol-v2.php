@@ -1,8 +1,9 @@
 <?php
 /**
  * Connector protocol 2 (#449): HKDF inbound/outbound keys, the scoped v2 signature
- * (method, path, integration id, timestamp, nonce, body hash), v1 kept until MetisBot
- * confirms protocol 2, and the outbound key accepted on the plugin's REST routes.
+ * (method, path, integration id, timestamp, nonce, body hash), and only the outbound key
+ * accepted on the plugin's REST routes. Protocol 1 is retired (security Q6, 16 Dec 2026):
+ * no v1 signature is ever sent and the token itself is refused.
  * The vectors are the ones the MetisBot backend pins in its WordPress regression suite
  * (WordPressConnectorBehaviour.ProtocolV2KeysAndSignatureMatchThePluginVectors).
  * PHP 7.4 compatible.
@@ -29,7 +30,7 @@ test_case('protocol v2 keys and signature match the backend vectors',function(){
     assert_same(PV2_NONCE,$headers['X-MetisBot-Nonce']);
     assert_same('2',$headers['X-MetisBot-Protocol']);
     assert_same('1765200000',$headers['X-MetisBot-Timestamp']);
-    assert_same('sha256='.hash_hmac('sha256','1765200000.'.PV2_BODY,PV2_TOKEN),$headers['X-MetisBot-Signature'],'v1 is still sent until MetisBot confirms protocol 2');
+    assert_false(array_key_exists('X-MetisBot-Signature',$headers),'protocol 1 is retired: no v1 signature, even before MetisBot confirmed protocol 2');
     assert_true(PV2_INBOUND!==PV2_OUTBOUND,'the two directions use different keys');
     assert_same('',MetisBot_AI_Platform::protocol_key('',MetisBot_AI_Platform::PROTOCOL_INBOUND_INFO));
     assert_same('',MetisBot_AI_Platform::protocol_key(array('x'),MetisBot_AI_Platform::PROTOCOL_INBOUND_INFO));
@@ -64,8 +65,9 @@ test_case('protocol v2 nonce is fresh random hex for every request unless a vali
     assert_matches('/^[0-9a-f]{32}$/',$bad['X-MetisBot-Nonce'],'a malformed nonce is replaced by a random one');
 });
 
-test_case('protocol v2 confirmation drops the v1 signature and a 401 forgets it',function(){pv2_reset();
+test_case('protocol v2 confirmation is recorded, a 401 forgets it, and no state ever brings v1 back',function(){pv2_reset();
     assert_same(1,MetisBot_AI_Platform::confirmed_protocol());
+    assert_false(array_key_exists('X-MetisBot-Signature',MetisBot_AI_Platform::signed_headers(PV2_URL,PV2_BODY,PV2_TOKEN,PV2_ID)),'unconfirmed: still v2 only');
     MetisBot_AI_Platform::note_protocol(metisbot_test_http_response(200,'{}'));
     assert_same(1,MetisBot_AI_Platform::confirmed_protocol(),'an answer without the header confirms nothing');
     MetisBot_AI_Platform::note_protocol(metisbot_test_http_response(200,'{}',array('X-MetisBot-Protocol'=>'2')));
@@ -79,8 +81,8 @@ test_case('protocol v2 confirmation drops the v1 signature and a 401 forgets it'
     MetisBot_AI_Platform::note_protocol('not-a-response');
     assert_same(2,MetisBot_AI_Platform::confirmed_protocol(),'transport errors keep the confirmation');
     MetisBot_AI_Platform::note_protocol(metisbot_test_http_response(401,'{"ok":false,"error":"invalid_signature"}'));
-    assert_same(1,MetisBot_AI_Platform::confirmed_protocol(),'a 401 forgets it, so a server without v2 gets v1 again');
-    assert_true(array_key_exists('X-MetisBot-Signature',MetisBot_AI_Platform::signed_headers(PV2_URL,PV2_BODY,PV2_TOKEN,PV2_ID)));
+    assert_same(1,MetisBot_AI_Platform::confirmed_protocol(),'a 401 forgets the confirmation');
+    assert_false(array_key_exists('X-MetisBot-Signature',MetisBot_AI_Platform::signed_headers(PV2_URL,PV2_BODY,PV2_TOKEN,PV2_ID)),'after a 401 the plugin still never falls back to v1');
 });
 
 test_case('protocol v2 pairing sends connectorProtocol 2 and remembers the answered protocol',function(){pv2_reset();
@@ -102,7 +104,7 @@ test_case('protocol v2 pairing sends connectorProtocol 2 and remembers the answe
     assert_same(1,MetisBot_AI_Platform::confirmed_protocol());
 });
 
-test_case('protocol v2 signed webhook, health and log carry both signatures and record the confirmation',function(){pv2_reset();
+test_case('protocol v2 signed webhook, health and log carry only the v2 signature and record the confirmation',function(){pv2_reset();
     metisbot_test_options(array('self_runner_enabled'=>'0','webhook_debounce_seconds'=>'0','remote_logging_enabled'=>'1','remote_log_url'=>'https://metisbot.ir/api/integrations/wordpress/logs'));
     $GLOBALS['wp_remote_handler']=fn($u,$a)=>metisbot_test_http_response(200,'{}');
     $r=invoke_private_static('MetisBot_AI_Webhook_Store','post_signed_webhook',array(array('event'=>'wordpress.content.updated','cursor'=>5),1));
@@ -110,7 +112,7 @@ test_case('protocol v2 signed webhook, health and log carry both signatures and 
     $call=end($GLOBALS['wp_remote_calls']); $h=$call['args']['headers'];
     $canonical=MetisBot_AI_Platform::protocol_canonical_string('POST',$call['url'],$h['X-MetisBot-Integration-Id'],$h['X-MetisBot-Timestamp'],$h['X-MetisBot-Nonce'],$call['args']['body']);
     assert_same('v2='.hash_hmac('sha256',$canonical,MetisBot_AI_Platform::protocol_key('test-token',MetisBot_AI_Platform::PROTOCOL_INBOUND_INFO)),$h['X-MetisBot-Signature-V2']);
-    assert_same('sha256='.hash_hmac('sha256',$h['X-MetisBot-Timestamp'].'.'.$call['args']['body'],'test-token'),$h['X-MetisBot-Signature']);
+    assert_false(array_key_exists('X-MetisBot-Signature',$h),'protocol 1 is retired: no v1 signature before confirmation either');
     assert_same(1,MetisBot_AI_Platform::confirmed_protocol());
 
     $GLOBALS['wp_remote_handler']=fn($u,$a)=>metisbot_test_http_response(200,'{}',array('X-MetisBot-Protocol'=>'2'));
@@ -124,17 +126,35 @@ test_case('protocol v2 signed webhook, health and log carry both signatures and 
     assert_true(isset($h['X-MetisBot-Signature-V2'],$h['X-MetisBot-Nonce']));
 });
 
-test_case('protocol v2 REST routes accept the token or its outbound key, nothing else',function(){pv2_reset();
+test_case('protocol v2 REST routes accept only the outbound key, never the token itself',function(){pv2_reset();
     metisbot_test_options(array('integration_token'=>PV2_TOKEN));
     $c=metisbot_test_connector();
-    $check=function($key) use ($c){ $r=new WP_REST_Request('GET','/metisbot/v1/status'); $r->set_header('x-metisbot-key',$key); return $c->rest_token_permission_check($r); };
-    assert_true($check(PV2_TOKEN)===true,'the token itself (protocol 1, the self-runner)');
+    $check=function($key,$bearer=false) use ($c){ $r=new WP_REST_Request('GET','/metisbot/v1/status'); if($bearer){$r->set_header('authorization','Bearer '.$key);}else{$r->set_header('x-metisbot-key',$key);} return $c->rest_token_permission_check($r); };
     assert_true($check(PV2_OUTBOUND)===true,'the outbound key (protocol 2)');
+    assert_true($check(PV2_OUTBOUND,true)===true,'the outbound key as a bearer token');
+    $raw=$check(PV2_TOKEN);
+    assert_instance_of('WP_Error',$raw,'security Q6: the token itself (protocol 1) is refused');
+    assert_same(401,$raw->get_error_data()['status']);
+    assert_instance_of('WP_Error',$check(PV2_TOKEN,true),'security Q6: the token itself is refused as a bearer token too');
+    assert_false(MetisBot_AI_Platform::connector_key_matches(PV2_TOKEN,PV2_TOKEN),'the token never matches itself');
     foreach(array(PV2_INBOUND,strtoupper(PV2_OUTBOUND),substr(PV2_OUTBOUND,0,63),PV2_OUTBOUND.'0','x') as $bad){ assert_instance_of('WP_Error',$check($bad),$bad); }
     assert_true(MetisBot_AI_Platform::connector_key_matches(PV2_TOKEN,' '.PV2_OUTBOUND.' '));
     assert_false(MetisBot_AI_Platform::connector_key_matches('',PV2_OUTBOUND));
     assert_false(MetisBot_AI_Platform::connector_key_matches(PV2_TOKEN,''));
     assert_false(MetisBot_AI_Platform::connector_key_matches(array(PV2_TOKEN),PV2_TOKEN));
+});
+
+test_case('security Q6: the self-runner kick carries the outbound key, never the token, and the route accepts it',function(){pv2_reset();
+    metisbot_test_options(array('integration_token'=>PV2_TOKEN,'self_runner_enabled'=>'1','self_runner_min_interval_seconds'=>'0'));
+    $GLOBALS['wp_remote_handler']=fn($u,$a)=>metisbot_test_http_response(200,'{}');
+    $r=MetisBot_AI_Webhook_Store::kick_self_runner('event',true);
+    assert_same('dispatched',$r['status']);
+    $kick=end($GLOBALS['wp_remote_calls']);
+    assert_same(PV2_OUTBOUND,$kick['args']['headers']['X-MetisBot-Key']);
+    assert_not_contains(PV2_TOKEN,wp_json_encode($kick),'the token never leaves the site on the self-runner kick');
+    $c=metisbot_test_connector();
+    $req=new WP_REST_Request('POST','/metisbot/v1/worker/run'); $req->set_header('x-metisbot-key',$kick['args']['headers']['X-MetisBot-Key']);
+    assert_true($c->rest_token_permission_check($req)===true,'the worker route accepts the kick');
 });
 
 exit(run_registered_tests());

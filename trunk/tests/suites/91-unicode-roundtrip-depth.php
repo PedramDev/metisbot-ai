@@ -29,7 +29,7 @@ test_case('signed webhook HMAC is calculated over the exact unescaped Unicode JS
     $payload=array('event'=>'unicode.test','cursor'=>77,'text'=>'سلام دنیا 🚀','nested'=>array('name'=>'محصول فارسی'));
     $r=invoke_private_static('MetisBot_AI_Webhook_Store','post_signed_webhook',array($payload));assert_true($r['success']);assert_count(1,$GLOBALS['wp_remote_calls']);
     $call=$GLOBALS['wp_remote_calls'][0];$body=$call['args']['body'];assert_contains('سلام دنیا 🚀',$body);assert_not_contains('\\u06',$body);
-    $ts=$call['args']['headers']['X-MetisBot-Timestamp'];$expected='sha256='.hash_hmac('sha256',$ts.'.'.$body,'unicode-secret');assert_same($expected,$call['args']['headers']['X-MetisBot-Signature']);
+    $expected=metisbot_test_v2_signature($call['url'],$call['args']['headers'],$body,'unicode-secret');assert_same($expected,$call['args']['headers']['X-MetisBot-Signature-V2']);
 });
 
 test_case('Persian local log text stays readable while embedded credentials are redacted',function(){
