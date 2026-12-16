@@ -52,7 +52,7 @@ test_case('WooCommerce listeners are not registered when WooCommerce is absent',
 
 test_case('WooCommerce admin tab degrades to one clear Persian availability notice',function(){[$c,$o]=nw_reset();$GLOBALS['wp_admin_language']='fa_IR';ob_start();invoke_private($c,'render_woocommerce_tab',array($o));$html=ob_get_clean();assert_contains('ووکامرس',$html);assert_contains('فعال نیست',$html);assert_not_contains('woo_endpoint_enabled',$html);});
 
-test_case('product REST permission fails closed with service unavailable when WooCommerce is absent',function(){[$c,$o]=nw_reset();$r=new WP_REST_Request('GET','/metisbot/v1/products');$r->set_header('x-metisbot-key','test-token');$result=$c->rest_product_permission_check($r);assert_instance_of('WP_Error',$result);assert_same('metisbot_ai_no_woocommerce',$result->get_error_code());assert_same(503,$result->get_error_data()['status']);});
+test_case('product REST permission fails closed with service unavailable when WooCommerce is absent',function(){[$c,$o]=nw_reset();$r=new WP_REST_Request('GET','/metisbot/v1/products');$r->set_header('x-metisbot-key',MetisBot_AI_Platform::outbound_key('test-token'));$result=$c->rest_product_permission_check($r);assert_instance_of('WP_Error',$result);assert_same('metisbot_ai_no_woocommerce',$result->get_error_code());assert_same(503,$result->get_error_data()['status']);});
 
 test_case('Woo feature gate reports runtime dependency missing even when plan and policy allow it',function(){[$c,$o]=nw_reset();$state=invoke_private($c,'get_feature_gate_state',array('woocommerce_products',$o));assert_false($state['active']);assert_true($state['plan']);assert_true($state['panel']);assert_contains('ووکامرس',$state['reason']);});
 

@@ -314,6 +314,9 @@ final class MetisBot_AI_Connector
             if ($db_version !== '' && version_compare($db_version, '2.3.2', '<') && !$this->restore_basic_variation_event_option()) {
                 return false;
             }
+            if (!$this->keep_sync_choices_on_upgrade($db_version)) {
+                return false;
+            }
             return MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, self::VERSION);
         }
         return true;
@@ -341,6 +344,62 @@ final class MetisBot_AI_Connector
         return $this->persist_option_verified(self::OPTION_NAME, $options, false);
     }
 
+    /**
+     * Bug hunt 3 (16 Dec 2026), owner decision of 15 Dec: the first pairing turns on the synchronization switches the
+     * plan grants only where the admin never chose them; a choice is never overridden. Before 2.3.4 the plugin did not
+     * record that an admin saved a synchronization tab (sync_settings_saved), so on a site updated from an older version
+     * that was never paired, switches saved off cannot be told from untouched ones. Such a site keeps its switches as
+     * they are, as before 2.3.4 (nothing turns on by itself); a new install still gets the first-pairing switches.
+     */
+    private static function sync_choices_kept_from_before_2_3_4($options, $db_version)
+    {
+        $db_version = is_scalar($db_version) ? trim((string) $db_version) : '';
+        if (!is_array($options) || $db_version === '' || version_compare($db_version, '2.3.4', '>=')) {
+            return $options;
+        }
+        if ((isset($options['setup_completed']) && $options['setup_completed'] === '1')
+            || (isset($options['sync_settings_saved']) && $options['sync_settings_saved'] === '1')) {
+            return $options;
+        }
+        $options['sync_settings_saved'] = '1';
+        return $options;
+    }
+
+    private function keep_sync_choices_on_upgrade($db_version)
+    {
+        $options = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array());
+        if (!is_array($options) || empty($options)) {
+            return true;
+        }
+        $kept = self::sync_choices_kept_from_before_2_3_4($options, $db_version);
+        return $kept === $options ? true : $this->persist_option_verified(self::OPTION_NAME, $kept, false);
+    }
+
+    /**
+     * Bug hunt 3 (16 Dec 2026): WordPress core's sanitize_textarea_field() removes every percent-encoded octet (%D9),
+     * so a Persian product URL copied from the address bar (/product/%D9%85.../) was saved as /product, which hid the
+     * widget on every product page. Each line is percent-decoded first when the result is valid UTF-8 without control
+     * characters (the compare decodes both sides anyway, row 47); any other line is left for the sanitizer as it is.
+     */
+    private function decode_excluded_paths_input($raw)
+    {
+        $raw = (string) $raw;
+        if (strpos($raw, '%') === false) {
+            return $raw;
+        }
+        $lines = preg_split('/(\r\n|\r|\n)/', $raw, -1, PREG_SPLIT_DELIM_CAPTURE);
+        foreach ($lines as $i => $line) {
+            if ($line === '' || !preg_match('/%[0-9A-Fa-f]{2}/', $line)) {
+                continue;
+            }
+            $decoded = rawurldecode($line);
+            if (preg_match('//u', $decoded) === 1 && !preg_match('/[\x00-\x1F\x7F]/', $decoded)) {
+                $lines[$i] = $decoded;
+            }
+        }
+        return implode('', $lines);
+    }
+
     public static function activate()
     {
         if (!class_exists('MetisBot_AI_Storage') || MetisBot_AI_Storage::maybe_install() === false) {
@@ -366,6 +425,8 @@ final class MetisBot_AI_Connector
             $options['integration_token'] = $integration_token;
         }
 
+        // Bug hunt 3: reactivating a site updated from before 2.3.4 must not skip the guard that the version check runs.
+        $options = self::sync_choices_kept_from_before_2_3_4($options, MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::PLUGIN_DB_VERSION_KEY, ''));
         if (!MetisBot_AI_Storage::set_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, $options)) {
             return false;
         }
@@ -1378,7 +1439,7 @@ final class MetisBot_AI_Connector
                 $output['exclude_checkout'] = $checked('exclude_checkout') ? '1' : '0';
                 $output['exclude_my_account'] = $checked('exclude_my_account') ? '1' : '0';
             }
-            $output['excluded_paths'] = sanitize_textarea_field((string) $scalar('excluded_paths', ''));
+            $output['excluded_paths'] = sanitize_textarea_field($this->decode_excluded_paths_input((string) $scalar('excluded_paths', '')));
         }
 
         if ($tab === 'wordpress') {
@@ -3576,7 +3637,7 @@ final class MetisBot_AI_Connector
             }
         }
 
-        // #449: the token itself (protocol 1, the self-runner) or its outbound key (protocol 2).
+        // #449 / security Q6: only the token's outbound key (MetisBot and the self-runner send it); the token itself is refused.
         if ($provided === '' || !MetisBot_AI_Platform::connector_key_matches($expected, $provided)) {
             // Never persist attacker-controlled authentication failures. These
             // public REST routes can be probed without a valid token; writing a
@@ -5961,7 +6022,11 @@ final class MetisBot_AI_Connector
         // Bug hunt 2 (BH2-P4/P5): a product deleted in this request, or already in the trash, was sent as product.deleted;
         // a later snapshot (meta deleted by wp_delete_post, the trash status update with its __trashed slug, a variation
         // removed with its parent) must not replace that delete. Nothing to send, so this is not a failure.
-        if (isset($this->products_being_deleted[absint($product_id)]) || get_post_status(absint($product_id)) === 'trash') {
+        // Bug hunt 3 (16 Dec 2026): a product in the trash is skipped only while product.deleted is subscribed (that event
+        // went, or goes, to MetisBot). With "delete product" off, its snapshot with status trash is sent as before
+        // 2.3.4, so MetisBot moves it to the trash instead of keeping it published.
+        if (isset($this->products_being_deleted[absint($product_id)])
+            || (get_post_status(absint($product_id)) === 'trash' && $this->is_webhook_subscription_enabled('product_deleted'))) {
             $this->log('debug', 'Product webhook skipped because the product is deleted or in the trash.', array('event' => $event_name, 'product_id' => absint($product_id), 'source' => $source));
             return true;
         }
@@ -6923,6 +6988,11 @@ final class MetisBot_AI_Connector
             }
             $this->log('error', 'Pairing could not commit because the transport circuit state could not be reset.', array(), false);
             return array('ok' => false, 'error' => 'circuit_reset_failed');
+        }
+        // Bug hunt 3: the rate-limit window of the previous connection is opened too (best effort: it never lasts more
+        // than 15 minutes, so a failed write does not stop the pairing).
+        if (class_exists('MetisBot_AI_Webhook_Store') && !MetisBot_AI_Webhook_Store::clear_platform_throttle()) {
+            $this->log('warning', 'Pairing could not clear the previous rate-limit window; sending resumes when it ends.', array(), false);
         }
 
         if (!$this->persist_option_verified(self::OPTION_NAME, $current, false)) {

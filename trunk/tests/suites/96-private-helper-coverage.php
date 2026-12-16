@@ -64,10 +64,10 @@ test_case('private signed webhook creates HMAC headers and succeeds only through
     assert_same(0,$call['args']['redirection']);
     assert_same(9,$call['args']['timeout']);
     assert_same('77',$call['args']['headers']['X-MetisBot-Webhook-Cursor']);
-    assert_matches('/^sha256=[a-f0-9]{64}$/',$call['args']['headers']['X-MetisBot-Signature']);
-    $ts=$call['args']['headers']['X-MetisBot-Timestamp'];
-    $expected='sha256='.hash_hmac('sha256',$ts.'.'.$call['args']['body'],'test-token');
-    assert_same($expected,$call['args']['headers']['X-MetisBot-Signature']);
+    assert_matches('/^v2=[a-f0-9]{64}$/',$call['args']['headers']['X-MetisBot-Signature-V2']);
+    assert_false(array_key_exists('X-MetisBot-Signature',$call['args']['headers']),'protocol 1 is retired: no v1 signature');
+    $expected=metisbot_test_v2_signature($call['url'],$call['args']['headers'],$call['args']['body']);
+    assert_same($expected,$call['args']['headers']['X-MetisBot-Signature-V2']);
 });
 
 test_case('private signed webhook fails closed on missing credentials and accepts explicit platform drop contract', function () {

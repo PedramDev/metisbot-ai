@@ -7,7 +7,7 @@ require_once __DIR__.'/../harness/load-plugin.php';
 
 function bh2_reset($over=array()){metisbot_test_reset_all();return metisbot_test_options(array_replace_recursive(array('self_runner_enabled'=>'0','webhook_debounce_seconds'=>'0'),$over));}
 function bh2_c(){return metisbot_test_connector();}
-function bh2_req($route,$params=array()){$r=new WP_REST_Request('GET',$route);$r->set_header('x-metisbot-key','test-token');foreach($params as $k=>$v)$r->set_param($k,$v);return $r;}
+function bh2_req($route,$params=array()){$r=new WP_REST_Request('GET',$route);$r->set_header('x-metisbot-key',metisbot_test_key());foreach($params as $k=>$v)$r->set_param($k,$v);return $r;}
 function bh2_product($id,$data=array(),$password=''){$post=metisbot_test_wp_post($id,'product','publish','Product '.$id);$post->post_password=$password;$p=new WC_Product($id,$data);$GLOBALS['wc_products'][$id]=$p;return $p;}
 
 // ---- BH2-P1: a password-protected product keeps its texts private (as password-protected posts already do) ----

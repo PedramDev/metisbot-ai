@@ -80,3 +80,22 @@ function metisbot_test_delete_transient_owned($legacy_name){
 
 function metisbot_test_wp_post($id,$type='post',$status='publish',$title='Title',$content='Content',$excerpt='Excerpt'){ $p=new WP_Post(array('ID'=>(int)$id,'post_type'=>$type,'post_status'=>$status,'post_title'=>$title,'post_content'=>$content,'post_excerpt'=>$excerpt,'post_name'=>'slug-'.$id,'post_parent'=>0,'menu_order'=>0,'post_modified_gmt'=>gmdate('Y-m-d H:i:s')));$GLOBALS['wp_posts'][(int)$id]=$p;return $p; }
 function metisbot_test_wp_term($id,$tax,$name='Term',$slug=null,$parent=0){$t=new WP_Term(array('term_id'=>(int)$id,'taxonomy'=>$tax,'name'=>$name,'slug'=>$slug?:'term-'.$id,'description'=>'Desc','parent'=>(int)$parent,'count'=>1));$GLOBALS['wp_terms'][$tax][(int)$id]=$t;$GLOBALS['wp_taxonomies'][$tax]=true;return $t;}
+
+/**
+ * What MetisBot (and the site's own self-runner) sends as X-MetisBot-Key: the token's outbound key. The token itself is
+ * refused since protocol 1 was retired (security Q6, 16 Dec 2026).
+ */
+function metisbot_test_key($token='test-token'){ return MetisBot_AI_Platform::outbound_key($token); }
+
+/**
+ * The protocol 2 signature a signed POST must carry, recomputed from the call's own URL, headers and body (the plugin
+ * sends v2 only since protocol 1 was retired; suite 128 pins the canonical string against the backend vectors).
+ */
+function metisbot_test_v2_signature($url,$headers,$body,$token='test-token'){
+    $canonical=MetisBot_AI_Platform::protocol_canonical_string('POST',$url,
+        isset($headers['X-MetisBot-Integration-Id'])?$headers['X-MetisBot-Integration-Id']:'',
+        isset($headers['X-MetisBot-Timestamp'])?$headers['X-MetisBot-Timestamp']:'',
+        isset($headers['X-MetisBot-Nonce'])?$headers['X-MetisBot-Nonce']:'',
+        $body);
+    return 'v2='.hash_hmac('sha256',$canonical,MetisBot_AI_Platform::protocol_key($token,MetisBot_AI_Platform::PROTOCOL_INBOUND_INFO));
+}
