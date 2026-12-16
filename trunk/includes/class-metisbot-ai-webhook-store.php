@@ -780,6 +780,14 @@ final class MetisBot_AI_Webhook_Store
                         }
                         break;
                     }
+                    // Bug hunt 3 (16 Dec 2026): the attempt is counted here, just before this row is sent, not when the
+                    // batch was claimed. A row that stops the worker (PHP fatal error, time limit) therefore uses up
+                    // only its own attempts; the rows claimed behind it come back through the lease recovery untouched.
+                    $counted = self::count_send_attempt($job);
+                    if ($counted === false) {
+                        $db_failed = true;
+                        break;
+                    }
                     $processed++;
                     $ok = self::send_job($job);
                     if ($ok === 'sent') {
@@ -974,8 +982,8 @@ final class MetisBot_AI_Webhook_Store
             $updated = $wpdb->update(
                 $table,
                 array(
+                    // Bug hunt 3: the claim only locks the row; run_worker counts the attempt right before sending it.
                     'status' => 'processing',
-                    'attempts' => $row_attempts + 1,
                     'locked_until_gmt' => $lock_until,
                     'updated_at_gmt' => $now,
                 ),
@@ -983,7 +991,7 @@ final class MetisBot_AI_Webhook_Store
                     'id' => $row_id,
                     'event_cursor' => $row_cursor,
                 ),
-                array('%s','%d','%s','%s'),
+                array('%s','%s','%s'),
                 array('%d','%d')
             );
 
@@ -1007,6 +1015,38 @@ final class MetisBot_AI_Webhook_Store
         }
 
         return $claimed;
+    }
+
+    /**
+     * Bug hunt 3 (16 Dec 2026): records the attempt of a claimed row just before it is sent ($job['attempts'] is the
+     * number of this attempt). Before, the claim counted an attempt for the whole batch, so the rows claimed with a row
+     * that stopped the worker reached the attempt limit without ever being sent and BH2-P10 failed them for good.
+     * Returns true when written (or the row is no longer this claim's, which send_job then reports), false on a
+     * database error.
+     */
+    private static function count_send_attempt($job)
+    {
+        global $wpdb;
+        $row_id = isset($job['id']) && is_scalar($job['id']) ? absint($job['id']) : 0;
+        $row_cursor = isset($job['event_cursor']) && is_scalar($job['event_cursor']) ? absint($job['event_cursor']) : 0;
+        $attempt = isset($job['attempts']) && is_scalar($job['attempts']) ? max(1, absint($job['attempts'])) : 1;
+        if (!$row_id || !$row_cursor) {
+            return true;
+        }
+        self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Plugin-owned queue table; the attempt must be committed before the request.
+        $updated = $wpdb->update(
+            self::queue_table(),
+            array('attempts' => $attempt),
+            array('id' => $row_id, 'event_cursor' => $row_cursor, 'status' => 'processing'),
+            array('%d'),
+            array('%d', '%d', '%s')
+        );
+        if ($updated === false || self::db_error_present()) {
+            self::record_db_failure('attempt-write');
+            return false;
+        }
+        return true;
     }
 
     private static function send_job($job)
@@ -1377,6 +1417,22 @@ final class MetisBot_AI_Webhook_Store
             self::record_state_failure('throttle-persist');
         }
         return $seconds;
+    }
+
+    /**
+     * Bug hunt 3 (16 Dec 2026): a new pairing opens the rate-limit window, as it resets the circuit. The window came from
+     * the previous connection's answers; without this the first rows of the new pairing waited up to 900 s.
+     * Returns false only when the state could not be written.
+     */
+    public static function clear_platform_throttle()
+    {
+        if (!class_exists('MetisBot_AI_Storage')) {
+            return true;
+        }
+        if (self::throttle_wait_seconds() === 0) {
+            return true;
+        }
+        return (bool) MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::WEBHOOK_THROTTLE_KEY, 0);
     }
 
     const PARKED_TRANSIENT_LIMIT = 500;
