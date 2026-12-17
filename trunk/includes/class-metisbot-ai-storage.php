@@ -342,6 +342,45 @@ final class MetisBot_AI_Storage
         return absint($value);
     }
 
+    /**
+     * Bug hunt 5 C1 (17 Dec 2026): like counter_next(), but the new value is never below $floor. The webhook cursor uses
+     * the current time in milliseconds as the floor, so it keeps growing after a site restore rewinds this table: MetisBot
+     * treats a lower cursor for the same product or post as an older event and skips it, so every change made after a
+     * restore was dropped until the restored counter caught up again.
+     */
+    public static function counter_next_at_least($key, $floor)
+    {
+        global $wpdb;
+        $key = self::safe_key($key);
+        if ($key === '') {
+            return 0;
+        }
+        $floor = is_int($floor) && $floor > 0 ? $floor : 1;
+        self::begin_db_operation();
+        $now = gmdate('Y-m-d H:i:s');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Atomic Metis-owned counter increment.
+        $result = $wpdb->query($wpdb->prepare(
+            'INSERT INTO %i (counter_key, counter_value, updated_at_gmt) VALUES (%s, LAST_INSERT_ID(%d), %s) ON DUPLICATE KEY UPDATE counter_value = LAST_INSERT_ID(GREATEST(counter_value + 1, %d)), updated_at_gmt = VALUES(updated_at_gmt)',
+            self::counters_table(),
+            $key,
+            $floor,
+            $now,
+            $floor
+        ));
+        if ($result === false || self::db_error_present()) {
+            self::$last_failure_was_db_error = true;
+            return 0;
+        }
+        self::clear_db_error();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Connection-local value read immediately after increment.
+        $value = $wpdb->get_var('SELECT LAST_INSERT_ID()');
+        if (self::db_error_present() || !is_scalar($value) || !is_numeric($value) || absint($value) < 1) {
+            self::$last_failure_was_db_error = true;
+            return 0;
+        }
+        return absint($value);
+    }
+
     public static function last_failure_was_db_error()
     {
         return self::$last_failure_was_db_error;

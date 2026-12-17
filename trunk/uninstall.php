@@ -17,6 +17,12 @@ $metisbot_ai_uninstall_site = static function () {
             wp_unschedule_hook($metisbot_ai_hook);
         }
     }
+    // Bug hunt 5 C1: jobs queued in WooCommerce's Action Scheduler (with their payloads) go too.
+    if (function_exists('as_unschedule_all_actions')) {
+        foreach (array('metisbot_ai_send_product_webhook', 'metisbot_ai_process_http_queue') as $metisbot_ai_as_hook) {
+            as_unschedule_all_actions($metisbot_ai_as_hook, array(), 'metisbot-ai');
+        }
+    }
     if (class_exists('MetisBot_AI_Storage')) {
         MetisBot_AI_Storage::uninstall();
     }

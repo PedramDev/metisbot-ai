@@ -49,7 +49,8 @@ test_case('constructor hook inventory is exact before WooCommerce dynamic hooks'
         MetisBot_AI_Connector::HEALTH_REPORT_HOOK,MetisBot_AI_Connector::WEBHOOK_WORKER_HOOK,MetisBot_AI_Connector::WEBHOOK_CLEANUP_HOOK,
         'init'
     );
-    $actual=array_values(array_unique(array_merge(array_keys($GLOBALS['wp_actions']),array_keys($GLOBALS['wp_filters']))));
+    // The harness itself registers metisbot_ai_webhook_cursor_floor (plain counter in tests); the plugin registers no such filter.
+    $actual=array_values(array_diff(array_unique(array_merge(array_keys($GLOBALS['wp_actions']),array_keys($GLOBALS['wp_filters']))),array('metisbot_ai_webhook_cursor_floor')));
     sort($expected); sort($actual); assert_same($expected,$actual,'Hook surface drifted without test review');
 });
 
@@ -175,7 +176,7 @@ test_case('compatibility risk detector covers multisite known and heuristic plug
 
 /* Store/include class entrypoint omission gates. */
 test_case('public store entry point inventory is exact and review-gated', function(){
-    $expected=array('queue_table','log_table','sync_table','install','maybe_install','uninstall','schedule_events','unschedule_events','enqueue_product_event','enqueue_content_event','enqueue_taxonomy_event','enqueue_deleted_product','run_worker','kick_self_runner','cleanup_old_logs','get_status','retry_failed_item','retry_all_failed','get_queue_items','get_unsynced_items','database_failure_count','clear_platform_throttle');
+    $expected=array('queue_table','log_table','sync_table','install','maybe_install','uninstall','schedule_events','unschedule_events','enqueue_product_event','enqueue_content_event','enqueue_taxonomy_event','enqueue_deleted_product','run_worker','kick_self_runner','cleanup_old_logs','get_status','retry_failed_item','retry_all_failed','get_queue_items','get_unsynced_items','database_failure_count','clear_platform_throttle','cursor_floor');
     $actual=array();$rc=new ReflectionClass('MetisBot_AI_Webhook_Store');foreach($rc->getMethods(ReflectionMethod::IS_PUBLIC) as $m)if($m->getDeclaringClass()->getName()==='MetisBot_AI_Webhook_Store')$actual[]=$m->getName();sort($expected);sort($actual);assert_same($expected,$actual);
 });
 
