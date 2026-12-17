@@ -8,7 +8,7 @@
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * WC requires at least: 7.4
- * WC tested up to: 10.9.3
+ * WC tested up to: 11.3.1
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: metisbot-ai
@@ -449,7 +449,10 @@ final class MetisBot_AI_Connector
         // Reactivated with a configured widget: cached pages were stored without it while the plugin was off.
         self::purge_page_cache_for_stored_widget($options);
 
-        if (!MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY, '1', 60)) { return false; }
+        // Bug hunt 5 C1 (WordPress.org guideline): no setup redirect after a bulk or WP-CLI activation.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Presence check only; WordPress core verified the activation request.
+        $metisbot_ai_bulk_activation = isset($_GET['activate-multi']) || (defined('WP_CLI') && WP_CLI);
+        if (!$metisbot_ai_bulk_activation && !MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY, '1', 60)) { return false; }
         wp_clear_scheduled_hook(self::HEALTH_REPORT_HOOK);
         $health_scheduled = self::instance()->ensure_health_report_schedule();
         $store_scheduled = true;
@@ -464,6 +467,12 @@ final class MetisBot_AI_Connector
         // Deactivated: cached pages would keep loading the widget for visitors although the plugin is off.
         if (class_exists('MetisBot_AI_Storage')) {
             self::purge_page_cache_for_stored_widget(MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array()));
+        }
+        // Bug hunt 5 C1: jobs queued in WooCommerce's Action Scheduler (with their payloads) go too.
+        if (function_exists('as_unschedule_all_actions')) {
+            foreach (array(self::CRON_HOOK, self::QUEUE_HOOK) as $metisbot_ai_as_hook) {
+                as_unschedule_all_actions($metisbot_ai_as_hook, array(), 'metisbot-ai');
+            }
         }
         if (function_exists('wp_unschedule_hook')) {
             wp_unschedule_hook(self::CRON_HOOK);
@@ -1538,6 +1547,13 @@ final class MetisBot_AI_Connector
         }
 
         if (!MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY, false)) {
+            return;
+        }
+
+        // Bug hunt 5 C1: a network admin screen or a bulk activation is never taken over by the setup page.
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Presence check only.
+        if ((function_exists('is_network_admin') && is_network_admin()) || isset($_GET['activate-multi'])) {
+            MetisBot_AI_Storage::delete_state(MetisBot_AI_Storage::SETUP_REDIRECT_KEY);
             return;
         }
 
@@ -3967,7 +3983,8 @@ final class MetisBot_AI_Connector
 
         try {
             $order = wc_get_order($order_id);
-            if (!$order) {
+            // Bug hunt 5 C1: a refund id gives a WC_Order_Refund, which has no billing data; it is not an order.
+            if (!$order || (class_exists('WC_Order') && !($order instanceof WC_Order))) {
                 return new WP_Error('metisbot_ai_order_not_found', 'Order not found.', array('status' => 404));
             }
 
@@ -6969,7 +6986,11 @@ final class MetisBot_AI_Connector
         $current['webhook_url'] = $webhook_url;
         $current['remote_log_url'] = $remote_log_url;
         $current['remote_health_url'] = $remote_health_url;
-        $current['widget_enabled'] = '1';
+        // Bug hunt 5 C1: only a site that was never paired gets the widget turned on; a re-pair keeps the administrator's choice.
+        $never_paired = !isset($current['setup_completed']) || $current['setup_completed'] !== '1';
+        if ($never_paired) {
+            $current['widget_enabled'] = '1';
+        }
         $remote_capabilities = !empty($data['capabilities']) && is_array($data['capabilities']) ? $data['capabilities'] : array();
         $this->apply_remote_capabilities($remote_capabilities, $current, $data);
         $remote_policy = !empty($data['connectorPolicy']) && is_array($data['connectorPolicy'])
@@ -6978,7 +6999,7 @@ final class MetisBot_AI_Connector
         $this->apply_remote_policy($remote_policy, $current);
         $auto_enabled = $first_pairing ? $this->auto_enable_granted_sync_switches($current) : array();
         $current['setup_completed'] = '1';
-        if (!empty($current['remote_log_url'])) {
+        if ($never_paired && !empty($current['remote_log_url'])) {
             $current['remote_logging_enabled'] = '1';
         }
 

@@ -2430,7 +2430,23 @@ final class MetisBot_AI_Webhook_Store
         if (!class_exists('MetisBot_AI_Storage')) {
             return 0;
         }
-        return MetisBot_AI_Storage::counter_next(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY);
+        // Bug hunt 5 C1: never below the current time in milliseconds, so a site restore cannot rewind it (64-bit PHP).
+        $floor = self::cursor_floor();
+        if ($floor <= 1) {
+            return MetisBot_AI_Storage::counter_next(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY);
+        }
+        return MetisBot_AI_Storage::counter_next_at_least(MetisBot_AI_Storage::WEBHOOK_CURSOR_KEY, $floor);
+    }
+
+    /**
+     * The lowest next webhook cursor: the current time in milliseconds. 1 (a plain counter) on 32-bit PHP, where it
+     * would overflow, or when the metisbot_ai_webhook_cursor_floor filter returns 1 or less.
+     */
+    public static function cursor_floor()
+    {
+        $floor = PHP_INT_SIZE >= 8 ? (int) floor(microtime(true) * 1000) : 1;
+        $filtered = apply_filters('metisbot_ai_webhook_cursor_floor', $floor);
+        return is_int($filtered) ? $filtered : $floor;
     }
 
     private static function sanitize_event_name($event_name)

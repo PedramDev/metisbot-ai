@@ -5,7 +5,7 @@ Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
-WC tested up to: 10.9.3
+WC tested up to: 11.3.1
 Stable tag: 2.3.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -90,7 +90,7 @@ What is sent, and when:
 * Content synchronization (only when the plan includes it and an administrator turns it on): the title, address, excerpt, text, last-modified date and categories/tags of published public posts, pages and public custom post types, when they are published, changed or removed.
 * Product synchronization (WooCommerce only, when the plan includes it and an administrator turns it on): product name, descriptions, SKU, prices, stock, image addresses, categories, tags, attributes, variations and related products.
 * Order status (WooCommerce only, when the plan includes order tracking): MetisBot asks your site for one order after the customer has given its order number and the matching billing email or phone number. Your site answers with the order number, status, date, items, total, payment method name, customer name, tracking code and expected delivery date. Addresses, emails and phone numbers are not sent.
-* Health reports and technical logs (every few minutes while connected): plugin, WordPress and PHP versions, check results and queue counts. Keys and tokens are removed first.
+* Health reports and technical logs (every few minutes while connected): plugin, WordPress, PHP and WooCommerce versions, the store currency, the active theme name, which of a known list of cache, optimization and security plugins are active (for example WP Rocket, LiteSpeed Cache, Wordfence), check results, queue counts and the last 20 entries of the plugin's own log. Keys and tokens are removed first.
 
 MetisBot terms of use: https://metisbot.ir/terms
 MetisBot privacy policy: https://metisbot.ir/Home/Privacy
@@ -128,6 +128,12 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 * A Persian product address copied from the browser into "Excluded paths" now hides the widget on that product only (before, it was saved as /product and hid it on every product page).
 * With "delete product" switched off, a trashed product is still marked as trashed in the chatbot catalog.
 * After pairing again, events are sent right away even if the previous connection was asked to slow down.
+* The order numbers MetisBot sends after a site restore keep growing, so product and page changes made after restoring a backup are no longer ignored as old.
+* Pairing again keeps the widget and remote logging switches as you left them; only the first pairing turns them on.
+* An order lookup with the number of a refund answers "not found" instead of a server error.
+* Deactivating or deleting the plugin also removes its jobs from the WooCommerce Action Scheduler.
+* No setup redirect after activating several plugins at once, from the network admin or with WP-CLI.
+* The readme lists everything the health report sends.
 * A site updated from an older version that was never paired keeps its synchronization switches as they are at its first pairing.
 
 = 2.3.3 =

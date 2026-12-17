@@ -1,20 +1,20 @@
 {
     "version": "2.3.4",
     "algorithm": "sha256",
-    "generatedAt": "2026-12-16T14:12:51Z",
+    "generatedAt": "2026-12-17T07:30:44Z",
     "files": {
         "assets/admin.css": "8fa4e38094f86a3e18498697eb6287c9d7ca888d82e947025c95880f9fee8f36",
         "assets/admin.js": "2b3a1a8880b87eaf5939188780b7758695301eac9c04fbe610b7db03e3d9f765",
         "assets/index.php": "fcac6b6c448f7c0b196c4c673f72e98c7b80c1891f31898a63d6990980b89650",
-        "changelog.txt": "54274ac9ed17bd5238a7f70fef5eac9d135301464bfcde8226244b46b03aabe2",
+        "changelog.txt": "4ed288a65b987f7b80c4b96cd724f4ffd25ac7fa988e288c1f4187653bd7b6bf",
         "includes/class-metisbot-ai-admin-localization.php": "e108d7503e452bc0dc0399bba71fbbad05cd84dfc9765ae9efd44b7dca78b2a3",
         "includes/class-metisbot-ai-build-integrity.php": "0e96a9d4b81185f3025f527c7d59e1a0d9efe67bd60e06023c385939afba3a8f",
         "includes/class-metisbot-ai-circuit-breaker.php": "8a5ffff85184ee8c37de335e91a65d7da7bd46bcb2c677a801b71b2af1a6dfac",
         "includes/class-metisbot-ai-lock.php": "3b4dfeff66aa5a91c8b257c2cc099151ea22ad4b448c4a8dd0a39cc83892e078",
         "includes/class-metisbot-ai-platform.php": "08d9ab10365f8803fd7b6448cedf2e9d9a15698d4fb279a203460e5e335979f1",
         "includes/class-metisbot-ai-runtime-diagnostics.php": "0be5f830c9cbbd15dec7520fef99d297997902a5b12bfa418143c2183aea7eac",
-        "includes/class-metisbot-ai-storage.php": "737984f6f1cd04974c2099e5553716e4c2a54a5a9d456ab0d8bf0ac98524b27b",
-        "includes/class-metisbot-ai-webhook-store.php": "f2977bbe58d5071afe64f784fa6bbd59c5ab04ba276f5dc8e03e786aa907c139",
+        "includes/class-metisbot-ai-storage.php": "e5553f225d10e58587eb69f1179d7faecab52952b200a83dfee83454dcad179d",
+        "includes/class-metisbot-ai-webhook-store.php": "0100e6aecc95495bf5b11be059bd77f8e53580e59f47841b9c9daf155e58b567",
         "includes/index.php": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1",
         "includes/languages/index.php": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1",
         "includes/languages/strings-ar.php": "2d971c09f96ebce590f7ad4aee27177405adcef1fb6f4a921c52e2278ba41815",
@@ -31,8 +31,8 @@
         "languages/metisbot-ai-fr_FR.po": "854f5d6d7fc633c330a480e78e983a793bf35783bca79521cae06e69bafe1c94",
         "languages/metisbot-ai.pot": "486c50613085a9c7e115dc73a3c32d428da84e8022bbbca928c6cbcd1fc458bc",
         "license.txt": "966a87aa6b38a3cf92c80ca0fdd2acad9dec4c252c5d8862c421e64c11344e17",
-        "metisbot-ai.php": "c895bf0343b544e02e97b44045749b4e81b73542603aceff9800b272d2f19484",
-        "readme.txt": "20a1f914e5aee96c4e7e0efc0c800cff4f664cffd3ed918cc77f90bc1efe94ae",
-        "uninstall.php": "3e0eb13b69d2b001b0da46f366a38586f5f542ae339a3373676d872014231588"
+        "metisbot-ai.php": "f6e762d15deefe1f58e7344399edf236eb14c9e7a65a38b07b8435d806e2a0f9",
+        "readme.txt": "fe575f6f6513c220db14b90a85f45c91ab5e294d234cea0d69c586ed008ea30c",
+        "uninstall.php": "6175646fe8a9cc723eb01a5489bc08f1076cb9c3f6fb506864fe7de7c33a6cc1"
     }
 }
