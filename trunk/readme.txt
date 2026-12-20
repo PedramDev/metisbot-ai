@@ -6,7 +6,7 @@ Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 11.3.1
-Stable tag: 2.3.4
+Stable tag: 2.3.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 
 == Changelog ==
 
+= 2.3.5 =
+* Order status now also shows the parcel tracking code saved by Postex, COD24 (Iran Post and Tipax), Woosalam / Basalam and three small Iran Post tracking plugins.
+
 = 2.3.4 =
 * WooCommerce stock changes from orders, cancellations, refunds with restock and order edits now always reach MetisBot as a stock change, also when product or variation updates are switched off.
 * When MetisBot asks the site to slow down (HTTP 429, for example during the first sync of a large store), the queue waits and retries without using up delivery attempts or pausing the connection.
@@ -162,6 +165,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 The complete history is in changelog.txt.
 
 == Upgrade Notice ==
+
+= 2.3.5 =
+Recommended for Iranian stores: the chatbot finds the parcel tracking code of more shipping plugins (Postex, COD24, Woosalam / Basalam).
 
 = 2.3.4 =
 Recommended for WooCommerce stores: stock sold through orders always reaches the chatbot, the first pairing starts the sync without extra clicks, and large first syncs no longer stall on the MetisBot rate limit.
