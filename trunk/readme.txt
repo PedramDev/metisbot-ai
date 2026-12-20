@@ -6,7 +6,7 @@ Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 11.3.1
-Stable tag: 2.3.5
+Stable tag: 2.3.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 
 == Changelog ==
 
+= 2.3.6 =
+* Your pages never wait for the chat: the widget is added after the page has loaded, so a slow or unreachable chat service never slows your store down.
+
 = 2.3.5 =
 * Order status now also shows the parcel tracking code saved by Postex, COD24 (Iran Post and Tipax), Woosalam / Basalam and three small Iran Post tracking plugins.
 
@@ -165,6 +168,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 The complete history is in changelog.txt.
 
 == Upgrade Notice ==
+
+= 2.3.6 =
+Recommended for every site: your pages load at full speed even when the chat service cannot be reached.
 
 = 2.3.5 =
 Recommended for Iranian stores: the chatbot finds the parcel tracking code of more shipping plugins (Postex, COD24, Woosalam / Basalam).
