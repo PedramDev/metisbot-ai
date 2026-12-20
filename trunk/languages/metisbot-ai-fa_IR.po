@@ -1,14 +1,20 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.6\n"
+"Project-Id-Version: MetisBot AI Connector 2.4.0\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Language: fa_IR\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+msgid "%1$s results for \"%2$s\""
+msgstr "%1$s نتیجه برای «%2$s»"
+
 msgid "%d of %d plan capabilities are available"
 msgstr "%d مورد از %d قابلیت پلن در دسترس است"
+
+msgid "%s articles"
+msgstr "%s مقاله"
 
 msgid "%s failed item(s) were returned to the delivery queue."
 msgstr "%s مورد ناموفق دوباره به صف ارسال برگشت."
@@ -57,6 +63,9 @@ msgstr "مجاز"
 
 msgid "An event is sent only when the integration is active, the purchased plan includes it, the MetisBot panel policy allows it, and the corresponding WordPress switch is enabled."
 msgstr "رویداد فقط وقتی ارسال می‌شود که اتصال فعال باشد، پلن خریداری‌شده آن را داشته باشد، سیاست پنل MetisBot اجازه دهد و کلید متناظر در وردپرس نیز روشن باشد."
+
+msgid "Ask the bot"
+msgstr "از ربات بپرسید"
 
 msgid "Attempts"
 msgstr "تعداد تلاش"
@@ -145,6 +154,9 @@ msgstr "تنظیم اتصال ناقص است"
 msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
 msgstr "کد اتصال را از پنل MetisBot بگیرید و در این بخش وارد کنید. نشانی پلتفرم ثابت است و نیازی به تنظیم ندارد."
 
+msgid "Connect this site to MetisBot first."
+msgstr "اول این سایت را به متیس‌بات وصل کنید."
+
 msgid "Connect with pairing code"
 msgstr "اتصال سایت"
 
@@ -183,6 +195,9 @@ msgstr "در پنل MetisBot یک اتصال وردپرس بسازید و کد �
 
 msgid "Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here."
 msgstr "در پنل MetisBot یک اتصال وردپرس بسازید، کد اتصال را کپی کنید و در این بخش وارد کنید."
+
+msgid "Create help page"
+msgstr "ساخت صفحهٔ راهنما"
 
 msgid "Create test log"
 msgstr "ساخت گزارش آزمایشی"
@@ -228,6 +243,9 @@ msgstr "پاک کردن لاگ‌های تشخیصی در دیتابیس ذخی�
 
 msgid "Diagnostics"
 msgstr "عیب‌یابی"
+
+msgid "Didn't find your answer?"
+msgstr "جوابتان را پیدا نکردید؟"
 
 msgid "Disabled"
 msgstr "غیرفعال"
@@ -337,11 +355,20 @@ msgstr "بررسی سلامت انجام شد."
 msgid "Health endpoint"
 msgstr "نشانی بررسی سلامت"
 
+msgid "Help center"
+msgstr "مرکز راهنما"
+
+msgid "Help center page"
+msgstr "صفحهٔ مرکز راهنما"
+
 msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
 msgstr "برای کاهش تداخل ابزارک گفتگو با افزونه‌های کش، افزایش سرعت و امنیت، تنظیمات سازگاری مناسب را به بارگذاری اسکریپت اضافه می‌کند."
 
 msgid "Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click \"Flush cache\"; for the server cache open Websites → Manage site → Cache Manager and purge all."
 msgstr "هاستینگر: در hPanel مسیر Websites ← Manage site ← Performance ← CDN را باز کنید و «Flush cache» را بزنید؛ برای کش سرور، Websites ← Manage site ← Cache Manager را باز کنید و همه را پاک کنید."
+
+msgid "How can we help?"
+msgstr "چطور می‌توانیم کمکتان کنیم؟"
 
 msgid "How this section works"
 msgstr "این بخش چگونه کار می‌کند؟"
@@ -442,6 +469,9 @@ msgstr "جزئیات گزارش"
 msgid "Logging"
 msgstr "ثبت گزارش فنی"
 
+msgid "Made with"
+msgstr "ساخته‌شده با"
+
 msgid "Manage connection"
 msgstr "مدیریت اتصال"
 
@@ -490,6 +520,9 @@ msgstr "این نشانی هنگام اتصال از MetisBot دریافت می�
 msgid "Missing"
 msgstr "ناقص"
 
+msgid "Most read"
+msgstr "پرخواننده‌ترین‌ها"
+
 msgid "Needs attention"
 msgstr "نیازمند بررسی"
 
@@ -514,6 +547,12 @@ msgstr "بعدی"
 msgid "Next, turn on \"Send WordPress content\" in the WordPress content tab and \"Automatic synchronization\" in the Synchronization tab."
 msgstr "حالا «ارسال محتوای وردپرس» را در بخش محتوای وردپرس و «فعال‌سازی همگام‌سازی خودکار» را در بخش همگام‌سازی روشن کنید."
 
+msgid "No articles found"
+msgstr "مقاله‌ای پیدا نکردیم"
+
+msgid "No articles yet."
+msgstr "هنوز مقاله‌ای منتشر نشده است."
+
 msgid "No automatic health report has reached MetisBot yet. Check that WP-Cron or a server cron runs on this site."
 msgstr "هنوز هیچ گزارش خودکار وضعیتی به پلتفرم نرسیده است. بررسی کنید زمان‌بندی داخلی وردپرس یا زمان‌بندی سرور روی این سایت اجرا می‌شود."
 
@@ -525,6 +564,9 @@ msgstr "هنوز گزارشی ثبت نشده است."
 
 msgid "No matching items."
 msgstr "آیتمی در این وضعیت وجود ندارد."
+
+msgid "No page yet"
+msgstr "هنوز صفحه‌ای نیست"
 
 msgid "No recent successful run"
 msgstr "اجرای موفق اخیر ثبت نشده"
@@ -577,17 +619,26 @@ msgstr "فقط با کد کوتاه"
 msgid "Operational status"
 msgstr "وضعیت عملیاتی سیستم"
 
+msgid "Or put this shortcode on any page:"
+msgstr "یا این کد کوتاه را در هر برگه‌ای بگذارید:"
+
 msgid "Order tracking"
 msgstr "رهگیری سفارش"
 
 msgid "Other hosts and Cloudflare: use \"Purge all\" or \"Purge everything\" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot."
 msgstr "میزبان‌های دیگر و Cloudflare: در پنل میزبان یا CDN گزینهٔ «Purge all» یا «Purge everything» را بزنید. تا آن موقع ممکن است صفحه‌هایی که قبلاً ذخیره شده‌اند هنوز ربات قبلی را نشان دهند."
 
+msgid "Our assistant answers right now and connects you to our team when needed."
+msgstr "دستیار ما همین حالا جواب می‌دهد و اگر لازم باشد شما را به همکارانمان وصل می‌کند."
+
 msgid "PHP"
 msgstr "PHP"
 
 msgid "PHP-only hosting runner file"
 msgstr "فایل اجرای زمان‌بندی برای هاست"
+
+msgid "Page ready"
+msgstr "صفحه آماده است"
 
 msgid "Pairing code"
 msgstr "کد اتصال"
@@ -733,6 +784,9 @@ msgstr "هنگام ذخیره، کلید امن اتصال دوباره ساخت
 msgid "Rejected by policy"
 msgstr "ردشده توسط سیاست"
 
+msgid "Related articles"
+msgstr "مقاله‌های مرتبط"
+
 msgid "Related product links"
 msgstr "ارتباط محصولات مرتبط، بیش‌فروش و فروش مکمل"
 
@@ -789,6 +843,9 @@ msgstr "نسخه اجرا، فایل نصب‌شده و نسخه ثبت‌شده
 
 msgid "Save changes"
 msgstr "ذخیره تغییرات"
+
+msgid "Search"
+msgstr "جست‌وجو"
 
 msgid "Secure access examples"
 msgstr "نمونه احراز هویت"
@@ -919,6 +976,15 @@ msgstr "این مورد دیگر در وضعیت ناموفق نیست یا وج
 msgid "The failed item was returned to the delivery queue."
 msgstr "مورد ناموفق دوباره به صف ارسال برگشت."
 
+msgid "The help center is not available yet. Turn it on in the MetisBot panel (Help center tab) and choose \"On your WordPress site\"."
+msgstr "مرکز راهنما هنوز در دسترس نیست. آن را در پنل متیس‌بات (زبانهٔ مرکز راهنما) روشن کنید و «روی سایت وردپرس شما» را انتخاب کنید."
+
+msgid "The help page could not be created. Try again, or add the shortcode to a page yourself."
+msgstr "صفحهٔ راهنما ساخته نشد. دوباره امتحان کنید یا کد کوتاه را خودتان در یک برگه بگذارید."
+
+msgid "The help page was created."
+msgstr "صفحهٔ راهنما ساخته شد."
+
 msgid "The last automatic health report reached MetisBot %d minute(s) ago."
 msgstr "آخرین گزارش خودکار وضعیت %d دقیقه پیش به پلتفرم رسید."
 
@@ -979,8 +1045,17 @@ msgstr "زمان (وقت جهانی)"
 msgid "Too many pairing attempts."
 msgstr "تعداد تلاش‌های اتصال زیاد بود."
 
+msgid "Topics"
+msgstr "موضوع‌ها"
+
 msgid "Try again in %d minute(s)."
 msgstr "%d دقیقه دیگر دوباره امتحان کنید."
+
+msgid "Try other words, or ask our assistant."
+msgstr "کلمهٔ دیگری امتحان کنید یا از دستیار ما بپرسید."
+
+msgid "Type your question…"
+msgstr "سؤالتان را بنویسید…"
 
 msgid "Updated GMT"
 msgstr "آخرین تغییر (وقت جهانی)"
@@ -1131,6 +1206,9 @@ msgstr "دفعات اجرای پردازشگر"
 
 msgid "You do not have permission to change these settings."
 msgstr "شما دسترسی لازم برای تغییر این تنظیمات را ندارید."
+
+msgid "Your bot's help center articles, shown on this site's own domain. Write the articles in the MetisBot panel (Help center tab)."
+msgstr "مقاله‌های مرکز راهنمای ربات شما روی دامنهٔ خود این سایت. مقاله‌ها را در پنل متیس‌بات (زبانهٔ مرکز راهنما) بنویسید."
 
 msgid "automatic synchronization"
 msgstr "همگام‌سازی خودکار"

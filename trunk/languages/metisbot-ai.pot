@@ -1,11 +1,17 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.6\n"
+"Project-Id-Version: MetisBot AI Connector 2.4.0\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+msgid "%1$s results for \"%2$s\""
+msgstr ""
+
 msgid "%d of %d plan capabilities are available"
+msgstr ""
+
+msgid "%s articles"
 msgstr ""
 
 msgid "%s failed item(s) were returned to the delivery queue."
@@ -54,6 +60,9 @@ msgid "Allowed"
 msgstr ""
 
 msgid "An event is sent only when the integration is active, the purchased plan includes it, the MetisBot panel policy allows it, and the corresponding WordPress switch is enabled."
+msgstr ""
+
+msgid "Ask the bot"
 msgstr ""
 
 msgid "Attempts"
@@ -143,6 +152,9 @@ msgstr ""
 msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
 msgstr ""
 
+msgid "Connect this site to MetisBot first."
+msgstr ""
+
 msgid "Connect with pairing code"
 msgstr ""
 
@@ -180,6 +192,9 @@ msgid "Create a WordPress connection in the MetisBot panel and copy its pairing 
 msgstr ""
 
 msgid "Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here."
+msgstr ""
+
+msgid "Create help page"
 msgstr ""
 
 msgid "Create test log"
@@ -225,6 +240,9 @@ msgid "Diagnostic logs could not be cleared because the change was not persisted
 msgstr ""
 
 msgid "Diagnostics"
+msgstr ""
+
+msgid "Didn't find your answer?"
 msgstr ""
 
 msgid "Disabled"
@@ -335,10 +353,19 @@ msgstr ""
 msgid "Health endpoint"
 msgstr ""
 
+msgid "Help center"
+msgstr ""
+
+msgid "Help center page"
+msgstr ""
+
 msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
 msgstr ""
 
 msgid "Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click \"Flush cache\"; for the server cache open Websites → Manage site → Cache Manager and purge all."
+msgstr ""
+
+msgid "How can we help?"
 msgstr ""
 
 msgid "How this section works"
@@ -440,6 +467,9 @@ msgstr ""
 msgid "Logging"
 msgstr ""
 
+msgid "Made with"
+msgstr ""
+
 msgid "Manage connection"
 msgstr ""
 
@@ -488,6 +518,9 @@ msgstr ""
 msgid "Missing"
 msgstr ""
 
+msgid "Most read"
+msgstr ""
+
 msgid "Needs attention"
 msgstr ""
 
@@ -512,6 +545,12 @@ msgstr ""
 msgid "Next, turn on \"Send WordPress content\" in the WordPress content tab and \"Automatic synchronization\" in the Synchronization tab."
 msgstr ""
 
+msgid "No articles found"
+msgstr ""
+
+msgid "No articles yet."
+msgstr ""
+
 msgid "No automatic health report has reached MetisBot yet. Check that WP-Cron or a server cron runs on this site."
 msgstr ""
 
@@ -522,6 +561,9 @@ msgid "No logs yet."
 msgstr ""
 
 msgid "No matching items."
+msgstr ""
+
+msgid "No page yet"
 msgstr ""
 
 msgid "No recent successful run"
@@ -575,16 +617,25 @@ msgstr ""
 msgid "Operational status"
 msgstr ""
 
+msgid "Or put this shortcode on any page:"
+msgstr ""
+
 msgid "Order tracking"
 msgstr ""
 
 msgid "Other hosts and Cloudflare: use \"Purge all\" or \"Purge everything\" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot."
 msgstr ""
 
+msgid "Our assistant answers right now and connects you to our team when needed."
+msgstr ""
+
 msgid "PHP"
 msgstr ""
 
 msgid "PHP-only hosting runner file"
+msgstr ""
+
+msgid "Page ready"
 msgstr ""
 
 msgid "Pairing code"
@@ -731,6 +782,9 @@ msgstr ""
 msgid "Rejected by policy"
 msgstr ""
 
+msgid "Related articles"
+msgstr ""
+
 msgid "Related product links"
 msgstr ""
 
@@ -786,6 +840,9 @@ msgid "Runtime, installed file and database checkpoint must belong to the same p
 msgstr ""
 
 msgid "Save changes"
+msgstr ""
+
+msgid "Search"
 msgstr ""
 
 msgid "Secure access examples"
@@ -917,6 +974,15 @@ msgstr ""
 msgid "The failed item was returned to the delivery queue."
 msgstr ""
 
+msgid "The help center is not available yet. Turn it on in the MetisBot panel (Help center tab) and choose \"On your WordPress site\"."
+msgstr ""
+
+msgid "The help page could not be created. Try again, or add the shortcode to a page yourself."
+msgstr ""
+
+msgid "The help page was created."
+msgstr ""
+
 msgid "The last automatic health report reached MetisBot %d minute(s) ago."
 msgstr ""
 
@@ -977,7 +1043,16 @@ msgstr ""
 msgid "Too many pairing attempts."
 msgstr ""
 
+msgid "Topics"
+msgstr ""
+
 msgid "Try again in %d minute(s)."
+msgstr ""
+
+msgid "Try other words, or ask our assistant."
+msgstr ""
+
+msgid "Type your question…"
 msgstr ""
 
 msgid "Updated GMT"
@@ -1128,6 +1203,9 @@ msgid "Worker runs"
 msgstr ""
 
 msgid "You do not have permission to change these settings."
+msgstr ""
+
+msgid "Your bot's help center articles, shown on this site's own domain. Write the articles in the MetisBot panel (Help center tab)."
 msgstr ""
 
 msgid "automatic synchronization"

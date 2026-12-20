@@ -31,7 +31,9 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report',
         'normalize_integration_id','pairing_error_kind','clean_content_for_ai','elementor_text_from_data','non_content_post_types','strip_non_text_markup',
         // metisbot-ai#16 (lease rule shared with the webhook store) and #17 (product text cleaning).
-        'lease_state','lease_usable','lease_seconds_for_refresh','record_platform_accepted','platform_accepted_at','plain_text_for_ai','flush_deferred_wordpress_content'
+        'lease_state','lease_usable','lease_seconds_for_refresh','record_platform_accepted','platform_accepted_at','plain_text_for_ai','flush_deferred_wordpress_content',
+        // 2.4.0: the help center page reads the connector options (widget key) through this callback.
+        'help_center_options'
     );
     $actual=array();
     $rc=new ReflectionClass('MetisBot_AI_Connector');
@@ -47,7 +49,9 @@ test_case('constructor hook inventory is exact before WooCommerce dynamic hooks'
         'added_term_meta','updated_term_meta','deleted_term_meta','update_option_permalink_structure','update_option_home','update_option_siteurl',
         MetisBot_AI_Connector::INITIAL_SYNC_HOOK,MetisBot_AI_Connector::TAXONOMY_FANOUT_HOOK,MetisBot_AI_Connector::QUEUE_HOOK,
         MetisBot_AI_Connector::HEALTH_REPORT_HOOK,MetisBot_AI_Connector::WEBHOOK_WORKER_HOOK,MetisBot_AI_Connector::WEBHOOK_CLEANUP_HOOK,
-        'init'
+        'init',
+        // 2.4.0: MetisBot_AI_Help_Center::register() (shortcode page title, head tags, canonical, sitemap, query vars).
+        'document_title_parts','wp_head','get_canonical_url','wp_sitemaps_init','query_vars'
     );
     // The harness itself registers metisbot_ai_webhook_cursor_floor (plain counter in tests); the plugin registers no such filter.
     $actual=array_values(array_diff(array_unique(array_merge(array_keys($GLOBALS['wp_actions']),array_keys($GLOBALS['wp_filters']))),array('metisbot_ai_webhook_cursor_floor')));

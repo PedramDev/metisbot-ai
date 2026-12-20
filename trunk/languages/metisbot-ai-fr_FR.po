@@ -1,14 +1,20 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.3.6\n"
+"Project-Id-Version: MetisBot AI Connector 2.4.0\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Language: fr_FR\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+msgid "%1$s results for \"%2$s\""
+msgstr "%1$s résultats pour « %2$s »"
+
 msgid "%d of %d plan capabilities are available"
 msgstr "%d fonctionnalités du forfait disponibles sur %d"
+
+msgid "%s articles"
+msgstr "%s articles"
 
 msgid "%s failed item(s) were returned to the delivery queue."
 msgstr "%s élément(s) en échec ont été remis dans la file de livraison."
@@ -57,6 +63,9 @@ msgstr "Autorisé"
 
 msgid "An event is sent only when the integration is active, the purchased plan includes it, the MetisBot panel policy allows it, and the corresponding WordPress switch is enabled."
 msgstr "Un événement est envoyé uniquement lorsque l’intégration est active, que le forfait souscrit l’inclut, que la politique du panneau MetisBot l’autorise et que l’interrupteur WordPress correspondant est activé."
+
+msgid "Ask the bot"
+msgstr "Demander au bot"
 
 msgid "Attempts"
 msgstr "Tentatives"
@@ -145,6 +154,9 @@ msgstr "Configuration incomplète"
 msgid "Connect this WordPress site to MetisBot by pairing code or manual configuration."
 msgstr "Connectez ce site WordPress à MetisBot avec un code d’appairage ou une configuration manuelle."
 
+msgid "Connect this site to MetisBot first."
+msgstr "Connectez d’abord ce site à MetisBot."
+
 msgid "Connect with pairing code"
 msgstr "Connecter avec un code d’appairage"
 
@@ -183,6 +195,9 @@ msgstr "Créez une connexion WordPress dans le panneau MetisBot et copiez son co
 
 msgid "Create a WordPress connection in the MetisBot panel, copy the pairing code, and enter it here."
 msgstr "Créez une connexion WordPress dans le panneau MetisBot, copiez le code d’appairage et saisissez-le ici."
+
+msgid "Create help page"
+msgstr "Créer la page d’aide"
 
 msgid "Create test log"
 msgstr "Créer un journal de test"
@@ -228,6 +243,9 @@ msgstr "Les journaux de diagnostic n’ont pas pu être effacés, car la modific
 
 msgid "Diagnostics"
 msgstr "Diagnostic"
+
+msgid "Didn't find your answer?"
+msgstr "Vous n’avez pas trouvé votre réponse ?"
 
 msgid "Disabled"
 msgstr "Désactivé"
@@ -337,11 +355,20 @@ msgstr "Vérification de santé terminée."
 msgid "Health endpoint"
 msgstr "Endpoint de santé"
 
+msgid "Help center"
+msgstr "Centre d’aide"
+
+msgid "Help center page"
+msgstr "Page du centre d’aide"
+
 msgid "Helps the chat widget load correctly when cache, speed, or security plugins are active."
 msgstr "Aide le widget de chat à se charger correctement lorsque des extensions de cache, d’optimisation ou de sécurité sont actives."
 
 msgid "Hostinger: in hPanel open Websites → Manage site → Performance → CDN and click \"Flush cache\"; for the server cache open Websites → Manage site → Cache Manager and purge all."
 msgstr "Hostinger : dans hPanel, ouvrez Websites → Manage site → Performance → CDN et cliquez sur « Flush cache » ; pour le cache serveur, ouvrez Websites → Manage site → Cache Manager et purgez tout."
+
+msgid "How can we help?"
+msgstr "Comment pouvons-nous vous aider ?"
 
 msgid "How this section works"
 msgstr "Fonctionnement de cette section"
@@ -442,6 +469,9 @@ msgstr "Niveau de journalisation"
 msgid "Logging"
 msgstr "Journalisation"
 
+msgid "Made with"
+msgstr "Créé avec"
+
 msgid "Manage connection"
 msgstr "Gérer la connexion"
 
@@ -490,6 +520,9 @@ msgstr "MetisBot vérifie automatiquement chaque requête. Ne partagez pas votre
 msgid "Missing"
 msgstr "Manquant"
 
+msgid "Most read"
+msgstr "Les plus lus"
+
 msgid "Needs attention"
 msgstr "Nécessite votre attention"
 
@@ -514,6 +547,12 @@ msgstr "Prochain"
 msgid "Next, turn on \"Send WordPress content\" in the WordPress content tab and \"Automatic synchronization\" in the Synchronization tab."
 msgstr "Activez ensuite « Envoyer le contenu WordPress » dans l’onglet Contenu WordPress et « Synchronisation automatique » dans l’onglet Synchronisation."
 
+msgid "No articles found"
+msgstr "Aucun article trouvé"
+
+msgid "No articles yet."
+msgstr "Aucun article pour le moment."
+
 msgid "No automatic health report has reached MetisBot yet. Check that WP-Cron or a server cron runs on this site."
 msgstr "Aucun rapport de santé automatique n’est encore parvenu à MetisBot. Vérifiez que WP-Cron ou une tâche cron du serveur s’exécute sur ce site."
 
@@ -525,6 +564,9 @@ msgstr "Aucun journal pour le moment."
 
 msgid "No matching items."
 msgstr "Aucun élément correspondant."
+
+msgid "No page yet"
+msgstr "Pas encore de page"
 
 msgid "No recent successful run"
 msgstr "Aucune exécution réussie récente"
@@ -577,17 +619,26 @@ msgstr "Uniquement là où le shortcode est utilisé"
 msgid "Operational status"
 msgstr "État opérationnel"
 
+msgid "Or put this shortcode on any page:"
+msgstr "Ou placez ce shortcode sur n’importe quelle page :"
+
 msgid "Order tracking"
 msgstr "Suivi des commandes"
 
 msgid "Other hosts and Cloudflare: use \"Purge all\" or \"Purge everything\" in the host or CDN panel. Until then, pages saved earlier may still show the previous bot."
 msgstr "Autres hébergeurs et Cloudflare : utilisez « Purge all » ou « Purge everything » dans le panneau de l’hébergeur ou du CDN. D’ici là, les pages enregistrées auparavant peuvent encore afficher l’ancien bot."
 
+msgid "Our assistant answers right now and connects you to our team when needed."
+msgstr "Notre assistant répond tout de suite et vous met en relation avec notre équipe si besoin."
+
 msgid "PHP"
 msgstr "PHP"
 
 msgid "PHP-only hosting runner file"
 msgstr "Fichier d’exécution pour les hébergements PHP uniquement"
+
+msgid "Page ready"
+msgstr "Page prête"
 
 msgid "Pairing code"
 msgstr "Code d’appairage"
@@ -733,6 +784,9 @@ msgstr "Régénérer le jeton lors de l’enregistrement des paramètres"
 msgid "Rejected by policy"
 msgstr "Refusé par la politique"
 
+msgid "Related articles"
+msgstr "Articles liés"
+
 msgid "Related product links"
 msgstr "Liens vers les produits apparentés"
 
@@ -789,6 +843,9 @@ msgstr "La version d’exécution, le fichier installé et le point de contrôle
 
 msgid "Save changes"
 msgstr "Enregistrer les modifications"
+
+msgid "Search"
+msgstr "Rechercher"
 
 msgid "Secure access examples"
 msgstr "Exemples d’accès sécurisé"
@@ -919,6 +976,15 @@ msgstr "L’élément en échec n’a pas pu être relancé, car il n’existe p
 msgid "The failed item was returned to the delivery queue."
 msgstr "L’élément en échec a été remis dans la file de livraison."
 
+msgid "The help center is not available yet. Turn it on in the MetisBot panel (Help center tab) and choose \"On your WordPress site\"."
+msgstr "Le centre d’aide n’est pas encore disponible. Activez-le dans le panneau MetisBot (onglet Centre d’aide) et choisissez « Sur votre site WordPress »."
+
+msgid "The help page could not be created. Try again, or add the shortcode to a page yourself."
+msgstr "La page d’aide n’a pas pu être créée. Réessayez ou ajoutez vous-même le shortcode à une page."
+
+msgid "The help page was created."
+msgstr "La page d’aide a été créée."
+
 msgid "The last automatic health report reached MetisBot %d minute(s) ago."
 msgstr "Le dernier rapport de santé automatique est parvenu à MetisBot il y a %d minute(s)."
 
@@ -979,8 +1045,17 @@ msgstr "Heure (GMT)"
 msgid "Too many pairing attempts."
 msgstr "Trop de tentatives d’appairage."
 
+msgid "Topics"
+msgstr "Thèmes"
+
 msgid "Try again in %d minute(s)."
 msgstr "Réessayez dans %d minute(s)."
+
+msgid "Try other words, or ask our assistant."
+msgstr "Essayez d’autres mots ou demandez à notre assistant."
+
+msgid "Type your question…"
+msgstr "Posez votre question…"
 
 msgid "Updated GMT"
 msgstr "Mis à jour (GMT)"
@@ -1131,6 +1206,9 @@ msgstr "Exécutions du processus"
 
 msgid "You do not have permission to change these settings."
 msgstr "Vous n’avez pas l’autorisation de modifier ces paramètres."
+
+msgid "Your bot's help center articles, shown on this site's own domain. Write the articles in the MetisBot panel (Help center tab)."
+msgstr "Les articles du centre d’aide de votre bot, affichés sur le domaine de ce site. Rédigez les articles dans le panneau MetisBot (onglet Centre d’aide)."
 
 msgid "automatic synchronization"
 msgstr "synchronisation automatique"

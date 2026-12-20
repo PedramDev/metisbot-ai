@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.6
+ * Version: 2.4.0
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.6');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.4.0');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -39,6 +39,7 @@ require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-platform.ph
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-build-integrity.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-admin-localization.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-webhook-store.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-help-center.php';
 
 add_action('before_woocommerce_init', function () {
     if (class_exists('\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil')) {
@@ -48,7 +49,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.6';
+    const VERSION = '2.4.0';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -135,6 +136,8 @@ final class MetisBot_AI_Connector
         add_action('wp_enqueue_scripts', array($this, 'enqueue_widget'));
         add_filter('script_loader_tag', array($this, 'filter_widget_script_tag'), 10, 3);
         add_shortcode('metisbot_widget', array($this, 'shortcode_widget'));
+        // 2.4.0: the bot's help center on this site's own domain ([metisbot_help], <page>/c/..., <page>/a/...).
+        MetisBot_AI_Help_Center::register(array($this, 'help_center_options'));
 
         add_action('rest_api_init', array($this, 'register_rest_routes'));
 
@@ -1676,6 +1679,11 @@ final class MetisBot_AI_Connector
                     $redirect_args['tab'] = 'setup';
                 }
             }
+        } elseif ($action === 'create_help_page') {
+            // 2.4.0: one WordPress page with [metisbot_help]; an existing one is kept.
+            $page_id = MetisBot_AI_Help_Center::create_page($this->t('help_center_page_title'));
+            $redirect_args[$page_id > 0 ? 'help_page_created' : 'help_page_failed'] = '1';
+            $redirect_args['tab'] = 'widget';
         } elseif ($action === 'start_initial_sync') {
             if ($this->start_initial_sync()) {
                 $redirect_args['sync_started'] = '1';
@@ -2504,9 +2512,52 @@ final class MetisBot_AI_Connector
                 <textarea class="large-text code" rows="2" readonly><?php echo esc_textarea($script_example); ?></textarea>
             </details>
         </div>
-        <?php $this->close_form(); $this->render_help_box(array('help_widget_1', 'help_widget_2')); ?>
+        <?php $this->close_form(); $this->render_help_center_card($options); $this->render_help_box(array('help_widget_1', 'help_widget_2')); ?>
         <?php
     }
+
+    /**
+     * 2.4.0: the connector options for the help center page (it reads only the public widget key).
+     */
+    public function help_center_options()
+    {
+        return $this->get_options();
+    }
+
+    /**
+     * 2.4.0: the help center card on the widget tab: the help page's address, or a button that creates it.
+     * The articles are written in the MetisBot panel (Help center tab); this page only shows them.
+     */
+    private function render_help_center_card($options)
+    {
+        $page_url = MetisBot_AI_Help_Center::page_url();
+        $has_key = MetisBot_AI_Help_Center::api_key() !== '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only result flags of the admin redirect.
+        $created = isset($_GET['help_page_created']);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only result flags of the admin redirect.
+        $failed = isset($_GET['help_page_failed']);
+        ?>
+        <div class="mb-card" data-metisbot-help-card>
+            <div class="mb-card-header"><div><h2><?php echo esc_html($this->t('help_center_heading')); ?></h2><p><?php echo esc_html($this->t('help_center_desc')); ?></p></div><span class="mb-badge <?php echo $page_url !== '' ? 'mb-success' : 'mb-neutral'; ?>"><?php echo esc_html($page_url !== '' ? $this->t('help_center_page_ready') : $this->t('help_center_page_missing')); ?></span></div>
+            <?php if ($created): ?><p class="mb-inline-notice success"><?php echo esc_html($this->t('help_center_created')); ?></p><?php endif; ?>
+            <?php if ($failed): ?><p class="mb-inline-notice danger"><?php echo esc_html($this->t('help_center_create_failed')); ?></p><?php endif; ?>
+            <?php if ($page_url !== ''): ?>
+                <p><a href="<?php echo esc_url($page_url); ?>" target="_blank" rel="noopener"><code><?php echo esc_html($page_url); ?></code></a></p>
+            <?php elseif ($has_key): ?>
+                <form method="post" action="">
+                    <?php wp_nonce_field('metisbot_ai_admin_action', 'metisbot_ai_nonce'); ?>
+                    <input type="hidden" name="metisbot_ai_action" value="create_help_page" />
+                    <input type="hidden" name="metisbot_ai_tab" value="widget" />
+                    <?php submit_button($this->t('help_center_create'), 'secondary', 'submit', false); ?>
+                </form>
+            <?php else: ?>
+                <p class="mb-inline-notice info"><?php echo esc_html($this->t('help_center_needs_connection')); ?></p>
+            <?php endif; ?>
+            <p class="description"><?php echo esc_html($this->t('help_center_shortcode')); ?> <code>[metisbot_help]</code></p>
+        </div>
+        <?php
+    }
+
     private function render_capability_card($options)
     {
         $items = array(

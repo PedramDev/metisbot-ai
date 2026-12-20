@@ -55,7 +55,7 @@ final class MetisBot_AI_Admin_Localization
         }
 
         $strings = self::base_strings();
-        foreach (array(self::ui_strings_v180(), self::ui_strings_v190(), self::ui_strings_v193(), self::ui_strings_v199()) as $overrides) {
+        foreach (array(self::ui_strings_v180(), self::ui_strings_v190(), self::ui_strings_v193(), self::ui_strings_v199(), self::ui_strings_v240()) as $overrides) {
             foreach (array('en', 'fa', 'fr') as $language) {
                 if (!isset($strings[$language]) || !is_array($strings[$language])) {
                     $strings[$language] = array();
@@ -1476,6 +1476,74 @@ final class MetisBot_AI_Admin_Localization
                 'build_integrity_bad' => 'Les fichiers du plugin sont incorrects',
                 'build_integrity_reload' => 'Téléversez ou réinstallez cette version du plugin MetisBot afin que tous les fichiers proviennent du même paquet.',
                 'health_build_integrity' => 'Intégrité des fichiers du plugin',
+            ),
+        );
+    }
+
+    /**
+     * 2.4.0: the help center page — the admin card and the visitor texts (the visitor texts follow the help center's
+     * own language, the bot's main language, not the admin language).
+     */
+    private static function ui_strings_v240()
+    {
+        return array(
+            'en' => array(
+                'help_center_page_title' => 'Help center',
+                'help_center_heading' => 'Help center page',
+                'help_center_desc' => 'Your bot\'s help center articles, shown on this site\'s own domain. Write the articles in the MetisBot panel (Help center tab).',
+                'help_center_page_ready' => 'Page ready',
+                'help_center_page_missing' => 'No page yet',
+                'help_center_created' => 'The help page was created.',
+                'help_center_create_failed' => 'The help page could not be created. Try again, or add the shortcode to a page yourself.',
+                'help_center_create' => 'Create help page',
+                'help_center_needs_connection' => 'Connect this site to MetisBot first.',
+                'help_center_shortcode' => 'Or put this shortcode on any page:',
+                'hc_unavailable_admin' => 'The help center is not available yet. Turn it on in the MetisBot panel (Help center tab) and choose "On your WordPress site".',
+                'hc_made_with' => 'Made with',
+                'hc_hero' => 'How can we help?',
+                'hc_topics' => 'Topics',
+                'hc_articles_count' => '%s articles',
+                'hc_popular' => 'Most read',
+                'hc_no_articles' => 'No articles yet.',
+                'hc_title' => 'Help center',
+                'hc_related' => 'Related articles',
+                'hc_search' => 'Search',
+                'hc_results' => '%1$s results for "%2$s"',
+                'hc_none' => 'No articles found',
+                'hc_none_detail' => 'Try other words, or ask our assistant.',
+                'hc_search_placeholder' => 'Type your question…',
+                'hc_ask_title' => 'Didn\'t find your answer?',
+                'hc_ask_detail' => 'Our assistant answers right now and connects you to our team when needed.',
+                'hc_ask_bot' => 'Ask the bot',
+            ),
+            'fa' => array(
+                'help_center_page_title' => 'مرکز راهنما',
+                'help_center_heading' => 'صفحهٔ مرکز راهنما',
+                'help_center_desc' => 'مقاله‌های مرکز راهنمای ربات شما روی دامنهٔ خود این سایت. مقاله‌ها را در پنل متیس‌بات (زبانهٔ مرکز راهنما) بنویسید.',
+                'help_center_page_ready' => 'صفحه آماده است',
+                'help_center_page_missing' => 'هنوز صفحه‌ای نیست',
+                'help_center_created' => 'صفحهٔ راهنما ساخته شد.',
+                'help_center_create_failed' => 'صفحهٔ راهنما ساخته نشد. دوباره امتحان کنید یا کد کوتاه را خودتان در یک برگه بگذارید.',
+                'help_center_create' => 'ساخت صفحهٔ راهنما',
+                'help_center_needs_connection' => 'اول این سایت را به متیس‌بات وصل کنید.',
+                'help_center_shortcode' => 'یا این کد کوتاه را در هر برگه‌ای بگذارید:',
+                'hc_unavailable_admin' => 'مرکز راهنما هنوز در دسترس نیست. آن را در پنل متیس‌بات (زبانهٔ مرکز راهنما) روشن کنید و «روی سایت وردپرس شما» را انتخاب کنید.',
+                'hc_made_with' => 'ساخته‌شده با',
+                'hc_hero' => 'چطور می‌توانیم کمکتان کنیم؟',
+                'hc_topics' => 'موضوع‌ها',
+                'hc_articles_count' => '%s مقاله',
+                'hc_popular' => 'پرخواننده‌ترین‌ها',
+                'hc_no_articles' => 'هنوز مقاله‌ای منتشر نشده است.',
+                'hc_title' => 'مرکز راهنما',
+                'hc_related' => 'مقاله‌های مرتبط',
+                'hc_search' => 'جست‌وجو',
+                'hc_results' => '%1$s نتیجه برای «%2$s»',
+                'hc_none' => 'مقاله‌ای پیدا نکردیم',
+                'hc_none_detail' => 'کلمهٔ دیگری امتحان کنید یا از دستیار ما بپرسید.',
+                'hc_search_placeholder' => 'سؤالتان را بنویسید…',
+                'hc_ask_title' => 'جوابتان را پیدا نکردید؟',
+                'hc_ask_detail' => 'دستیار ما همین حالا جواب می‌دهد و اگر لازم باشد شما را به همکارانمان وصل می‌کند.',
+                'hc_ask_bot' => 'از ربات بپرسید',
             ),
         );
     }
