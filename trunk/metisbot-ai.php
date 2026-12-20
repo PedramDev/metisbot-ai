@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.4
+ * Version: 2.3.5
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.4');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.5');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.4';
+    const VERSION = '2.3.5';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -4141,7 +4141,13 @@ final class MetisBot_AI_Connector
      * 1. post_barcode (Persian WooCommerce Shipping / Tapin): an Iran Post parcel code, carrier 'iran_post';
      * 2. _wc_shipment_tracking_items (WooCommerce Shipment Tracking / Advanced Shipment Tracking): the newest entry with
      *    a tracking number, its custom_tracking_link or tracking_url, and its provider slug ('iran_post' for Iran Post);
-     * 3. the plain _tracking_number / _tracking_url meta (older stores).
+     * 3. 2.3.5: the Iranian shipping plugins that keep the code under their own key (read from each plugin's source, 8 Dec 2026):
+     *    postex_shipping_data (Postex: one entry per parcel, the newest with a tracking_code, carrier from courier_name);
+     *    _cod24_info['barcode'] (COD24: carrier 'iran_post' for shipping_type post, 'tipax' for Tipax);
+     *    _salam_gate_tracking_code, then _basalam_order_tracking_code (Woosalam / Basalam: Iran Post codes);
+     *    _iranot_tracking_code (+ _iranot_carrier, 'post-*' ids are Iran Post), _jetexir_ir_post_tracking_code and
+     *    _todpir_tracking_code (small Iran Post tracking plugins);
+     * 4. the plain _tracking_number / _tracking_url meta (older stores).
      * Only scalar values are read; anything else is ignored. Returns array('number' => '', 'url' => '', 'carrier' => '').
      */
     private static function order_tracking_from_meta($order)
@@ -4183,9 +4189,71 @@ final class MetisBot_AI_Connector
             }
         }
 
+        $iranian = self::order_tracking_from_iranian_meta($order, $scalar);
+        if ($iranian !== null) {
+            return $iranian;
+        }
+
         $result['number'] = $scalar($order->get_meta('_tracking_number', true));
         $result['url'] = $scalar($order->get_meta('_tracking_url', true));
         return $result;
+    }
+
+    /**
+     * 2.3.5: source 3 of order_tracking_from_meta, the Iranian shipping plugins with their own meta key, in this order:
+     * Postex, COD24, Woosalam / Basalam, hoomanostadmehri (iranot), Jetexir, track-order-details-for-post-ir.
+     * Returns the first code found as array('number', 'url' => '', 'carrier'), or null when none of them has one.
+     */
+    private static function order_tracking_from_iranian_meta($order, $scalar)
+    {
+        $found = static function ($number, $carrier) {
+            return array('number' => $number, 'url' => '', 'carrier' => $carrier);
+        };
+
+        $parcels = $order->get_meta('postex_shipping_data', true);
+        if (is_array($parcels) && !empty($parcels)) {
+            foreach (array_reverse(array_values($parcels)) as $parcel) {
+                if (!is_array($parcel) || !isset($parcel['tracking_code'])) {
+                    continue;
+                }
+                $number = $scalar($parcel['tracking_code']);
+                if ($number !== '') {
+                    $courier = isset($parcel['courier_name']) ? $scalar($parcel['courier_name']) : '';
+                    return $found($number, self::tracking_carrier_slug($courier));
+                }
+            }
+        }
+
+        $cod24 = $order->get_meta('_cod24_info', true);
+        if (is_array($cod24) && isset($cod24['barcode'])) {
+            $number = $scalar($cod24['barcode']);
+            if ($number !== '') {
+                $type = isset($cod24['shipping_type']) ? strtolower($scalar($cod24['shipping_type'])) : '';
+                return $found($number, $type === 'post' ? 'iran_post' : ($type === 'tipax' ? 'tipax' : ''));
+            }
+        }
+
+        foreach (array('_salam_gate_tracking_code', '_basalam_order_tracking_code') as $key) {
+            $number = $scalar($order->get_meta($key, true));
+            if ($number !== '') {
+                return $found($number, 'iran_post');
+            }
+        }
+
+        $number = $scalar($order->get_meta('_iranot_tracking_code', true));
+        if ($number !== '') {
+            $carrier = $scalar($order->get_meta('_iranot_carrier', true));
+            return $found($number, ($carrier === '' || preg_match('/^post([_-]|$)/i', $carrier)) ? 'iran_post' : self::tracking_carrier_slug($carrier));
+        }
+
+        foreach (array('_jetexir_ir_post_tracking_code', '_todpir_tracking_code') as $key) {
+            $number = $scalar($order->get_meta($key, true));
+            if ($number !== '') {
+                return $found($number, 'iran_post');
+            }
+        }
+
+        return null;
     }
 
     /** 2.2.0: 'iran_post' for an Iran Post provider name or slug, else a lower-case a-z0-9_- slug of at most 40 characters. */
