@@ -110,27 +110,32 @@ echo "\n--- JAVASCRIPT REGRESSION ---\n";
 if ($node === '') {
     $failures[] = 'node executable not found; JavaScript regression cannot be skipped in the full gate.';
 } else {
-    $jsTest = __DIR__ . '/js/admin.test.js';
-    $result = master_run_process(array($node, $jsTest), $root);
-    echo $result['stdout'];
-    if ($result['stderr'] !== '') fwrite(STDERR, $result['stderr']);
-    $summary = master_parse_summary($result['stdout']);
-    if ($summary === null) {
-        $failures[] = 'admin.test.js: missing parseable test summary.';
-    } else {
-        $totalSuites++;
-        $totalTests += $summary['tests'];
-        $totalAssertions += $summary['assertions'];
-        if ($summary['fail'] !== 0 || $summary['pass'] !== $summary['tests']) $failures[] = 'admin.test.js: suite summary is not fully PASS.';
+    // 2.3.6: widget-boot.test.js covers assets/widget-boot.js (the loader added after the page's load event).
+    foreach (array('admin.test.js', 'widget-boot.test.js') as $jsName) {
+        $jsTest = __DIR__ . '/js/' . $jsName;
+        $result = master_run_process(array($node, $jsTest), $root);
+        echo $result['stdout'];
+        if ($result['stderr'] !== '') fwrite(STDERR, $result['stderr']);
+        $summary = master_parse_summary($result['stdout']);
+        if ($summary === null) {
+            $failures[] = $jsName . ': missing parseable test summary.';
+        } else {
+            $totalSuites++;
+            $totalTests += $summary['tests'];
+            $totalAssertions += $summary['assertions'];
+            if ($summary['fail'] !== 0 || $summary['pass'] !== $summary['tests']) $failures[] = $jsName . ': suite summary is not fully PASS.';
+        }
+        if ($result['exit'] !== 0) $failures[] = $jsName . ': exit=' . $result['exit'] . '.';
     }
-    if ($result['exit'] !== 0) $failures[] = 'admin.test.js: exit=' . $result['exit'] . '.';
 
-    $syntax = master_run_process(array($node, '--check', $root . '/assets/admin.js'), $root);
-    if ($syntax['exit'] !== 0) {
-        $failures[] = 'assets/admin.js syntax check failed.';
-        fwrite(STDERR, $syntax['stdout'] . $syntax['stderr']);
-    } else {
-        echo "PASS | assets/admin.js node --check\n";
+    foreach (array('assets/admin.js', 'assets/widget-boot.js') as $asset) {
+        $syntax = master_run_process(array($node, '--check', $root . '/' . $asset), $root);
+        if ($syntax['exit'] !== 0) {
+            $failures[] = $asset . ' syntax check failed.';
+            fwrite(STDERR, $syntax['stdout'] . $syntax['stderr']);
+        } else {
+            echo "PASS | " . $asset . " node --check\n";
+        }
     }
 }
 

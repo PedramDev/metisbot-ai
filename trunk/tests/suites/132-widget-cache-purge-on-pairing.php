@@ -238,7 +238,11 @@ test_case('loader URL version carries the connection revision',function(){
     $GLOBALS['wp_is_admin']=false;
     $c->enqueue_widget();
     assert_same($a,$GLOBALS['wp_registered_scripts'][MetisBot_AI_Connector::HANDLE]['ver']);
-    assert_contains('apiKey=BOT-A',$GLOBALS['wp_registered_scripts'][MetisBot_AI_Connector::HANDLE]['src']);
+    // 2.3.6: the registered src is the site's own boot file; the loader URL (apiKey and the same ?ver=) is in data-metisbot-loader.
+    assert_contains('assets/widget-boot.js',$GLOBALS['wp_registered_scripts'][MetisBot_AI_Connector::HANDLE]['src']);
+    $loader=invoke_private($c,'get_widget_loader_url');
+    assert_contains('apiKey=BOT-A',$loader);
+    assert_contains('ver='.rawurlencode($a),$loader);
     $c=wcp_reset(array('api_key'=>'BOT-A','widget_enabled'=>'1','load_mode'=>'shortcode'));
     $GLOBALS['wp_is_admin']=false;
     $c->shortcode_widget();

@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.3.5
+ * Version: 2.3.6
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.5');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.3.6');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -48,7 +48,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.3.5';
+    const VERSION = '2.3.6';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -3014,6 +3014,28 @@ final class MetisBot_AI_Connector
         );
     }
 
+    /**
+     * The small file this site serves itself that adds the MetisBot loader only after the page has finished loading
+     * (assets/widget-boot.js, 2.3.6). The page never waits for MetisBot: a script tag pointing at MetisBot, even async,
+     * held the page's load event until MetisBot answered or the connection timed out, which during an international
+     * internet cut took 20 seconds to 2 minutes. The loader URL travels in data-metisbot-loader.
+     */
+    private function get_widget_boot_src()
+    {
+        return plugins_url('assets/widget-boot.js', __FILE__);
+    }
+
+    /** The MetisBot loader URL the boot file adds, with the connection's ?ver= so a new pairing never reuses an old copy. */
+    private function get_widget_loader_url($options = null)
+    {
+        $options = is_array($options) ? $options : $this->get_options();
+        $src = $this->get_widget_script_src($options);
+        if (!$src) {
+            return '';
+        }
+        return add_query_arg('ver', $this->get_widget_script_version($options), $src);
+    }
+
     public function enqueue_widget()
     {
         if (!$this->should_load_widget_globally()) {
@@ -3021,12 +3043,11 @@ final class MetisBot_AI_Connector
         }
 
         $options = $this->get_options();
-        $src = $this->get_widget_script_src($options);
-        if (!$src) {
+        if (!$this->get_widget_script_src($options)) {
             return;
         }
 
-        wp_register_script(self::HANDLE, $src, array(), $this->get_widget_script_version($options), true);
+        wp_register_script(self::HANDLE, $this->get_widget_boot_src(), array(), $this->get_widget_script_version($options), true);
         wp_enqueue_script(self::HANDLE);
     }
 
@@ -3058,6 +3079,8 @@ final class MetisBot_AI_Connector
             'src'   => $src,
             'async' => true,
             'defer' => true,
+            // 2.3.6: the boot file (this site's own) adds this loader after the page's load event.
+            'data-metisbot-loader' => $this->get_widget_loader_url($options),
         );
 
         if ($options['anti_optimization_attrs'] === '1') {
@@ -3586,13 +3609,12 @@ final class MetisBot_AI_Connector
             return '';
         }
 
-        $src = $this->get_widget_script_src($options);
-        if (!$src) {
+        if (!$this->get_widget_script_src($options)) {
             return '';
         }
 
         if (!wp_script_is(self::HANDLE, 'registered')) {
-            wp_register_script(self::HANDLE, $src, array(), $this->get_widget_script_version($options), true);
+            wp_register_script(self::HANDLE, $this->get_widget_boot_src(), array(), $this->get_widget_script_version($options), true);
         }
         wp_enqueue_script(self::HANDLE);
 

@@ -53,6 +53,46 @@ function wccd_post_save($connector,$tab,$settings) {
     finally { $GLOBALS['wp_throw_on_redirect']=false; $_POST=array(); $_SERVER['REQUEST_METHOD']='GET'; }
 }
 
+test_case('2.3.6 the page never waits for MetisBot: the widget handle is this site\'s own boot file, the loader URL (with the connection ?ver=) travels in data-metisbot-loader',function(){
+    $c=wccd_reset(array('anti_optimization_attrs'=>'1','widget_enabled'=>'1','api_key'=>'PUBLIC','load_mode'=>'global'));
+    $GLOBALS['wp_is_admin']=false;
+    $c->enqueue_widget();
+    $reg=$GLOBALS['wp_registered_scripts'][MetisBot_AI_Connector::HANDLE];
+    assert_same('https://shop.example.test/wp-content/plugins/metisbot-ai/assets/widget-boot.js',$reg['src']);
+    assert_same($reg['src'],invoke_private($c,'get_widget_boot_src'));
+    $ver=invoke_private($c,'get_widget_script_version');
+    assert_same($ver,$reg['ver'],'the boot file carries the connection revision, so cached pages change after a new pairing');
+    $out=$c->filter_widget_script_tag('<script id="metisbot-ai-widget-loader-js" src="'.$reg['src'].'?ver='.$ver.'"></script>',MetisBot_AI_Connector::HANDLE,$reg['src'].'?ver='.$ver);
+    assert_contains('data-metisbot-loader="https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC&amp;ver='.$ver.'"',$out);
+    assert_contains(' src="https://shop.example.test/wp-content/plugins/metisbot-ai/assets/widget-boot.js?ver=',$out);
+    assert_true(strpos($out,'src="https://metisbot.ir')===false,'no script tag of the page points at MetisBot');
+    assert_contains('data-metisbot-store-api="https://shop.example.test/wp-json/wc/store/v1"',$out);
+    assert_contains('data-nowprocket="1"',$out);
+    assert_same(1,substr_count($out,'<script'));
+});
+
+test_case('2.3.6 the shortcode mode enqueues the same boot file; no API key enqueues nothing',function(){
+    $c=wccd_reset(array('widget_enabled'=>'1','api_key'=>'PUBLIC','load_mode'=>'shortcode'));
+    $GLOBALS['wp_is_admin']=false;
+    assert_same('',$c->shortcode_widget());
+    assert_contains('assets/widget-boot.js',$GLOBALS['wp_registered_scripts'][MetisBot_AI_Connector::HANDLE]['src']);
+    $c=wccd_reset(array('widget_enabled'=>'1','api_key'=>'','load_mode'=>'global'));
+    $GLOBALS['wp_is_admin']=false;
+    $c->enqueue_widget();
+    assert_true(empty($GLOBALS['wp_enqueued_scripts'][MetisBot_AI_Connector::HANDLE]),'no key, no boot file');
+    assert_same('',invoke_private($c,'get_widget_loader_url',array(invoke_private($c,'get_options'))));
+});
+
+test_case('2.3.6 the boot file is shipped, adds the loader only after the load event and copies the cart hints',function(){
+    $js=(string)file_get_contents(dirname(__DIR__,2).'/assets/widget-boot.js');
+    assert_contains("w.addEventListener('load', addLoader)",$js);
+    assert_contains("if (d.readyState === 'complete')",$js);
+    assert_contains("getAttribute('data-metisbot-loader')",$js);
+    foreach(array('data-metisbot-store-api','data-metisbot-cart-url','data-metisbot-checkout-url','data-nowprocket') as $a) assert_contains("'".$a."'",$js);
+    $manifest=json_decode((string)file_get_contents(dirname(__DIR__,2).'/metisbot-ai-manifest.json'),true);
+    assert_true(isset($manifest['files']['assets/widget-boot.js']),'the boot file is in the distribution manifest');
+});
+
 test_case('widget loader declares optimizer exclusions including WP Rocket',function(){
     $c=wccd_reset(array('anti_optimization_attrs'=>'1'));
     $tag='<script id="metisbot-ai-loader-js" src="https://metisbot.ir/Widget/download/LoaderV3.js?apiKey=PUBLIC"></script>';

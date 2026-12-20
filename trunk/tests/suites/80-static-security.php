@@ -64,7 +64,7 @@ test_case('every literal admin translation key has nonempty Persian copy',functi
 
 test_case('plugin version is consistent across header constants readme and manifest',function(){
     $main=sread('metisbot-ai.php');$readme=sread('readme.txt');$manifest=json_decode(sread('metisbot-ai-manifest.json'),true);
-    assert_matches('/\*\s*Version:\s*2.3.5\s*$/m',$main);assert_contains("define('METISBOT_AI_CONNECTOR_VERSION', '2.3.5')",$main);assert_contains("const VERSION = '2.3.5'",$main);assert_matches('/^Stable tag:\s*2.3.5\s*$/m',$readme);assert_same('2.3.5',METISBOT_AI_CONNECTOR_VERSION);assert_same('2.3.5',$manifest['version']);assert_same('sha256',$manifest['algorithm']);
+    assert_matches('/\*\s*Version:\s*2.3.6\s*$/m',$main);assert_contains("define('METISBOT_AI_CONNECTOR_VERSION', '2.3.6')",$main);assert_contains("const VERSION = '2.3.6'",$main);assert_matches('/^Stable tag:\s*2.3.6\s*$/m',$readme);assert_same('2.3.6',METISBOT_AI_CONNECTOR_VERSION);assert_same('2.3.6',$manifest['version']);assert_same('sha256',$manifest['algorithm']);
 });
 
 test_case('packaged manifest matches every distributed file exactly',function(){
