@@ -34,29 +34,10 @@ const MBC_POLICY_MAP = array(
     'variationChangedEnabled' => 'variation_changed_enabled',
     'wooCommerceTaxonomyChangedEnabled' => 'taxonomy_changed_enabled',
     'relatedChangedEnabled' => 'related_changed_enabled',
-);
-const MBC_LEASE_FIELDS = array('issuedAtUtc', 'refreshAfterSeconds', 'version');
-/**
- * Contacts (22 Dec 2026): flags the plugin already reads before the committed backend fixture carries them. When a
- * regenerated fixture has them they are checked like every other flag; move them into MBC_POLICY_MAP then.
- */
-const MBC_POLICY_MAP_CONTACTS = array(
     'contactOrdersEnabled' => 'contact_orders_enabled',
     'recognizeLoggedInUsersEnabled' => 'recognize_logged_in_users_enabled',
 );
-
-/** MBC_POLICY_MAP plus the contacts flags this backend answer carries. */
-function mbc_policy_map($connector_policy)
-{
-    $map = MBC_POLICY_MAP;
-    foreach (MBC_POLICY_MAP_CONTACTS as $remote => $local) {
-        if (is_array($connector_policy) && array_key_exists($remote, $connector_policy)) {
-            $map[$remote] = $local;
-        }
-    }
-    return $map;
-}
-
+const MBC_LEASE_FIELDS = array('issuedAtUtc', 'refreshAfterSeconds', 'version');
 function mbc_body($name)
 {
     $response = mbc_backend_response($name);
@@ -169,11 +150,11 @@ test_case('backend contract: the backend pairing answer pairs the site and store
     foreach (MBC_CAPABILITY_MAP as $remote => $local) {
         assert_same($answer['capabilities'][$remote], invoke_private($c, 'capability_enabled', array($local, $options)), "capability $remote");
     }
-    foreach (mbc_policy_map($answer['connectorPolicy']) as $remote => $local) {
+    foreach (MBC_POLICY_MAP as $remote => $local) {
         assert_same($answer['connectorPolicy'][$remote], invoke_private($c, 'remote_policy_enabled', array($local, $options)), "policy $remote");
     }
     mbc_assert_flag_maps_are_complete('capabilities', $answer['capabilities'], MBC_CAPABILITY_MAP);
-    mbc_assert_flag_maps_are_complete('connectorPolicy', $answer['connectorPolicy'], mbc_policy_map($answer['connectorPolicy']));
+    mbc_assert_flag_maps_are_complete('connectorPolicy', $answer['connectorPolicy'], MBC_POLICY_MAP);
     // Reviewed: the plugin keeps its own fixed platform origin and builds its REST URLs itself.
     assert_same(array('connectorHealthEndpoint', 'connectorProductsEndpoint', 'serverUrl', 'widgetSiteAllowed'), mbc_unread_keys($answer),
         'pairing answer fields the plugin never reads changed; review the new field');
@@ -204,7 +185,7 @@ test_case('backend contract: the backend health answer refreshes every capabilit
     $response = mbc_backend_response('health.ok');
     $answer = mbc_body('health.ok');
     mbc_assert_flag_maps_are_complete('capabilities', $answer['capabilities'], MBC_CAPABILITY_MAP);
-    mbc_assert_flag_maps_are_complete('connectorPolicy', $answer['connectorPolicy'], mbc_policy_map($answer['connectorPolicy']));
+    mbc_assert_flag_maps_are_complete('connectorPolicy', $answer['connectorPolicy'], MBC_POLICY_MAP);
     assert_same(array('botId', 'planLimits'), mbc_unread_keys($answer),
         'health answer fields the plugin never reads changed; review the new field');
 
@@ -218,17 +199,21 @@ test_case('backend contract: the backend health answer refreshes every capabilit
     foreach (MBC_CAPABILITY_MAP as $remote => $local) {
         assert_same($answer['capabilities'][$remote], invoke_private($c, 'capability_enabled', array($local, $options)), "capability $remote");
     }
-    foreach (mbc_policy_map($answer['connectorPolicy']) as $remote => $local) {
+    foreach (MBC_POLICY_MAP as $remote => $local) {
         assert_same($answer['connectorPolicy'][$remote], invoke_private($c, 'remote_policy_enabled', array($local, $options)), "policy $remote");
     }
     assert_same($answer['connectorPolicy']['version'], $options['remote_policy']['version']);
     assert_same($answer['subscriptionStatus']['hasActiveSubscription'], $options['last_platform_status']['hasActiveSubscription'] ?? null, 'subscription status');
 
     // Each backend flag lands on its own plugin flag (no swapped or dead mapping).
-    foreach (array('capabilities' => array(MBC_CAPABILITY_MAP, 'capabilities'), 'connectorPolicy' => array(mbc_policy_map($answer['connectorPolicy']), 'remote_policy')) as $section => $spec) {
+    foreach (array('capabilities' => array(MBC_CAPABILITY_MAP, 'capabilities'), 'connectorPolicy' => array(MBC_POLICY_MAP, 'remote_policy')) as $section => $spec) {
         list($map, $store) = $spec;
         foreach ($map as $flip => $flip_local) {
+            // Start from every flag on (the contacts flags are off by default), then turn exactly one off.
             $changed = $answer;
+            foreach ($map as $remote => $unused) {
+                $changed[$section][$remote] = true;
+            }
             $changed[$section][$flip] = false;
             mbc_answer_with(200, json_encode($changed));
             $result = invoke_private($c, 'post_signed_payload_result', array('health', mbc_health_payload()));
