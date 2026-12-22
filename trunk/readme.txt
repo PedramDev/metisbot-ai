@@ -6,7 +6,7 @@ Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 11.3.1
-Stable tag: 2.4.0
+Stable tag: 2.4.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -111,6 +111,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 
 == Changelog ==
 
+= 2.4.1 =
+* Smart chat messages: the chat now knows whether a visitor is on the cart, the checkout or a product page, so the messages you set up in MetisBot appear on the right pages and never interrupt a checkout.
+
 = 2.4.0 =
 * Help center: your bot's help center articles can now be shown on your own site. Create the help page from the plugin's Chat widget tab (or put [metisbot_help] on any page); categories and articles get their own addresses on your domain, appear in the site's sitemap and open the chat with "Ask the bot". You write the articles in the MetisBot panel.
 
@@ -171,6 +174,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 The complete history is in changelog.txt.
 
 == Upgrade Notice ==
+
+= 2.4.1 =
+Recommended for WooCommerce stores that use MetisBot smart messages: they find the right product and stay away from the checkout.
 
 = 2.4.0 =
 Adds the help center page: show your bot's help articles on your own domain.

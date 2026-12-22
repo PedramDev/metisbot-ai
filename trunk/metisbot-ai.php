@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.4.0
+ * Version: 2.4.1
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.4.0');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.4.1');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -49,7 +49,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.4.0';
+    const VERSION = '2.4.1';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -3146,6 +3146,9 @@ final class MetisBot_AI_Connector
         foreach ($this->get_store_cart_attributes() as $name => $value) {
             $attrs[$name] = $value;
         }
+        foreach ($this->get_page_context_attributes() as $name => $value) {
+            $attrs[$name] = $value;
+        }
 
         $attribute_string = '';
         foreach ($attrs as $name => $value) {
@@ -3192,6 +3195,40 @@ final class MetisBot_AI_Connector
             if ($url !== '' && strlen($url) <= 2048 && preg_match('#^https?://#i', $url)) {
                 $attrs[$name] = $url;
             }
+        }
+        return $attrs;
+    }
+
+    /**
+     * 2.4.1 «پیام‌های هوشمند» (proactive messages): what kind of WooCommerce page this is, so the widget can match the
+     * owner's rules without guessing from the address. data-metisbot-page-type is cart, checkout or order-received (the
+     * widget never shows a proactive message on the last two); data-metisbot-product-id is the product's own id on a
+     * single product page. Both are per page, like the page's HTML, so page caches keep them right. Nothing about the
+     * visitor is written; without WooCommerce, or when WooCommerce throws, nothing is added.
+     */
+    private function get_page_context_attributes()
+    {
+        if (!$this->is_woocommerce_active()) {
+            return array();
+        }
+
+        $attrs = array();
+        try {
+            if (function_exists('is_wc_endpoint_url') && is_wc_endpoint_url('order-received')) {
+                $attrs['data-metisbot-page-type'] = 'order-received';
+            } elseif (function_exists('is_checkout') && is_checkout()) {
+                $attrs['data-metisbot-page-type'] = 'checkout';
+            } elseif (function_exists('is_cart') && is_cart()) {
+                $attrs['data-metisbot-page-type'] = 'cart';
+            }
+            if (function_exists('is_product') && is_product() && function_exists('get_queried_object_id')) {
+                $id = get_queried_object_id();
+                if (is_int($id) && $id > 0) {
+                    $attrs['data-metisbot-product-id'] = (string) $id;
+                }
+            }
+        } catch (Throwable $e) {
+            return array();
         }
         return $attrs;
     }

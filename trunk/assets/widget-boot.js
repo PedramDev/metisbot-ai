@@ -17,6 +17,7 @@
     }
     var copied = [
         'data-metisbot-store-api', 'data-metisbot-cart-url', 'data-metisbot-checkout-url',
+        'data-metisbot-page-type', 'data-metisbot-product-id',
         'data-cfasync', 'data-no-optimize', 'data-no-defer', 'data-no-minify', 'data-litespeed-no-optimize', 'data-nowprocket'
     ];
     var added = false;

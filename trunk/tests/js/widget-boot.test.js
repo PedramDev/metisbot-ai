@@ -52,11 +52,12 @@ function page(opts = {}) {
     const p = page({ readyState: 'complete' });
     same(1, p.body.children.length); same(undefined, p.listeners.load);
   });
-  await test('the WooCommerce cart hints and the optimizer exclusions are copied to the loader tag', async () => {
+  await test('the WooCommerce cart hints, the page context (2.4.1) and the optimizer exclusions are copied to the loader tag', async () => {
     const attrs = {
       'data-metisbot-loader': LOADER,
       'data-metisbot-store-api': 'https://shop.example/wp-json/wc/store/v1', 'data-metisbot-cart-url': 'https://shop.example/cart/',
-      'data-metisbot-checkout-url': 'https://shop.example/checkout/', 'data-cfasync': 'false', 'data-no-optimize': '1',
+      'data-metisbot-checkout-url': 'https://shop.example/checkout/', 'data-metisbot-page-type': 'cart', 'data-metisbot-product-id': '4321',
+      'data-cfasync': 'false', 'data-no-optimize': '1',
       'data-no-defer': '1', 'data-no-minify': '1', 'data-litespeed-no-optimize': '1', 'data-nowprocket': '1', 'data-other': 'x'
     };
     const p = page({ boot: attrs, readyState: 'complete' });
