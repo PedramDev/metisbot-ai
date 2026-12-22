@@ -247,6 +247,32 @@ final class MetisBot_AI_Platform
         return $expected !== '' && hash_equals($expected, $provided);
     }
 
+    const WIDGET_IDENTITY_INFO = 'metisbot.widget-identity.v1';
+
+    /**
+     * Contacts (22 Dec 2026): the signature of window.metisBotIdentity, the logged-in WordPress user the plugin
+     * hands to the chat widget. Key: HMAC-SHA256('metisbot.widget-identity.v1') keyed with the connector token
+     * (raw 32 bytes). Signed text: "v1\n{uid}\n{login}\n{email}\n{name}\n{registered}\n{ts}" with the values exactly
+     * as in the JSON (integers in decimal). Result: base64url without padding. MetisBot verifies the same vector
+     * (suite 139). Returns '' without a token.
+     */
+    public static function widget_identity_signature($token, $uid, $login, $email, $name, $registered, $ts)
+    {
+        $token = is_scalar($token) ? trim((string) $token) : '';
+        if ($token === '') {
+            return '';
+        }
+        $key = hash_hmac('sha256', self::WIDGET_IDENTITY_INFO, $token, true);
+        $canonical = 'v1'
+            . "\n" . (int) $uid
+            . "\n" . (string) $login
+            . "\n" . (string) $email
+            . "\n" . (string) $name
+            . "\n" . (int) $registered
+            . "\n" . (int) $ts;
+        return rtrim(strtr(base64_encode(hash_hmac('sha256', $canonical, $key, true)), '+/', '-_'), '=');
+    }
+
     /**
      * "v2\nMETHOD\npath\nintegration-id\ntimestamp\nnonce\nsha256(body)".
      */
