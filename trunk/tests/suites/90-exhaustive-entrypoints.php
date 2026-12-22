@@ -22,8 +22,8 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'ensure_health_report_schedule','ensure_webhook_worker_schedule','maybe_install_webhook_tables','maybe_finalize_database_version','ensure_initial_sync_schedule','ensure_taxonomy_fanout_schedule',
         'activate','deactivate','uninstall','default_options','generate_token','register_admin_menu','maybe_redirect_to_setup_wizard',
         'handle_admin_actions','admin_notices','render_settings_page','enqueue_widget','filter_widget_script_tag','shortcode_widget',
-        'register_rest_routes','rest_token_permission_check','rest_product_permission_check','rest_order_permission_check',
-        'rest_webhook_queue_status','rest_webhook_worker','rest_status','rest_health','rest_diagnostic','rest_products','rest_product','rest_order',
+        'register_rest_routes','rest_token_permission_check','rest_product_permission_check','rest_order_permission_check','rest_customer_orders_permission_check',
+        'rest_webhook_queue_status','rest_webhook_worker','rest_status','rest_health','rest_diagnostic','rest_products','rest_product','rest_order','rest_customer_orders',
         'handle_wordpress_content_transition','send_wordpress_content_deleted','handle_taxonomy_created','handle_taxonomy_updated',
         'handle_taxonomy_deleted','handle_taxonomy_meta_changed','run_taxonomy_fanout_slice','handle_url_configuration_changed','run_initial_sync_slice',
         'schedule_product_created_webhook','schedule_product_updated_webhook','schedule_variation_updated_webhook','schedule_product_content_webhook',
@@ -186,7 +186,7 @@ test_case('public store entry point inventory is exact and review-gated', functi
 
 test_case('public platform circuit diagnostics lock integrity inventories are exact', function(){
     $expected=array(
-      'MetisBot_AI_Platform'=>array('origin','dev_origin','normalize_dev_origin','endpoint','post','protocol_key','outbound_key','connector_key_matches','protocol_canonical_string','signed_headers','confirmed_protocol','note_protocol','remember_pairing_protocol','drop_reason','failure_meta'),
+      'MetisBot_AI_Platform'=>array('origin','dev_origin','normalize_dev_origin','endpoint','post','protocol_key','outbound_key','connector_key_matches','widget_identity_signature','protocol_canonical_string','signed_headers','confirmed_protocol','note_protocol','remember_pairing_protocol','drop_reason','failure_meta'),
       'MetisBot_AI_Circuit_Breaker'=>array('before_request','record_success','record_failure','get_state','reset','is_transient','is_rate_limited'),
       'MetisBot_AI_Runtime_Diagnostics'=>array('increment','record_worker','record_transport','record_connection','snapshot','reset','flush'),
       'MetisBot_AI_Lock'=>array('acquire','renew','release','delete_all','last_failure_was_db_error'),

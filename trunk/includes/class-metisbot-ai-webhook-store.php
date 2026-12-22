@@ -2264,7 +2264,7 @@ final class MetisBot_AI_Webhook_Store
             'master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled',
             'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled',
             'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled',
-            'related_changed_enabled'
+            'related_changed_enabled', 'contact_orders_enabled', 'recognize_logged_in_users_enabled'
         );
         if (!is_string($key) || !in_array($key, $allowed, true)) {
             return false;

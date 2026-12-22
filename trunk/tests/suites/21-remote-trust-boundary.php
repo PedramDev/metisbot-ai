@@ -31,6 +31,8 @@ $policyMap=array(
  'variation_changed_enabled'=>array('variationChangedEnabled','VariationChangedEnabled'),
  'taxonomy_changed_enabled'=>array('wooCommerceTaxonomyChangedEnabled','WooCommerceTaxonomyChangedEnabled'),
  'related_changed_enabled'=>array('relatedChangedEnabled','RelatedChangedEnabled'),
+ 'contact_orders_enabled'=>array('contactOrdersEnabled','ContactOrdersEnabled'),
+ 'recognize_logged_in_users_enabled'=>array('recognizeLoggedInUsersEnabled','RecognizeLoggedInUsersEnabled'),
 );
 foreach($policyMap as $out=>$keys){
  test_case("remote policy {$out} accepts only explicit scalar truth",function()use($out,$keys){rt_reset();foreach(array(true,1,'1','true','yes','on') as $v){$r=invoke_private(rtc(),'sanitize_remote_policy',array(array($keys[0]=>$v)));assert_true($r[$out],var_export($v,true));}foreach(array(false,0,'0','false','no','off','',array('x'),(object)array('x'=>1),null) as $v){$r=invoke_private(rtc(),'sanitize_remote_policy',array(array($keys[0]=>$v)));assert_false($r[$out],var_export($v,true));}});

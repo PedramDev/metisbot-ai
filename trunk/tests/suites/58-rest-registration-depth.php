@@ -7,7 +7,7 @@ test_case('REST route methods are exact and mutation endpoint is POST-only',func
     $c=rrd_reset();$c->register_rest_routes();
     $expected=array(
         '/status'=>'GET','/health'=>'GET','/diagnostic'=>'GET','/products'=>'GET',
-        '/products/(?P<id>\\d+)'=>'GET','/orders/(?P<id>\\d+)'=>'GET',
+        '/products/(?P<id>\\d+)'=>'GET','/orders/(?P<id>\\d+)'=>'GET','/customer-orders'=>'GET',
         '/worker/run'=>'POST','/webhooks/status'=>'GET',
     );
     assert_count(count($expected),$GLOBALS['wp_rest_routes']);
@@ -23,6 +23,7 @@ test_case('REST route callback and permission callback ownership is exact',funct
         '/products'=>array('rest_products','rest_product_permission_check'),
         '/products/(?P<id>\\d+)'=>array('rest_product','rest_product_permission_check'),
         '/orders/(?P<id>\\d+)'=>array('rest_order','rest_order_permission_check'),
+        '/customer-orders'=>array('rest_customer_orders','rest_customer_orders_permission_check'),
         '/worker/run'=>array('rest_webhook_worker','rest_token_permission_check'),
         '/webhooks/status'=>array('rest_webhook_queue_status','rest_token_permission_check'),
     );

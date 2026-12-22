@@ -571,6 +571,9 @@ final class MetisBot_AI_Connector
                 'variation_changed_enabled' => false,
                 'taxonomy_changed_enabled' => false,
                 'related_changed_enabled' => false,
+                // Contacts (owner approval 22 Dec 2026): both are off until MetisBot's panel turns them on.
+                'contact_orders_enabled' => false,
+                'recognize_logged_in_users_enabled' => false,
                 'issued_at_gmt' => '',
                 'expires_at_gmt' => '',
                 'refresh_after_seconds' => 300,
@@ -884,7 +887,7 @@ final class MetisBot_AI_Connector
             'master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled',
             'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled',
             'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled',
-            'related_changed_enabled'
+            'related_changed_enabled', 'contact_orders_enabled', 'recognize_logged_in_users_enabled'
         );
         if (!is_string($key) || !in_array($key, $allowed, true)) {
             return false;
@@ -1073,6 +1076,8 @@ final class MetisBot_AI_Connector
             'variation_changed_enabled' => $read_bool('variationChangedEnabled', 'VariationChangedEnabled'),
             'taxonomy_changed_enabled' => $read_bool('wooCommerceTaxonomyChangedEnabled', 'WooCommerceTaxonomyChangedEnabled'),
             'related_changed_enabled' => $read_bool('relatedChangedEnabled', 'RelatedChangedEnabled'),
+            'contact_orders_enabled' => $read_bool('contactOrdersEnabled', 'ContactOrdersEnabled'),
+            'recognize_logged_in_users_enabled' => $read_bool('recognizeLoggedInUsersEnabled', 'RecognizeLoggedInUsersEnabled'),
             'issued_at_gmt' => sanitize_text_field((string) $issued_value),
             'expires_at_gmt' => gmdate('Y-m-d H:i:s', time() + $lease_seconds),
             'refresh_after_seconds' => $refresh,
@@ -3100,6 +3105,75 @@ final class MetisBot_AI_Connector
 
         wp_register_script(self::HANDLE, $this->get_widget_boot_src(), array(), $this->get_widget_script_version($options), true);
         wp_enqueue_script(self::HANDLE);
+        $this->add_widget_identity_script($options);
+    }
+
+    /**
+     * Contacts (22 Dec 2026): the signed identity of the logged-in WordPress user for the chat widget, or null.
+     * Only when the panel's recognize_logged_in_users_enabled is on, the site is paired (connector token) and a user
+     * is logged in; never on admin, AJAX, REST or feed requests (the widget never loads there). See
+     * MetisBot_AI_Platform::widget_identity_signature for the signature.
+     */
+    private function get_widget_identity($options = null)
+    {
+        $options = is_array($options) ? $options : $this->get_options();
+        if (is_admin() || wp_doing_ajax() || wp_is_json_request() || is_feed()) {
+            return null;
+        }
+        $token = isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '';
+        if ($token === '' || !$this->remote_policy_enabled('recognize_logged_in_users_enabled', $options)) {
+            return null;
+        }
+        if (!function_exists('is_user_logged_in') || !function_exists('wp_get_current_user') || !is_user_logged_in()) {
+            return null;
+        }
+        $user = wp_get_current_user();
+        if (!is_object($user) || empty($user->ID) || (int) $user->ID <= 0) {
+            return null;
+        }
+        $text = static function ($value) {
+            return is_scalar($value) ? (string) $value : '';
+        };
+        $registered_raw = isset($user->user_registered) ? $text($user->user_registered) : '';
+        $registered = $registered_raw !== '' ? strtotime($registered_raw . ' UTC') : false;
+        $identity = array(
+            'v' => 1,
+            'uid' => (int) $user->ID,
+            'login' => isset($user->user_login) ? $text($user->user_login) : '',
+            'email' => isset($user->user_email) ? $text($user->user_email) : '',
+            'name' => isset($user->display_name) ? $text($user->display_name) : '',
+            'registered' => $registered !== false && $registered > 0 ? (int) $registered : 0,
+            'ts' => time(),
+        );
+        $identity['sig'] = MetisBot_AI_Platform::widget_identity_signature($token, $identity['uid'], $identity['login'], $identity['email'], $identity['name'], $identity['registered'], $identity['ts']);
+        return $identity['sig'] === '' ? null : $identity;
+    }
+
+    /**
+     * Prints window.metisBotIdentity = {...}; right before the widget's boot script (wp_add_inline_script 'before',
+     * so WordPress adds the CSP nonce or attributes that wp_inline_script_attributes gives). The JSON escapes <, >,
+     * &, quotes and = so nothing in a user's name can close the script or meet filter_widget_script_tag's " src=".
+     * Logged-in output only, and marked not cacheable (DONOTCACHEPAGE and no-cache headers when still possible), so
+     * a page cache never serves one user's identity to someone else. Guests get nothing.
+     */
+    private function add_widget_identity_script($options = null)
+    {
+        $identity = $this->get_widget_identity($options);
+        if ($identity === null || !function_exists('wp_add_inline_script')) {
+            return false;
+        }
+        $json = wp_json_encode($identity, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+        if (!is_string($json) || $json === '') {
+            return false;
+        }
+        $json = str_replace('=', '\\u003d', $json);
+        if (!defined('DONOTCACHEPAGE')) {
+            define('DONOTCACHEPAGE', true);
+        }
+        if (!headers_sent() && function_exists('nocache_headers')) {
+            nocache_headers();
+        }
+        return (bool) wp_add_inline_script(self::HANDLE, 'window.metisBotIdentity = ' . $json . ';', 'before');
     }
 
     /**
@@ -3668,6 +3742,7 @@ final class MetisBot_AI_Connector
             wp_register_script(self::HANDLE, $this->get_widget_boot_src(), array(), $this->get_widget_script_version($options), true);
         }
         wp_enqueue_script(self::HANDLE);
+        $this->add_widget_identity_script($options);
 
         return '';
     }
@@ -3700,6 +3775,16 @@ final class MetisBot_AI_Connector
                 'permission_callback' => array($this, 'rest_order_permission_check'),
                 'args' => array(
                     'customer' => array('required' => true, 'sanitize_callback' => 'sanitize_text_field'),
+                ),
+            ));
+            // Contacts (22 Dec 2026): the last orders of one contact, by billing email and/or phone.
+            register_rest_route($namespace, '/customer-orders', array(
+                'methods' => 'GET',
+                'callback' => array($this, 'rest_customer_orders'),
+                'permission_callback' => array($this, 'rest_customer_orders_permission_check'),
+                'args' => array(
+                    'email' => array('sanitize_callback' => 'sanitize_text_field'),
+                    'phone' => array('sanitize_callback' => 'sanitize_text_field'),
                 ),
             ));
             register_rest_route($namespace, '/worker/run', array('methods' => 'POST', 'callback' => array($this, 'rest_webhook_worker'), 'permission_callback' => array($this, 'rest_token_permission_check')));
@@ -3778,6 +3863,22 @@ final class MetisBot_AI_Connector
         return true;
     }
 
+    /**
+     * Contacts (22 Dec 2026): the same gates as order tracking (connector key, plan, panel, WooCommerce endpoint,
+     * WooCommerce active, order-tracking plan), plus the panel's own contact_orders_enabled switch.
+     */
+    public function rest_customer_orders_permission_check($request)
+    {
+        $order_check = $this->rest_order_permission_check($request);
+        if ($order_check !== true) {
+            return $order_check;
+        }
+        if (!$this->remote_policy_enabled('contact_orders_enabled')) {
+            return new WP_Error('metisbot_ai_panel_disabled', 'Contact orders are disabled in the MetisBot panel.', array('status' => 403));
+        }
+        return true;
+    }
+
     public function rest_webhook_queue_status($request)
     {
         if (!class_exists('MetisBot_AI_Webhook_Store')) {
@@ -3827,7 +3928,7 @@ final class MetisBot_AI_Connector
 
         $policy_raw = isset($options['remote_policy']) && is_array($options['remote_policy']) ? $options['remote_policy'] : array();
         $remote_policy = array();
-        foreach (array('master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled', 'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled', 'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled', 'related_changed_enabled') as $key) {
+        foreach (array('master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled', 'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled', 'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled', 'related_changed_enabled', 'contact_orders_enabled', 'recognize_logged_in_users_enabled') as $key) {
             $remote_policy[$key] = isset($policy_raw[$key]) && $policy_raw[$key] === true;
         }
         $remote_policy['issued_at_gmt'] = isset($policy_raw['issued_at_gmt']) && is_scalar($policy_raw['issued_at_gmt']) ? sanitize_text_field((string) $policy_raw['issued_at_gmt']) : '';
@@ -4072,6 +4173,255 @@ final class MetisBot_AI_Connector
             $this->log('error', 'Order endpoint failed.', array('order_id' => $order_id, 'error' => $e->getMessage()));
             return new WP_Error('metisbot_ai_order_failed', 'Order endpoint failed.', array('status' => 500));
         }
+    }
+
+    /** Contacts: how many orders customer-orders returns (the newest ones). */
+    const CUSTOMER_ORDERS_LIMIT = 10;
+
+    /**
+     * Contacts (22 Dec 2026): GET metisbot/v1/customer-orders?email=...&phone=... (at least one; email up to 254
+     * characters, phone up to 32). The last ten orders whose billing email is the email (trimmed, any case) or whose
+     * billing phone is the phone (see normalize_contact_phone), newest first, any status but trash, auto-draft and
+     * checkout-draft. Each order carries only id, number, status, its label, total, currency, creation time (UTC),
+     * its wp-admin edit URL and item count: no name, address, payment method or items. No match is an empty list.
+     */
+    public function rest_customer_orders($request)
+    {
+        if (!function_exists('wc_get_orders')) {
+            return new WP_Error('metisbot_ai_woocommerce_missing', 'WooCommerce is not active.', array('status' => 503));
+        }
+
+        $bad_request = new WP_Error('metisbot_ai_customer_orders_bad_request', 'A valid email or phone is required.', array('status' => 400));
+        $email_raw = is_object($request) && method_exists($request, 'get_param') ? $request->get_param('email') : null;
+        $phone_raw = is_object($request) && method_exists($request, 'get_param') ? $request->get_param('phone') : null;
+        if (($email_raw !== null && !is_scalar($email_raw)) || ($phone_raw !== null && !is_scalar($phone_raw))) {
+            return $bad_request;
+        }
+        $email = $email_raw === null ? '' : trim((string) $email_raw);
+        $phone_input = $phone_raw === null ? '' : trim((string) $phone_raw);
+        if ($email === '' && $phone_input === '') {
+            return $bad_request;
+        }
+        $email_length = self::contact_text_length($email);
+        $phone_length = self::contact_text_length($phone_input);
+        if ($email_length === false || $email_length > 254 || $phone_length === false || $phone_length > 32) {
+            return $bad_request;
+        }
+        if ($email !== '' && !preg_match('/^[^\s@<>"\x00-\x1F\x7F]+@[^\s@<>"\x00-\x1F\x7F]+$/u', $email)) {
+            return $bad_request;
+        }
+        $email = strtolower($email);
+        $phone = '';
+        if ($phone_input !== '') {
+            if (!preg_match('/^[0-9\s+\-().\x{06F0}-\x{06F9}\x{0660}-\x{0669}]+$/u', $phone_input)) {
+                return $bad_request;
+            }
+            $phone = self::normalize_contact_phone($phone_input);
+            if (strlen($phone) < 8 || strlen($phone) > 15) {
+                return $bad_request;
+            }
+        }
+
+        try {
+            $orders = $this->find_contact_orders($email, $phone);
+            $mapped = array();
+            foreach ($orders as $order) {
+                $mapped[] = $this->map_contact_order($order);
+            }
+            $response = rest_ensure_response(array('orders' => $mapped, 'count' => count($mapped)));
+            $response->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+            return $response;
+        } catch (Throwable $e) {
+            // Never the email or phone: the log is not a place for customer contact data.
+            $this->log('error', 'Customer orders endpoint failed.', array('error' => $e->getMessage()));
+            return new WP_Error('metisbot_ai_customer_orders_failed', 'Customer orders endpoint failed.', array('status' => 500));
+        }
+    }
+
+    /** Characters in a UTF-8 string, or false when it is not valid UTF-8. */
+    private static function contact_text_length($value)
+    {
+        $value = (string) $value;
+        if ($value === '') {
+            return 0;
+        }
+        if (!preg_match('//u', $value)) {
+            return false;
+        }
+        $count = preg_match_all('/./us', $value);
+        return $count === false ? false : (int) $count;
+    }
+
+    /**
+     * Contacts: one form per phone number. Persian and Arabic-Indic digits become ASCII, everything else but digits
+     * goes, and the Iranian forms 0098 9XX..., 98 9XX... and 09XX... all become the 10-digit 9XXXXXXXXX. Other numbers
+     * stay as their digits.
+     */
+    private static function normalize_contact_phone($value)
+    {
+        $digits = self::order_phone_digits($value);
+        if (strlen($digits) === 14 && strpos($digits, '00989') === 0) {
+            return substr($digits, 4);
+        }
+        if (strlen($digits) === 12 && strpos($digits, '989') === 0) {
+            return substr($digits, 2);
+        }
+        if (strlen($digits) === 11 && strpos($digits, '09') === 0) {
+            return substr($digits, 1);
+        }
+        return $digits;
+    }
+
+    /**
+     * The ways a store usually has a normalized phone in _billing_phone, for the database lookup. The final match
+     * is always normalize_contact_phone on both sides, so a form missing here only means a store number written in
+     * an unusual way is not found.
+     */
+    private static function contact_phone_candidates($phone)
+    {
+        $phone = (string) $phone;
+        if (preg_match('/^9\d{9}$/', $phone)) {
+            $local = '0' . $phone;
+            $candidates = array(
+                $local,
+                $phone,
+                '98' . $phone,
+                '+98' . $phone,
+                '0098' . $phone,
+                '+98 ' . substr($phone, 0, 3) . ' ' . substr($phone, 3, 3) . ' ' . substr($phone, 6),
+                substr($local, 0, 4) . ' ' . substr($local, 4, 3) . ' ' . substr($local, 7),
+                substr($local, 0, 4) . '-' . substr($local, 4, 3) . '-' . substr($local, 7),
+                strtr($local, array('0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹')),
+            );
+        } else {
+            $candidates = array($phone, '+' . $phone, '00' . $phone, '0' . $phone);
+        }
+        return array_values(array_unique($candidates));
+    }
+
+    /** True when WooCommerce keeps orders in its own tables (HPOS) rather than in posts and post meta. */
+    private static function orders_use_custom_tables()
+    {
+        $class = 'Automattic\\WooCommerce\\Utilities\\OrderUtil';
+        if (!class_exists($class) || !method_exists($class, 'custom_orders_table_usage_is_enabled')) {
+            return false;
+        }
+        try {
+            return (bool) call_user_func(array($class, 'custom_orders_table_usage_is_enabled'));
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+
+    /** Order statuses customer-orders lists: every registered one but trash, auto-draft and checkout-draft. */
+    private static function contact_order_statuses()
+    {
+        $statuses = function_exists('wc_get_order_statuses') ? wc_get_order_statuses() : array();
+        $statuses = is_array($statuses) ? array_keys($statuses) : array();
+        $statuses = array_values(array_diff(array_filter($statuses, 'is_string'), array('wc-trash', 'wc-auto-draft', 'wc-checkout-draft', 'trash', 'auto-draft', 'checkout-draft')));
+        if (empty($statuses)) {
+            $statuses = array('wc-pending', 'wc-processing', 'wc-on-hold', 'wc-completed', 'wc-cancelled', 'wc-refunded', 'wc-failed');
+        }
+        return $statuses;
+    }
+
+    /**
+     * Contacts: the newest orders of a contact through WooCommerce's CRUD API (wc_get_orders), posts or HPOS.
+     * Email: billing_email (an orders-table column under HPOS, the _billing_email meta otherwise). Phone: the
+     * candidate forms against _billing_phone (the billing_phone query var, an IN meta query) or, under HPOS, the
+     * billing address phone (field_query). Every order is then checked again in PHP with the normalized forms, so
+     * a query argument a WooCommerce version ignores can only lose matches, never return someone else's orders.
+     */
+    private function find_contact_orders($email, $phone)
+    {
+        $base = array(
+            'limit' => self::CUSTOMER_ORDERS_LIMIT,
+            'orderby' => 'date',
+            'order' => 'DESC',
+            'type' => 'shop_order',
+            'status' => self::contact_order_statuses(),
+            'return' => 'objects',
+        );
+        $queries = array();
+        if ($email !== '') {
+            $queries[] = array_merge($base, array('billing_email' => $email));
+        }
+        if ($phone !== '') {
+            $candidates = self::contact_phone_candidates($phone);
+            if (self::orders_use_custom_tables()) {
+                $queries[] = array_merge($base, array('field_query' => array(array('field' => 'billing_phone', 'value' => $candidates, 'compare' => 'IN'))));
+            } else {
+                $queries[] = array_merge($base, array('billing_phone' => $candidates));
+            }
+        }
+
+        $excluded = array('trash', 'auto-draft', 'checkout-draft');
+        $found = array();
+        foreach ($queries as $query) {
+            $result = wc_get_orders($query);
+            if (is_object($result) && isset($result->orders)) {
+                $result = $result->orders;
+            }
+            foreach (is_array($result) ? $result : array() as $order) {
+                if (!is_object($order) || (class_exists('WC_Order') && !($order instanceof WC_Order))) {
+                    continue;
+                }
+                $id = (int) $order->get_id();
+                $status = $order->get_status();
+                if ($id <= 0 || isset($found[$id]) || !is_scalar($status) || in_array((string) $status, $excluded, true)) {
+                    continue;
+                }
+                $billing_email = $order->get_billing_email();
+                $billing_phone = $order->get_billing_phone();
+                $email_match = $email !== '' && is_scalar($billing_email) && strtolower(trim((string) $billing_email)) === $email;
+                $phone_match = $phone !== '' && is_scalar($billing_phone) && self::normalize_contact_phone((string) $billing_phone) === $phone;
+                if ($email_match || $phone_match) {
+                    $found[$id] = $order;
+                }
+            }
+        }
+
+        $orders = array_values($found);
+        usort($orders, static function ($a, $b) {
+            $created_a = $a->get_date_created();
+            $created_b = $b->get_date_created();
+            $time_a = $created_a instanceof DateTimeInterface ? $created_a->getTimestamp() : 0;
+            $time_b = $created_b instanceof DateTimeInterface ? $created_b->getTimestamp() : 0;
+            if ($time_a !== $time_b) {
+                return $time_b <=> $time_a;
+            }
+            return (int) $b->get_id() <=> (int) $a->get_id();
+        });
+        return array_slice($orders, 0, self::CUSTOMER_ORDERS_LIMIT);
+    }
+
+    /** Contacts: one order for MetisBot's contact card (data minimisation: no name, address, payment or items). */
+    private function map_contact_order($order)
+    {
+        $id = (int) $order->get_id();
+        $number = $order->get_order_number();
+        $status = $order->get_status();
+        $status = is_scalar($status) ? (string) $status : '';
+        $label = function_exists('wc_get_order_status_name') ? wc_get_order_status_name($status) : $status;
+        $total = $order->get_total();
+        $currency = $order->get_currency();
+        $created = $order->get_date_created();
+        $admin_url = method_exists($order, 'get_edit_order_url')
+            ? $order->get_edit_order_url()
+            : admin_url('post.php?post=' . $id . '&action=edit');
+        $item_count = method_exists($order, 'get_item_count') ? $order->get_item_count() : 0;
+
+        return array(
+            'id' => $id,
+            'number' => is_scalar($number) && (string) $number !== '' ? (string) $number : (string) $id,
+            'status' => $status,
+            'status_label' => is_scalar($label) ? sanitize_text_field((string) $label) : $status,
+            'total' => is_scalar($total) && is_numeric($total) ? (string) $total : '0',
+            'currency' => is_scalar($currency) ? (string) $currency : '',
+            'created_at' => $created instanceof DateTimeInterface ? gmdate('Y-m-d\TH:i:s\Z', $created->getTimestamp()) : null,
+            'admin_url' => is_string($admin_url) ? esc_url_raw($admin_url) : '',
+            'item_count' => is_scalar($item_count) && is_numeric($item_count) ? (int) $item_count : 0,
+        );
     }
 
     /** Digits of a phone number; Persian and Arabic-Indic digits count as digits. */
