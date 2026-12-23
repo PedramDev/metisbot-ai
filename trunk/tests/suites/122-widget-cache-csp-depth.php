@@ -199,3 +199,58 @@ test_case('documentation defines public widget identifier and CSP frame contract
 });
 
 exit(run_registered_tests());
+
+// 2.4.1 smart messages: the page type (cart / checkout / order-received) and the product id on the widget tag.
+test_case('widget tag says cart, checkout or order-received from WooCommerce conditionals',function(){
+    $c=wccd_reset(array('anti_optimization_attrs'=>'0'));
+    $tag='<script id="metisbot-ai-loader-js" src="https://metisbot.ir/x.js"></script>';
+    foreach(array('/cart'=>'cart','/checkout'=>'checkout','/checkout/order-received'=>'order-received') as $path=>$type){
+        $GLOBALS['wp_current_path']=$path;
+        assert_same(array('data-metisbot-page-type'=>$type),invoke_private($c,'get_page_context_attributes'),$path);
+        $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+        assert_contains('data-metisbot-page-type="'.$type.'"',$out);
+        assert_same(1,substr_count($out,'data-metisbot-page-type'));
+    }
+    $GLOBALS['wp_current_path']='/';
+    assert_same(array(),invoke_private($c,'get_page_context_attributes'),'an ordinary page has no page type');
+    $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+    assert_true(strpos($out,'data-metisbot-page-type')===false&&strpos($out,'data-metisbot-product-id')===false);
+});
+
+test_case('widget tag carries the product id only on a single product page with a positive integer id',function(){
+    $c=wccd_reset(array('anti_optimization_attrs'=>'0'));
+    $tag='<script id="metisbot-ai-loader-js" src="https://metisbot.ir/x.js"></script>';
+    $GLOBALS['wp_product_page_id']=4321;
+    assert_same(array('data-metisbot-product-id'=>'4321'),invoke_private($c,'get_page_context_attributes'));
+    $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+    assert_contains('data-metisbot-product-id="4321"',$out);
+    assert_contains('data-metisbot-cart-url="https://shop.example.test/cart/"',$out);
+    foreach(array(0,-5,'12','<b>',null,1.5) as $bad){
+        $GLOBALS['wp_queried_object_id']=$bad;
+        assert_same(array(),invoke_private($c,'get_page_context_attributes'),var_export($bad,true));
+    }
+    unset($GLOBALS['wp_queried_object_id']);
+    $GLOBALS['wp_product_page_id']=0; $GLOBALS['wp_queried_object_id']=99;
+    assert_same(array(),invoke_private($c,'get_page_context_attributes'),'no product id outside a product page');
+});
+
+test_case('page context fails closed without WooCommerce or when WooCommerce throws',function(){
+    $c=wccd_reset(array('anti_optimization_attrs'=>'0'));
+    $tag='<script id="metisbot-ai-loader-js" src="https://metisbot.ir/x.js"></script>';
+    $GLOBALS['wp_current_path']='/cart'; $GLOBALS['wp_product_page_id']=7;
+    $GLOBALS['wc_endpoint_throw']=true;
+    assert_same(array(),invoke_private($c,'get_page_context_attributes'));
+    $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+    assert_true(strpos($out,'data-metisbot-page-type')===false&&strpos($out,'data-metisbot-product-id')===false);
+    assert_contains(' async',$out);
+    unset($GLOBALS['wc_endpoint_throw']);
+    $GLOBALS['wc_active']=false;
+    assert_same(array(),invoke_private($c,'get_page_context_attributes'));
+    $out=$c->filter_widget_script_tag($tag,MetisBot_AI_Connector::HANDLE,'https://metisbot.ir/x.js');
+    assert_true(strpos($out,'data-metisbot-page-type')===false&&strpos($out,'data-metisbot-product-id')===false);
+});
+
+test_case('widget boot file copies the page type and product id to the loader tag',function(){
+    $js=file_get_contents(dirname(__DIR__,2).'/assets/widget-boot.js');
+    foreach(array('data-metisbot-page-type','data-metisbot-product-id') as $a) assert_contains("'".$a."'",$js);
+});

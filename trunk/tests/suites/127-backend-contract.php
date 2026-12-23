@@ -34,9 +34,10 @@ const MBC_POLICY_MAP = array(
     'variationChangedEnabled' => 'variation_changed_enabled',
     'wooCommerceTaxonomyChangedEnabled' => 'taxonomy_changed_enabled',
     'relatedChangedEnabled' => 'related_changed_enabled',
+    'contactOrdersEnabled' => 'contact_orders_enabled',
+    'recognizeLoggedInUsersEnabled' => 'recognize_logged_in_users_enabled',
 );
 const MBC_LEASE_FIELDS = array('issuedAtUtc', 'refreshAfterSeconds', 'version');
-
 function mbc_body($name)
 {
     $response = mbc_backend_response($name);
@@ -208,7 +209,11 @@ test_case('backend contract: the backend health answer refreshes every capabilit
     foreach (array('capabilities' => array(MBC_CAPABILITY_MAP, 'capabilities'), 'connectorPolicy' => array(MBC_POLICY_MAP, 'remote_policy')) as $section => $spec) {
         list($map, $store) = $spec;
         foreach ($map as $flip => $flip_local) {
+            // Start from every flag on (the contacts flags are off by default), then turn exactly one off.
             $changed = $answer;
+            foreach ($map as $remote => $unused) {
+                $changed[$section][$remote] = true;
+            }
             $changed[$section][$flip] = false;
             mbc_answer_with(200, json_encode($changed));
             $result = invoke_private($c, 'post_signed_payload_result', array('health', mbc_health_payload()));

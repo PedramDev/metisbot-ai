@@ -62,7 +62,7 @@ test_case('every admin tab has sanitizer and renderer accounting', function () {
 });
 
 test_case('every REST route has registration permission response and malformed-input accounting', function () {
-    $routes = array('/status','/health','/diagnostic','/products','/products/(?P<id>','/orders/(?P<id>','/worker/run','/webhooks/status');
+    $routes = array('/status','/health','/diagnostic','/products','/products/(?P<id>','/orders/(?P<id>','/customer-orders','/worker/run','/webhooks/status');
     $registration = fdg_file('60-rest-admin-widget.php');
     $inputs = fdg_file('26-rest-input-boundaries.php');
     $schema = fdg_file('44-health-diagnostic-schema-depth.php') . fdg_file('42-rest-schema-stability.php');
