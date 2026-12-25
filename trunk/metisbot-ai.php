@@ -3,7 +3,7 @@
  * Plugin Name: MetisBot AI Connector
  * Plugin URI: https://metisbot.ir/
  * Description: Adds the MetisBot AI chat assistant to your site and keeps its knowledge in sync with your WordPress content and WooCommerce catalog.
- * Version: 2.5.0
+ * Version: 2.6.0
  * Author: MetisBot
  * Requires at least: 6.2
  * Requires PHP: 7.4
@@ -22,7 +22,7 @@ if (!defined('ABSPATH')) {
 }
 
 if (!defined('METISBOT_AI_CONNECTOR_VERSION')) {
-    define('METISBOT_AI_CONNECTOR_VERSION', '2.5.0');
+    define('METISBOT_AI_CONNECTOR_VERSION', '2.6.0');
 }
 if (!defined('METISBOT_AI_CONNECTOR_DIR')) {
     define('METISBOT_AI_CONNECTOR_DIR', plugin_dir_path(__FILE__));
@@ -36,6 +36,7 @@ require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-lock.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-runtime-diagnostics.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-circuit-breaker.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-platform.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-languages.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-build-integrity.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-admin-localization.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-webhook-store.php';
@@ -49,7 +50,7 @@ add_action('before_woocommerce_init', function () {
 
 final class MetisBot_AI_Connector
 {
-    const VERSION = '2.5.0';
+    const VERSION = '2.6.0';
     const OPTION_NAME = 'metisbot_ai_connector_options';
     const DB_VERSION_OPTION = MetisBot_AI_Build_Integrity::DB_VERSION_OPTION;
     const PLATFORM_URL = 'https://metisbot.ir';
@@ -91,6 +92,11 @@ final class MetisBot_AI_Connector
      * (the queue keeps the latest event per product), so the product stayed in the MetisBot catalog.
      */
     private $products_being_deleted = array();
+    /**
+     * 2.6.0 (WPML, Polylang): what this request found about translations. 'before' holds a post's translation and its
+     * translations' ids before it was saved; 'rebuild' the post ids to send again when the request ends.
+     */
+    private $language_changes = array();
     private $remote_log_guard = false;
     private $woocommerce_hooks_registered = false;
     /**
@@ -158,6 +164,19 @@ final class MetisBot_AI_Connector
         add_action('update_option_permalink_structure', array($this, 'handle_url_configuration_changed'), 20, 3);
         add_action('update_option_home', array($this, 'handle_url_configuration_changed'), 20, 3);
         add_action('update_option_siteurl', array($this, 'handle_url_configuration_changed'), 20, 3);
+        // 2.6.0: translations. Polylang and WPML save a post's language after WordPress and WooCommerce announce the
+        // save, so an item whose language or translation group changed is sent again when the request ends. Without
+        // these plugins the hooks never fire, or find no language.
+        add_action('pre_post_update', array($this, 'remember_post_translation'), 5, 1);
+        add_action('before_delete_post', array($this, 'remember_post_translation'), 5, 1);
+        add_action('add_term_relationship', array($this, 'remember_polylang_relation'), 5, 3);
+        add_action('delete_term_relationships', array($this, 'remember_polylang_relation'), 5, 3);
+        add_action('edit_terms', array($this, 'remember_polylang_group'), 5, 2);
+        add_action('pre_delete_term', array($this, 'remember_polylang_group'), 5, 2);
+        add_action('pll_save_post', array($this, 'handle_polylang_post_saved'), 20, 1);
+        add_action('pll_save_term', array($this, 'handle_polylang_term_saved'), 20, 2);
+        add_action('wpml_translation_update', array($this, 'handle_wpml_translation_update'), 20, 1);
+        add_action(self::HEALTH_REPORT_HOOK, array($this, 'sync_when_languages_changed'), 5);
         add_action(self::QUEUE_HOOK, array($this, 'process_queued_http_job'), 10, 1);
         add_action(self::HEALTH_REPORT_HOOK, array($this, 'send_periodic_health_report'));
         add_action(self::WEBHOOK_WORKER_HOOK, array($this, 'run_webhook_worker'));
@@ -3005,7 +3024,7 @@ final class MetisBot_AI_Connector
     }
     private function render_cron_tab($options)
     {
-        $site_url = home_url('/');
+        $site_url = MetisBot_AI_Languages::site_home_url();
         $wp_path = defined('ABSPATH') ? rtrim(ABSPATH, '/') : '/home/USER/public_html';
         ?>
         <h2><?php echo esc_html($this->t('cron_heading')); ?></h2>
@@ -3223,6 +3242,8 @@ final class MetisBot_AI_Connector
         foreach ($this->get_page_context_attributes() as $name => $value) {
             $attrs[$name] = $value;
         }
+        // 2.6.0: the language of this page on a WPML or Polylang site ('' elsewhere, and then not written).
+        $attrs['data-metisbot-page-language'] = MetisBot_AI_Languages::page_language();
 
         $attribute_string = '';
         foreach ($attrs as $name => $value) {
@@ -4003,7 +4024,7 @@ final class MetisBot_AI_Connector
             'ok' => true,
             'plugin' => 'metisbot-ai-connector',
             'version' => self::VERSION,
-            'site_url' => home_url('/'),
+            'site_url' => MetisBot_AI_Languages::site_home_url(),
             'woocommerce_active' => $this->is_woocommerce_active(),
             'widget_enabled' => $options['widget_enabled'] === '1',
             'wordpress_sync_enabled' => $options['wordpress_sync_enabled'] === '1',
@@ -4094,7 +4115,7 @@ final class MetisBot_AI_Connector
         $order = in_array($order, array('ASC', 'DESC'), true) ? $order : 'ASC';
 
         try {
-            $query = new WP_Query(array(
+            $query = $this->query_in_all_languages(array(
                 'post_type'              => $post_types,
                 'post_status'            => $statuses,
                 'posts_per_page'         => $per_page,
@@ -4111,6 +4132,9 @@ final class MetisBot_AI_Connector
             $items = array();
             $skipped = 0;
             foreach ($query->posts as $product_id) {
+                if (MetisBot_AI_Languages::is_in_inactive_language($product_id)) {
+                    continue;
+                }
                 try {
                     $product = wc_get_product($product_id);
                     if ($product) {
@@ -4165,7 +4189,7 @@ final class MetisBot_AI_Connector
             // Bug hunt 2 (BH2-P12): the same statuses as the products list; "include unpublished" never meant trash,
             // auto-draft or scheduled (future) products.
             $allowed_statuses = $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish');
-            if (!in_array(get_post_status($product_id), $allowed_statuses, true)) {
+            if (!in_array(get_post_status($product_id), $allowed_statuses, true) || MetisBot_AI_Languages::is_in_inactive_language($product_id)) {
                 return new WP_Error('metisbot_ai_product_not_found', 'Product not found.', array('status' => 404));
             }
 
@@ -4806,7 +4830,23 @@ final class MetisBot_AI_Connector
         return sprintf('%04d-%02d-%02d', $year, $month, $day);
     }
 
+    /**
+     * One product as MetisBot reads it. On a WPML site it is read in the product's own language, so category names,
+     * attribute names and links are not those of the page or job that sends it.
+     */
     private function map_product_for_ai($product)
+    {
+        $payload = MetisBot_AI_Languages::in_language_of($product->get_id(), function () use ($product) {
+            return $this->map_product_fields_for_ai($product);
+        });
+        $translation = MetisBot_AI_Languages::payload(MetisBot_AI_Languages::post_translation($product->get_id()));
+        if ($translation !== null && is_array($payload)) {
+            $payload['translation'] = $translation;
+        }
+        return $payload;
+    }
+
+    private function map_product_fields_for_ai($product)
     {
         $string_value = static function ($value) {
             return is_scalar($value) ? (string) $value : '';
@@ -4872,7 +4912,7 @@ final class MetisBot_AI_Connector
                 $taxonomy = is_scalar($raw_name) ? str_replace('attribute_', '', (string) $raw_name) : '';
                 $value = is_scalar($raw_value) ? (string) $raw_value : '';
                 $store_value = $value;
-                $label = $taxonomy !== '' ? $string_value(wc_attribute_label($taxonomy)) : '';
+                $label = $taxonomy !== '' ? MetisBot_AI_Languages::attribute_label($string_value(wc_attribute_label($taxonomy)), $product_id) : '';
 
                 if (taxonomy_exists($taxonomy)) {
                     $term = get_term_by('slug', $raw_value, $taxonomy);
@@ -4900,7 +4940,7 @@ final class MetisBot_AI_Connector
                 if ($attribute_slug === '') {
                     continue;
                 }
-                $name = $string_value(wc_attribute_label($attribute_slug));
+                $name = MetisBot_AI_Languages::attribute_label($string_value(wc_attribute_label($attribute_slug)), $product_id);
                 $attr_options = array();
                 // #9: the value WooCommerce itself stores and accepts for each option, in the same order as the options:
                 // a global attribute's term slug (the name can be Persian while the slug is "red"), a local attribute's
@@ -5216,9 +5256,11 @@ final class MetisBot_AI_Connector
         if ($post_id < 1 || !function_exists('wc_get_page_id')) {
             return false;
         }
+        // 2.6.0: WooCommerce knows one page of each kind; its translations are the same system page.
+        $ids = MetisBot_AI_Languages::post_translation_ids($post_id);
         foreach (array('shop', 'cart', 'checkout', 'myaccount') as $page) {
             $page_id = wc_get_page_id($page);
-            if (is_scalar($page_id) && (int) $page_id > 0 && (int) $page_id === $post_id) {
+            if (is_scalar($page_id) && (int) $page_id > 0 && in_array((int) $page_id, $ids, true)) {
                 return true;
             }
         }
@@ -5283,6 +5325,10 @@ final class MetisBot_AI_Connector
             'modified_gmt' => gmdate('c'),
         );
         $payload['checksum'] = hash('sha256', wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        $translation = MetisBot_AI_Languages::payload(MetisBot_AI_Languages::term_translation($term));
+        if ($translation !== null) {
+            $payload['translation'] = $translation;
+        }
         return $payload;
     }
 
@@ -5352,7 +5398,8 @@ final class MetisBot_AI_Connector
         if (!$post instanceof WP_Post || !isset($post->ID) || !is_scalar($post->ID)) {
             return false;
         }
-        if ($this->is_woocommerce_system_page($post->ID)) {
+        // 2.6.0: a language the site switched off: its posts stay published, but visitors cannot open them.
+        if ($this->is_woocommerce_system_page($post->ID) || MetisBot_AI_Languages::is_in_inactive_language($post->ID)) {
             return true;
         }
         $content_raw = isset($post->post_content) && is_scalar($post->post_content) ? (string) $post->post_content : '';
@@ -5403,7 +5450,7 @@ final class MetisBot_AI_Connector
         if (empty($types)) {
             return true;
         }
-        $query = new WP_Query(array(
+        $query = $this->query_in_all_languages(array(
             'post_type' => $types,
             'post_status' => array('publish'),
             'posts_per_page' => 200,
@@ -5480,6 +5527,11 @@ final class MetisBot_AI_Connector
             'modified_gmt' => $modified_gmt,
         );
         $payload['checksum'] = hash('sha256', wp_json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        // 2.6.0: outside the checksum, which stands for the text: a page that only gains a language is not learned again.
+        $translation = $for_delete ? null : MetisBot_AI_Languages::payload(MetisBot_AI_Languages::post_translation($post->ID));
+        if ($translation !== null) {
+            $payload['translation'] = $translation;
+        }
         return $payload;
     }
 
@@ -5883,7 +5935,7 @@ final class MetisBot_AI_Connector
             : $this->get_syncable_wordpress_post_types();
 
         try {
-            $query = new WP_Query(array(
+            $query = $this->query_in_all_languages(array(
                 'post_type' => $post_types,
                 'post_status' => array('publish'),
                 'posts_per_page' => 50,
@@ -5980,6 +6032,170 @@ final class MetisBot_AI_Connector
         $this->start_initial_sync('product.url_changed');
     }
 
+    /** A query over the posts of every language: WPML and Polylang otherwise narrow it to the request's language. */
+    private function query_in_all_languages($args)
+    {
+        $args = MetisBot_AI_Languages::all_languages_args($args);
+        return MetisBot_AI_Languages::across_languages(static function () use ($args) {
+            return new WP_Query($args);
+        });
+    }
+
+    /**
+     * 2.6.0, on every health report run (cron, about every five minutes, no logged-in user): when WPML or Polylang was
+     * switched on or off, or the site's languages changed, the whole site is sent again. Items then carry the new
+     * language, lose the old one, or leave MetisBot when their language is switched off.
+     */
+    public function sync_when_languages_changed()
+    {
+        $current = MetisBot_AI_Languages::signature();
+        $known = MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::LANGUAGE_SIGNATURE_KEY, '');
+        if ($current === (is_string($known) ? $known : '')) {
+            return false;
+        }
+        $options = $this->get_options();
+        if (!$this->effective_wordpress_content_enabled($options)
+            && !$this->effective_wordpress_taxonomy_enabled($options)
+            && !$this->effective_woocommerce_enabled($options)) {
+            return false;
+        }
+        if (!$this->start_initial_sync('product.updated')) {
+            return false;
+        }
+        $this->log('info', 'The languages of the site changed; a resumable synchronization was scheduled.', array('languages' => $current));
+        return true;
+    }
+
+    /**
+     * Before a post, its language or its translation group changes: how it and its translations are known to MetisBot
+     * now. flush_language_rebuilds() compares at the end of the request and sends only what became different.
+     */
+    public function remember_post_translation($post_id)
+    {
+        if (MetisBot_AI_Languages::provider() === '') {
+            return;
+        }
+        foreach (MetisBot_AI_Languages::post_translation_ids($post_id) as $id) {
+            if (!array_key_exists($id, $this->language_changes)) {
+                $this->track_language_change($id, MetisBot_AI_Languages::post_translation($id));
+            }
+        }
+    }
+
+    /**
+     * Polylang keeps a post's language and its group as terms, and code (an importer, a translation service) may set them
+     * without saving the post. These are WordPress's own hooks that run before such a relation is added or removed.
+     */
+    public function remember_polylang_relation($post_id, $tt_ids, $taxonomy)
+    {
+        if (in_array($taxonomy, array('language', 'post_translations'), true)) {
+            $this->remember_post_translation($post_id);
+        }
+    }
+
+    /** Before Polylang rewrites or deletes the term that lists a group: everything in that group. */
+    public function remember_polylang_group($term_id, $taxonomy)
+    {
+        $post_ids = $taxonomy === 'post_translations' ? get_objects_in_term(absint($term_id), $taxonomy) : array();
+        foreach (is_array($post_ids) ? $post_ids : array() as $post_id) {
+            $this->remember_post_translation($post_id);
+        }
+    }
+
+    /** A post Polylang saved that was not seen before the save (a new one) is sent with its language. */
+    public function handle_polylang_post_saved($post_id)
+    {
+        $post_id = is_scalar($post_id) ? absint($post_id) : 0;
+        if ($post_id > 0 && !array_key_exists($post_id, $this->language_changes)) {
+            $this->track_language_change($post_id, null);
+        }
+    }
+
+    /** Polylang stores a term's language after WordPress announced the term, so the term is queued again (latest wins). */
+    public function handle_polylang_term_saved($term_id, $taxonomy)
+    {
+        if (is_scalar($term_id) && is_scalar($taxonomy)) {
+            $this->queue_term_with_language(get_term(absint($term_id), sanitize_key((string) $taxonomy)));
+        }
+    }
+
+    /** WPML changed the language or the translation group of one post, product or term. */
+    public function handle_wpml_translation_update($args)
+    {
+        if (!is_array($args) || !isset($args['element_id'], $args['context']) || !is_scalar($args['element_id'])) {
+            return;
+        }
+        $id = absint($args['element_id']);
+        if ($id < 1) {
+            return;
+        }
+        if ($args['context'] === 'post') {
+            $this->track_language_change($id, false);
+        } elseif ($args['context'] === 'tax') {
+            $type = isset($args['element_type']) && is_scalar($args['element_type']) ? (string) $args['element_type'] : '';
+            $this->queue_term_with_language(get_term_by('term_taxonomy_id', $id, preg_replace('/^tax_/', '', $type)));
+        }
+    }
+
+    private function queue_term_with_language($term)
+    {
+        if (!$term instanceof WP_Term || !class_exists('MetisBot_AI_Webhook_Store')) {
+            return;
+        }
+        $taxonomy = (string) $term->taxonomy;
+        $is_woo = $this->is_woocommerce_taxonomy($taxonomy);
+        if ($is_woo ? !$this->is_webhook_subscription_enabled('taxonomy_changed') : !in_array($taxonomy, $this->get_syncable_wordpress_taxonomies(), true)) {
+            return;
+        }
+        $payload = $this->map_taxonomy_term_for_ai($term, $taxonomy);
+        if ($payload) {
+            MetisBot_AI_Webhook_Store::enqueue_taxonomy_event(($is_woo ? 'woocommerce' : 'wordpress') . '.taxonomy.updated', $taxonomy, $term->term_id, 'translation-hook', $payload);
+        }
+    }
+
+    /** $before is what MetisBot was told about the post: a translation, null (no language), or false (send it anyway). */
+    private function track_language_change($post_id, $before)
+    {
+        if (empty($this->language_changes)) {
+            // After flush_deferred_wordpress_content (1): the queue keeps the latest state of each post.
+            add_action('shutdown', array($this, 'flush_language_rebuilds'), 2);
+        }
+        $this->language_changes[$post_id] = $before;
+    }
+
+    /** On shutdown: every published post and product whose language or group changed in this request is sent again. */
+    public function flush_language_rebuilds()
+    {
+        $changes = $this->language_changes;
+        $this->language_changes = array();
+        foreach ($changes as $post_id => $before) {
+            if ($before === MetisBot_AI_Languages::post_translation($post_id)) {
+                continue;
+            }
+            $post = get_post($post_id);
+            if (!$post instanceof WP_Post) {
+                continue;
+            }
+            if (in_array((string) $post->post_type, array('product', 'product_variation'), true)) {
+                $event = $this->get_initial_product_snapshot_event('product.updated');
+                $statuses = $this->get_options()['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish');
+                if ($event !== '' && $this->is_woocommerce_active() && in_array((string) $post->post_status, $statuses, true)) {
+                    $this->enqueue_dedicated_product_event($event, $post_id, 'translation-hook');
+                }
+                continue;
+            }
+            if (!$this->effective_wordpress_content_enabled() || !$this->is_syncable_wordpress_post($post) || $post->post_status !== 'publish' || $this->is_password_protected_post($post)) {
+                continue;
+            }
+            $payload = $this->map_wordpress_content_for_ai($post);
+            if (!$payload) {
+                $this->queue_removal_of_content_free_post($post, 'translation-hook');
+            } elseif (class_exists('MetisBot_AI_Webhook_Store') && !MetisBot_AI_Webhook_Store::enqueue_content_event('wordpress.content.updated', $post_id, 'translation-hook', $payload)) {
+                $this->log('error', 'WordPress content with a changed language could not be durably queued.', array('post_id' => $post_id), false);
+            }
+        }
+    }
+
     private function get_initial_sync_taxonomies($options = null)
     {
         $options = $options ? $options : $this->get_options();
@@ -6069,6 +6285,11 @@ final class MetisBot_AI_Connector
             $this->log('error', 'Initial synchronization scheduling failed; durable state will be recovered on init.', array(), false);
             return false;
         }
+        // Everything is sent with the languages of now, so sync_when_languages_changed() has nothing left to do for them.
+        $languages = MetisBot_AI_Languages::signature();
+        if (MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::LANGUAGE_SIGNATURE_KEY, '') !== $languages) {
+            MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::LANGUAGE_SIGNATURE_KEY, $languages);
+        }
         return true;
     }
 
@@ -6114,7 +6335,7 @@ final class MetisBot_AI_Connector
             $batch = 20;
 
             if (empty($state['content_done']) && $this->effective_wordpress_content_enabled($options)) {
-                $query = new WP_Query(array(
+                $query = $this->query_in_all_languages(array(
                     'post_type' => $this->get_syncable_wordpress_post_types(),
                     'post_status' => array('publish'),
                     'posts_per_page' => $batch,
@@ -6161,7 +6382,7 @@ final class MetisBot_AI_Connector
             if (empty($state['product_done']) && $this->effective_woocommerce_enabled($options) && $this->is_woocommerce_active()) {
                 $post_types = array('product');
                 // 2.1: variations are sent inside their parent product, never on their own.
-                $query = new WP_Query(array(
+                $query = $this->query_in_all_languages(array(
                     'post_type' => $post_types,
                     'post_status' => $options['woo_include_unpublished'] === '1' ? array('publish', 'private', 'draft', 'pending') : array('publish'),
                     'posts_per_page' => $batch,
@@ -6212,7 +6433,9 @@ final class MetisBot_AI_Connector
                 } else {
                     $taxonomy = sanitize_key($taxonomy_names[$taxonomy_index]);
                     $offset = absint(isset($state['taxonomy_offset']) ? $state['taxonomy_offset'] : 0);
-                    $terms = get_terms(array('taxonomy' => $taxonomy, 'hide_empty' => false, 'number' => $batch, 'offset' => $offset, 'orderby' => 'term_id', 'order' => 'ASC'));
+                    $terms = MetisBot_AI_Languages::across_languages(static function () use ($taxonomy, $batch, $offset) {
+                        return get_terms(MetisBot_AI_Languages::all_languages_args(array('taxonomy' => $taxonomy, 'hide_empty' => false, 'number' => $batch, 'offset' => $offset, 'orderby' => 'term_id', 'order' => 'ASC')));
+                    });
                     if (is_wp_error($terms)) {
                         $this->log('error', 'Initial taxonomy sync query failed.', array('taxonomy' => $taxonomy, 'error' => $terms->get_error_message()), false);
                         $state['updated_at_gmt'] = gmdate('c');
@@ -6575,12 +6798,20 @@ final class MetisBot_AI_Connector
             $this->log('debug', 'Product webhook skipped because the product is deleted or in the trash.', array('event' => $event_name, 'product_id' => absint($product_id), 'source' => $source));
             return true;
         }
+        // 2.6.0: a product in a language the site switched off leaves the catalog, like a product in the trash.
+        $inactive_language = MetisBot_AI_Languages::is_in_inactive_language($product_id);
+        if ($inactive_language && $this->is_webhook_subscription_enabled('product_deleted') && class_exists('MetisBot_AI_Webhook_Store')) {
+            return MetisBot_AI_Webhook_Store::enqueue_deleted_product($product_id, $source);
+        }
         if (class_exists('MetisBot_AI_Webhook_Store')) {
             $product_payload = null;
             try {
                 $product = $this->is_woocommerce_active() ? wc_get_product(absint($product_id)) : null;
                 if ($product) {
                     $product_payload = $this->map_product_for_ai($product);
+                    if ($inactive_language && is_array($product_payload)) {
+                        $product_payload['status'] = 'trash';
+                    }
                 }
             } catch (Throwable $e) {
                 $this->log('error', 'Dedicated product webhook payload mapping failed.', array('event' => $event_name, 'product_id' => $product_id, 'error' => $e->getMessage()));
@@ -6631,7 +6862,7 @@ final class MetisBot_AI_Connector
         $payload = array(
             'event'       => sanitize_text_field($event_name),
             'provider'    => 'woocommerce',
-            'site_url'    => home_url('/'),
+            'site_url'    => MetisBot_AI_Languages::site_home_url(),
             'sent_at_gmt' => gmdate('c'),
             'product'     => $this->map_product_for_ai($product),
         );
@@ -6690,7 +6921,7 @@ final class MetisBot_AI_Connector
         $payload = array(
             'event'       => 'product.deleted',
             'provider'    => 'woocommerce',
-            'site_url'    => home_url('/'),
+            'site_url'    => MetisBot_AI_Languages::site_home_url(),
             'sent_at_gmt' => gmdate('c'),
             'product'     => array('id' => (int) $post_id, 'name' => self::plain_text_for_ai(get_the_title($post_id)), 'permalink' => get_permalink($post_id), 'status' => get_post_status($post_id)),
         );
@@ -6838,7 +7069,7 @@ final class MetisBot_AI_Connector
             'blocking'    => true,
             'headers'     => array_merge(array(
                 'Content-Type'               => 'application/json; charset=utf-8',
-                'X-MetisBot-Site'            => home_url('/'),
+                'X-MetisBot-Site'            => MetisBot_AI_Languages::site_home_url(),
                 'X-MetisBot-Plugin'          => self::VERSION,
                 'X-MetisBot-Integration-Id'  => $integration_id,
             ), MetisBot_AI_Platform::signed_headers($url, $body, $integration_token, $integration_id)),
@@ -6912,7 +7143,7 @@ final class MetisBot_AI_Connector
             $probe_ok = $this->post_signed_payload('health', array(
                 'event' => 'wordpress.connector.health',
                 'sent_at_gmt' => gmdate('c'),
-                'site_url' => home_url('/'),
+                'site_url' => MetisBot_AI_Languages::site_home_url(),
                 'health' => array('ok' => true, 'probe' => true, 'pluginVersion' => self::VERSION),
                 'environment' => $this->get_environment_summary(),
                 'recent_logs' => array(),
@@ -6975,7 +7206,7 @@ final class MetisBot_AI_Connector
             'ok' => $ok,
             'plugin' => 'metisbot-ai-connector',
             'version' => self::VERSION,
-            'site_url' => home_url('/'),
+            'site_url' => MetisBot_AI_Languages::site_home_url(),
             'time_gmt' => gmdate('c'),
             'deep' => (bool) $deep,
             'environment' => $this->get_environment_summary(),
@@ -7040,7 +7271,7 @@ final class MetisBot_AI_Connector
         return array(
             'event'          => 'wordpress.connector.health',
             'sent_at_gmt'    => gmdate('c'),
-            'site_url'       => home_url('/'),
+            'site_url'       => MetisBot_AI_Languages::site_home_url(),
             'health'         => $this->run_health_check(false),
             'environment'    => $this->get_environment_summary(),
             'recent_logs'    => $this->get_recent_logs_for_report(),
@@ -7416,7 +7647,7 @@ final class MetisBot_AI_Connector
         $endpoint = $this->sanitize_platform_endpoint('', 'api/integrations/wordpress/pairing/exchange');
         $payload = array(
             'pairingCode' => $pairing_code,
-            'siteUrl' => home_url('/'),
+            'siteUrl' => MetisBot_AI_Languages::site_home_url(),
             'restUrl' => rest_url('metisbot/v1/'),
             'pluginVersion' => self::VERSION,
             'wordPressVersion' => get_bloginfo('version'),
@@ -7665,7 +7896,7 @@ final class MetisBot_AI_Connector
             'level' => $level,
             'message' => $this->redact_sensitive_text(sanitize_text_field((string) $message)),
             'context' => $this->sanitize_log_context($context),
-            'site_url' => home_url('/'),
+            'site_url' => MetisBot_AI_Languages::site_home_url(),
             'plugin_version' => self::VERSION,
         );
 

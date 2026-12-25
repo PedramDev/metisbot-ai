@@ -318,7 +318,7 @@ final class MetisBot_AI_Webhook_Store
         $payload = array(
             'event'       => self::sanitize_event_name($event_name),
             'provider'    => 'woocommerce',
-            'site_url'    => home_url('/'),
+            'site_url'    => MetisBot_AI_Languages::site_home_url(),
             'sent_at_gmt' => gmdate('c'),
             'cursor'      => $cursor,
             'dedupe_key'  => $dedupe_key,
@@ -438,7 +438,7 @@ final class MetisBot_AI_Webhook_Store
         $payload = array(
             'event'       => self::sanitize_event_name($event_name),
             'provider'    => 'wordpress',
-            'site_url'    => home_url('/'),
+            'site_url'    => MetisBot_AI_Languages::site_home_url(),
             'sent_at_gmt' => gmdate('c'),
             'cursor'      => $cursor,
             'dedupe_key'  => $dedupe_key,
@@ -533,7 +533,7 @@ final class MetisBot_AI_Webhook_Store
         $payload = array(
             'event' => self::sanitize_event_name($event_name),
             'provider' => $is_woo ? 'woocommerce' : 'wordpress',
-            'site_url' => home_url('/'),
+            'site_url' => MetisBot_AI_Languages::site_home_url(),
             'sent_at_gmt' => gmdate('c'),
             'cursor' => $cursor,
             'dedupe_key' => $dedupe_key,
@@ -1575,7 +1575,7 @@ final class MetisBot_AI_Webhook_Store
             'blocking'    => true,
             'headers'     => array_merge(array(
                 'Content-Type'               => 'application/json; charset=utf-8',
-                'X-MetisBot-Site'            => home_url('/'),
+                'X-MetisBot-Site'            => MetisBot_AI_Languages::site_home_url(),
                 'X-MetisBot-Plugin'          => defined('METISBOT_AI_CONNECTOR_VERSION') ? METISBOT_AI_CONNECTOR_VERSION : 'unknown',
                 'X-MetisBot-Webhook-Cursor'  => isset($payload['cursor']) ? (string) $payload['cursor'] : '',
                 'X-MetisBot-Integration-Id'  => $integration_id,

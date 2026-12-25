@@ -6,7 +6,7 @@ Tested up to: 7.2
 Requires PHP: 7.4
 WC requires at least: 7.4
 WC tested up to: 11.3.1
-Stable tag: 2.5.0
+Stable tag: 2.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -26,6 +26,7 @@ Main features:
 * Setup wizard with a one-time pairing code; no keys to copy.
 * Synchronization of published posts, pages, public custom post types and taxonomies. Password-protected posts are never sent. Block markup and shortcodes are removed, and Elementor pages are read from their builder data.
 * WooCommerce: simple, variable, grouped and external products with prices, stock, attributes and variations; order status in the chat after the customer proves the order with its email or phone number.
+* Multilingual sites (WPML, Polylang): the assistant answers from the visitor's language and links to that language's page.
 * You choose which product changes are sent: new products, details, price, stock, variations, taxonomies, related products and deletions.
 * Reliable delivery: a local latest-state queue, retries with backoff, a circuit breaker for outages, failed-delivery management and resumable initial synchronization in small batches.
 * Signed requests (HMAC with a one-time nonce). Tokens are never put in URLs.
@@ -87,8 +88,8 @@ What is sent, and when:
 
 * Pairing (once, when an administrator enters a pairing code): the code, the site and REST API addresses, and the plugin, WordPress, PHP and WooCommerce versions.
 * Chat widget (on public pages while the widget is on): visitors' browsers load the widget script and chat window from metisbot.ir with the assistant's public key; on WooCommerce stores the script tag also carries the store's public cart and checkout addresses. Messages that visitors type in the chat, and the usual technical request data of their browser (such as IP address and user agent), go to MetisBot.
-* Content synchronization (only when the plan includes it and an administrator turns it on): the title, address, excerpt, text, last-modified date and categories/tags of published public posts, pages and public custom post types, when they are published, changed or removed.
-* Product synchronization (WooCommerce only, when the plan includes it and an administrator turns it on): product name, descriptions, SKU, prices, stock, image addresses, categories, tags, attributes, variations and related products.
+* Content synchronization (only when the plan includes it and an administrator turns it on): the title, address, language (WPML and Polylang sites), excerpt, text, last-modified date and categories/tags of published public posts, pages and public custom post types, when they are published, changed or removed.
+* Product synchronization (WooCommerce only, when the plan includes it and an administrator turns it on): product name, language (WPML and Polylang sites), descriptions, SKU, prices, stock, image addresses, categories, tags, attributes, variations and related products.
 * Order status (WooCommerce only, when the plan includes order tracking): MetisBot asks your site for one order after the customer has given its order number and the matching billing email or phone number. Your site answers with the order number, status, date, items, total, payment method name, customer name, tracking code and expected delivery date. Addresses, emails and phone numbers are not sent.
 * Health reports and technical logs (every few minutes while connected): plugin, WordPress, PHP and WooCommerce versions, the store currency, the active theme name, which of a known list of cache, optimization and security plugins are active (for example WP Rocket, LiteSpeed Cache, Wordfence), check results, queue counts and the last 20 entries of the plugin's own log. Keys and tokens are removed first.
 
@@ -110,6 +111,12 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 7. Persian manager UI with simplified primary navigation and technical controls kept secondary.
 
 == Changelog ==
+
+= 2.6.0 =
+* Multilingual sites (WPML and Polylang): the plugin now tells MetisBot the language of every post, page, product and category and which of them are translations of each other, so the chat answers from the visitor's language and shows one product once, with the link of that language.
+* All languages are synchronized, whatever language the page or the background job runs in. When you add a language, switch one off or switch the multilingual plugin on or off, the site is synchronized again by itself, and content of a switched-off language leaves the assistant's knowledge.
+* The chat follows the language of the page, among the languages your bot has.
+* Nothing changes on sites with one language.
 
 = 2.5.0 =
 * Contacts in MetisBot: when you switch it on in your MetisBot panel, a customer's page in MetisBot shows their last 10 WooCommerce orders (found by the customer's email or phone), each with a link to the order in your WooCommerce admin.
@@ -178,6 +185,9 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 The complete history is in changelog.txt.
 
 == Upgrade Notice ==
+
+= 2.6.0 =
+Recommended for WPML and Polylang sites: answers, links and products in the visitor's language. After the update such a site is synchronized once more. No change on sites with one language.
 
 = 2.5.0 =
 Adds WooCommerce orders and logged-in customer recognition for MetisBot contacts. Both stay off until you switch them on in your MetisBot panel.
