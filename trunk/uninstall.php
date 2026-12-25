@@ -13,13 +13,13 @@ if (file_exists($metisbot_ai_storage_file)) {
  */
 $metisbot_ai_uninstall_site = static function () {
     if (function_exists('wp_unschedule_hook')) {
-        foreach (array('metisbot_ai_send_product_webhook', 'metisbot_ai_process_http_queue', 'metisbot_ai_send_health_report', 'metisbot_ai_initial_sync_slice', 'metisbot_ai_taxonomy_fanout_slice', 'metisbot_ai_webhook_worker_run', 'metisbot_ai_webhook_log_cleanup') as $metisbot_ai_hook) {
+        foreach (array('metisbot_ai_send_product_webhook', 'metisbot_ai_process_http_queue', 'metisbot_ai_send_health_report', 'metisbot_ai_initial_sync_slice', 'metisbot_ai_taxonomy_fanout_slice', 'metisbot_ai_webhook_worker_run', 'metisbot_ai_webhook_log_cleanup', 'metisbot_ai_send_chat_order') as $metisbot_ai_hook) {
             wp_unschedule_hook($metisbot_ai_hook);
         }
     }
     // Bug hunt 5 C1: jobs queued in WooCommerce's Action Scheduler (with their payloads) go too.
     if (function_exists('as_unschedule_all_actions')) {
-        foreach (array('metisbot_ai_send_product_webhook', 'metisbot_ai_process_http_queue') as $metisbot_ai_as_hook) {
+        foreach (array('metisbot_ai_send_product_webhook', 'metisbot_ai_process_http_queue', 'metisbot_ai_send_chat_order') as $metisbot_ai_as_hook) {
             as_unschedule_all_actions($metisbot_ai_as_hook, array(), 'metisbot-ai');
         }
     }

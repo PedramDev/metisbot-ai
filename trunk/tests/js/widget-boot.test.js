@@ -56,7 +56,7 @@ function page(opts = {}) {
     const attrs = {
       'data-metisbot-loader': LOADER,
       'data-metisbot-store-api': 'https://shop.example/wp-json/wc/store/v1', 'data-metisbot-cart-url': 'https://shop.example/cart/',
-      'data-metisbot-checkout-url': 'https://shop.example/checkout/', 'data-metisbot-page-type': 'cart', 'data-metisbot-product-id': '4321',
+      'data-metisbot-checkout-url': 'https://shop.example/checkout/', 'data-metisbot-page-type': 'cart', 'data-metisbot-product-id': '4321', 'data-metisbot-chat-orders': '1',
       'data-cfasync': 'false', 'data-no-optimize': '1',
       'data-no-defer': '1', 'data-no-minify': '1', 'data-litespeed-no-optimize': '1', 'data-nowprocket': '1', 'data-other': 'x'
     };

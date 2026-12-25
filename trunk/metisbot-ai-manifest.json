@@ -1,16 +1,17 @@
 {
     "version": "2.5.0",
     "algorithm": "sha256",
-    "generatedAt": "2026-12-23T05:19:18Z",
+    "generatedAt": "2026-12-25T20:56:39Z",
     "files": {
         "assets/admin.css": "8fa4e38094f86a3e18498697eb6287c9d7ca888d82e947025c95880f9fee8f36",
         "assets/admin.js": "2b3a1a8880b87eaf5939188780b7758695301eac9c04fbe610b7db03e3d9f765",
         "assets/help-center.css": "46092aed8dbf3b548900f511f403785552306fade0f2a2852bdbb156b07fc312",
         "assets/index.php": "fcac6b6c448f7c0b196c4c673f72e98c7b80c1891f31898a63d6990980b89650",
-        "assets/widget-boot.js": "f2b089d8c3f032fe40d82aabb9dfd2924713836068bdad90fc3ce403971026fe",
+        "assets/widget-boot.js": "658852d6eb7e7d3e79ffd793038ea29fbd46e8b8ddb2a9bcb76def0a3d461fe6",
         "changelog.txt": "7c8ca7e72c73f5f0e131f42bfec24988324f8c8a2dd031c9455672c08c600ebb",
         "includes/class-metisbot-ai-admin-localization.php": "020196ec05e84f08475ed53bbd71aa82047925d4447efe1db2656151e1e98423",
         "includes/class-metisbot-ai-build-integrity.php": "0e96a9d4b81185f3025f527c7d59e1a0d9efe67bd60e06023c385939afba3a8f",
+        "includes/class-metisbot-ai-chat-orders.php": "2704a7031bf6773a2df2820511932f5f1e9336abd407119d35588efd3fd10cda",
         "includes/class-metisbot-ai-circuit-breaker.php": "8a5ffff85184ee8c37de335e91a65d7da7bd46bcb2c677a801b71b2af1a6dfac",
         "includes/class-metisbot-ai-help-center.php": "f5f94aa01a40922850bc138a9b98eb9f5cdb01e7aab0e00bcc95c4fe793e4ae1",
         "includes/class-metisbot-ai-help-sitemap.php": "5de0bc09ac1482782753e3421b703afa029dccc56000439a9e3ecc9081f525f9",
@@ -35,8 +36,8 @@
         "languages/metisbot-ai-fr_FR.po": "6ab4ea20388ab43eb37a657f568a22a967f120e2490cd0dd971d1d7868c18b93",
         "languages/metisbot-ai.pot": "2287c2ffcfdce581715828e79edee99f47f9d72ede535e5e2eb3a9e47931a43d",
         "license.txt": "966a87aa6b38a3cf92c80ca0fdd2acad9dec4c252c5d8862c421e64c11344e17",
-        "metisbot-ai.php": "87da40ff968953cad8eb6a790b88a7f9803c3bc5ac013c42557e2b7f352661c4",
-        "readme.txt": "2e7d62ea5013f332394c0c088ae2c2eccb4ee47b23deb4c02de89dd47d3a8892",
-        "uninstall.php": "d88ab5e5877f416b00dcc74590cf09769ff2a797c824aaeb6d40d9fe3cec4d9a"
+        "metisbot-ai.php": "5976b30973810057739f6e7a905985ab8217aff061fab0338e83e69cf987b328",
+        "readme.txt": "80e353d1b7ff8dd2c3069621648ed474f59a2c5986c209fbca0853b05b659350",
+        "uninstall.php": "351bc9267a429c882642c61cf0e76304c134bb89a47863810a4e8301a09e084f"
     }
 }

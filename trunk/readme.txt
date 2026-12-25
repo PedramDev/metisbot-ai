@@ -90,6 +90,7 @@ What is sent, and when:
 * Content synchronization (only when the plan includes it and an administrator turns it on): the title, address, excerpt, text, last-modified date and categories/tags of published public posts, pages and public custom post types, when they are published, changed or removed.
 * Product synchronization (WooCommerce only, when the plan includes it and an administrator turns it on): product name, descriptions, SKU, prices, stock, image addresses, categories, tags, attributes, variations and related products.
 * Order status (WooCommerce only, when the plan includes order tracking): MetisBot asks your site for one order after the customer has given its order number and the matching billing email or phone number. Your site answers with the order number, status, date, items, total, payment method name, customer name, tracking code and expected delivery date. Addresses, emails and phone numbers are not sent.
+* Orders after a conversation (WooCommerce only, when it is available for your account and you turn it on in the MetisBot panel; off by default): after a visitor has written in the chat, your site keeps an encrypted conversation reference in a first-party cookie for three days and copies it to an order placed in that time. When such an order is paid, refunded, cancelled or deleted, your site sends MetisBot that reference with the order id and number, currency, total, refunded amount, time and state. Products, names, addresses, emails, phone numbers and visited pages are not sent. Orders without a reference are never sent.
 * Health reports and technical logs (every few minutes while connected): plugin, WordPress, PHP and WooCommerce versions, the store currency, the active theme name, which of a known list of cache, optimization and security plugins are active (for example WP Rocket, LiteSpeed Cache, Wordfence), check results, queue counts and the last 20 entries of the plugin's own log. Keys and tokens are removed first.
 
 MetisBot terms of use: https://metisbot.ir/terms
@@ -97,7 +98,7 @@ MetisBot privacy policy: https://metisbot.ir/Home/Privacy
 
 == Privacy ==
 
-Add a note to your site's privacy policy that the chat on your site is provided by MetisBot and that chat messages are processed by MetisBot. The plugin stores its settings, queue and logs in its own database tables (prefix metis_), which are removed when the plugin is deleted.
+Add a note to your site's privacy policy that the chat on your site is provided by MetisBot and that chat messages are processed by MetisBot. The plugin stores its settings, queue and logs in its own database tables (prefix metis_), which are removed when the plugin is deleted. If you turn on orders after a conversation, mention the metisbot_chat_ref cookie (an encrypted conversation reference, three days) as well.
 
 == Screenshots ==
 

@@ -40,6 +40,7 @@ require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-build-integ
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-admin-localization.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-webhook-store.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-help-center.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-chat-orders.php';
 
 add_action('before_woocommerce_init', function () {
     if (class_exists('\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil')) {
@@ -138,6 +139,8 @@ final class MetisBot_AI_Connector
         add_shortcode('metisbot_widget', array($this, 'shortcode_widget'));
         // 2.4.0: the bot's help center on this site's own domain ([metisbot_help], <page>/c/..., <page>/a/...).
         MetisBot_AI_Help_Center::register(array($this, 'help_center_options'));
+        // Orders after a conversation (owner approval 25 Dec 2026): off until MetisBot's panel turns it on.
+        MetisBot_AI_Chat_Orders::register(array($this, 'chat_orders_context'));
 
         add_action('rest_api_init', array($this, 'register_rest_routes'));
 
@@ -471,6 +474,7 @@ final class MetisBot_AI_Connector
         if (class_exists('MetisBot_AI_Storage')) {
             self::purge_page_cache_for_stored_widget(MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array()));
         }
+        MetisBot_AI_Chat_Orders::unschedule();
         // Bug hunt 5 C1: jobs queued in WooCommerce's Action Scheduler (with their payloads) go too.
         if (function_exists('as_unschedule_all_actions')) {
             foreach (array(self::CRON_HOOK, self::QUEUE_HOOK) as $metisbot_ai_as_hook) {
@@ -573,6 +577,7 @@ final class MetisBot_AI_Connector
                 'related_changed_enabled' => false,
                 // Contacts (owner approval 22 Dec 2026): both are off until MetisBot's panel turns them on.
                 'contact_orders_enabled' => false,
+                'chat_orders_enabled' => false,
                 'recognize_logged_in_users_enabled' => false,
                 'issued_at_gmt' => '',
                 'expires_at_gmt' => '',
@@ -887,7 +892,7 @@ final class MetisBot_AI_Connector
             'master_enabled', 'wordpress_content_enabled', 'wordpress_taxonomies_enabled', 'woocommerce_products_enabled',
             'product_created_enabled', 'product_updated_enabled', 'product_deleted_enabled', 'price_changed_enabled',
             'stock_changed_enabled', 'product_url_changed_enabled', 'variation_changed_enabled', 'taxonomy_changed_enabled',
-            'related_changed_enabled', 'contact_orders_enabled', 'recognize_logged_in_users_enabled'
+            'related_changed_enabled', 'contact_orders_enabled', 'chat_orders_enabled', 'recognize_logged_in_users_enabled'
         );
         if (!is_string($key) || !in_array($key, $allowed, true)) {
             return false;
@@ -1077,6 +1082,7 @@ final class MetisBot_AI_Connector
             'taxonomy_changed_enabled' => $read_bool('wooCommerceTaxonomyChangedEnabled', 'WooCommerceTaxonomyChangedEnabled'),
             'related_changed_enabled' => $read_bool('relatedChangedEnabled', 'RelatedChangedEnabled'),
             'contact_orders_enabled' => $read_bool('contactOrdersEnabled', 'ContactOrdersEnabled'),
+            'chat_orders_enabled' => $read_bool('chatOrdersEnabled', 'ChatOrdersEnabled'),
             'recognize_logged_in_users_enabled' => $read_bool('recognizeLoggedInUsersEnabled', 'RecognizeLoggedInUsersEnabled'),
             'issued_at_gmt' => sanitize_text_field((string) $issued_value),
             'expires_at_gmt' => gmdate('Y-m-d H:i:s', time() + $lease_seconds),
@@ -2529,6 +2535,18 @@ final class MetisBot_AI_Connector
         return $this->get_options();
     }
 
+    /** What the chat orders part may use: the signed connection and whether the shop owner's switch is on. */
+    public function chat_orders_context()
+    {
+        $options = $this->get_options();
+        return array(
+            'enabled'        => $this->is_woocommerce_active() && $this->remote_policy_enabled('chat_orders_enabled', $options),
+            'token'          => isset($options['integration_token']) && is_scalar($options['integration_token']) ? trim((string) $options['integration_token']) : '',
+            'integration_id' => isset($options['integration_account_id']) ? self::normalize_integration_id($options['integration_account_id']) : '',
+            'version'        => self::VERSION,
+        );
+    }
+
     /**
      * 2.4.0: the help center card on the widget tab: the help page's address, or a button that creates it.
      * The articles are written in the MetisBot panel (Help center tab); this page only shows them.
@@ -3315,6 +3333,10 @@ final class MetisBot_AI_Connector
         foreach ($keys as $key) {
             $value = array_key_exists($key, $options) && is_scalar($options[$key]) ? (string) $options[$key] : '';
             $render[$key] = $value;
+        }
+        // The embed asks for the conversation reference only while this is on; unchanged for every other site.
+        if (isset($options['remote_policy']['chat_orders_enabled']) && $options['remote_policy']['chat_orders_enabled'] === true) {
+            $render['chat_orders'] = '1';
         }
         $json = wp_json_encode($render, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return is_string($json) ? hash('sha256', $json) : '';

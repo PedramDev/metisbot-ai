@@ -373,7 +373,37 @@ function mbc_build_requests()
     invoke_private($c, 'log', array('error', 'Contract log line', array('product_id' => 501), true));
     $requests[] = mbc_record('log.remote', 'log', mbc_single_call(array_slice($GLOBALS['wp_remote_calls'], $before), 'log.remote'));
 
+    // 8. A paid order whose checkout carried a conversation reference (orders after a conversation).
+    $c = mbc_paired_site();
+    $policy = invoke_private($c, 'get_options')['remote_policy'];
+    $policy['chat_orders_enabled'] = true;
+    mbc_set_options(array('queue_enabled' => '0', 'remote_policy' => $policy));
+    MetisBot_AI_Chat_Orders::register(array($c, 'chat_orders_context'));
+    $order = new MBC_Chat_Order(1042, array('status' => 'processing'));
+    $order->update_meta_data(MetisBot_AI_Chat_Orders::REFERENCE_META, time() . '|' . str_repeat('ContractRef-_0', 8));
+    $GLOBALS['wc_orders'][1042] = $order;
+    $before = count($GLOBALS['wp_remote_calls']);
+    MetisBot_AI_Chat_Orders::run_job(1042);
+    $requests[] = mbc_record('chat-order.paid', 'chat-order', mbc_single_call(array_slice($GLOBALS['wp_remote_calls'], $before), 'chat-order.paid'));
+
     return $requests;
+}
+
+/** The parts of WC_Order the chat orders report reads and the shared harness does not have. */
+class MBC_Chat_Order extends WC_Order
+{
+    private $contract_meta = array();
+    public function get_order_number() { return '1042'; }
+    public function get_total() { return '2500000'; }
+    public function get_total_refunded() { return '500000'; }
+    public function get_currency() { return 'IRT'; }
+    public function get_date_created() { return new WC_DateTime('@' . time()); }
+    public function get_date_paid() { return new WC_DateTime('@' . time()); }
+    public function is_paid() { return true; }
+    public function get_payment_method() { return 'zarinpal'; }
+    public function get_meta($key, $single = true) { return isset($this->contract_meta[$key]) ? $this->contract_meta[$key] : ''; }
+    public function update_meta_data($key, $value) { $this->contract_meta[$key] = $value; }
+    public function save_meta_data() {}
 }
 
 function mbc_build_fixture()
@@ -413,7 +443,7 @@ function mbc_mask_body($body)
     }
     // Wall-clock values (…_gmt, …Gmt, …At, …Utc, durations in ms), the PHP build, and checksums
     // computed over a wall-clock field.
-    $volatile_key = '/(?:_gmt|Gmt|At|_at|Utc|_utc|Ms)$|^(?:time|timestamp|phpVersion|php_version|php|checksum)$/';
+    $volatile_key = '/(?:_gmt|Gmt|At|_at|Utc|_utc|Ms|_ms)$|^(?:time|timestamp|phpVersion|php_version|php|checksum)$/';
     // Health probe details and recent local logs depend on the machine running the generator.
     $shape_only = array('checks', 'recent_logs', 'compatibility_risks', 'build_integrity', 'recentDurationsMs');
     $walk = function ($value) use (&$walk, $volatile_key, $shape_only) {
