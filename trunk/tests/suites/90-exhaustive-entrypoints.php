@@ -26,7 +26,7 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'rest_webhook_queue_status','rest_webhook_worker','rest_status','rest_health','rest_diagnostic','rest_products','rest_product','rest_order','rest_customer_orders',
         'handle_wordpress_content_transition','send_wordpress_content_deleted','handle_taxonomy_created','handle_taxonomy_updated',
         'handle_taxonomy_deleted','handle_taxonomy_meta_changed','run_taxonomy_fanout_slice','handle_url_configuration_changed','run_initial_sync_slice',
-        'sync_when_languages_changed','remember_post_translation','handle_polylang_post_saved','remember_polylang_relation','remember_polylang_group','handle_polylang_term_saved','handle_wpml_translation_update','flush_language_rebuilds',
+        'sync_when_languages_changed','remember_post_translation','handle_polylang_post_saved','remember_polylang_relation','remember_polylang_group','handle_polylang_term_saved','handle_wpml_translation_update','flush_language_rebuilds','flush_product_translations',
         'schedule_product_created_webhook','schedule_product_updated_webhook','schedule_variation_updated_webhook','schedule_product_content_webhook',
         'schedule_product_meta_webhook','schedule_product_stock_webhook','schedule_product_terms_webhook','send_product_trashed_webhook','send_scheduled_product_webhook',
         'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report',

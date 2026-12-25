@@ -31,6 +31,9 @@ msgstr "هر قابلیت فقط وقتی کار می‌کند که پلن، ت�
 msgid "A newer change replaces an older waiting event for the same product, post, or taxonomy."
 msgstr "اگر همان محصول، نوشته یا دسته پیش از ارسال دوباره تغییر کند، آخرین وضعیت جایگزین رویداد قدیمی داخل صف می‌شود."
 
+msgid "A post that exists only in a language you did not choose is not learned. Products are always sent in every language."
+msgstr "نوشته‌ای که فقط در یک زبان انتخاب‌نشده وجود دارد یاد گرفته نمی‌شود. محصول‌ها همیشه در همهٔ زبان‌ها ارسال می‌شوند."
+
 msgid "A required configuration change could not be persisted."
 msgstr "یکی از تغییرات ضروری پیکربندی در دیتابیس ذخیره نشد."
 
@@ -54,6 +57,9 @@ msgstr "غیرفعال‌کردن زمان‌بندی داخلی وردپرس ف
 
 msgid "All currently eligible items have been queued or synchronized."
 msgstr "تمام موارد واجد شرایط وارد صف شده یا همگام شده‌اند."
+
+msgid "All languages of the site"
+msgstr "همهٔ زبان‌های سایت"
 
 msgid "All public pages"
 msgstr "همه صفحات عمومی"
@@ -331,6 +337,9 @@ msgstr "ناموفق"
 msgid "Failed deliveries"
 msgstr "ارسال‌های ناموفق"
 
+msgid "Fewer languages use less of your learning quota. The bot still answers in the visitor's language, but the link may be the main-language page."
+msgstr "زبان کمتر، سهمیهٔ یادگیری کمتری مصرف می‌کند. ربات باز هم به زبان بازدیدکننده جواب می‌دهد، ولی شاید لینک به صفحهٔ زبان اصلی برود."
+
 msgid "File version"
 msgstr "نسخه فایل"
 
@@ -426,6 +435,9 @@ msgstr "موارد در انتظار را بدون وابستگی کامل به 
 
 msgid "Language"
 msgstr "زبان"
+
+msgid "Languages of posts and pages"
+msgstr "زبان نوشته‌ها و برگه‌ها"
 
 msgid "Last 24 hours"
 msgstr "۲۴ ساعت اخیر"
@@ -612,6 +624,9 @@ msgstr "قدیمی‌ترین مورد در انتظار"
 
 msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
 msgstr "هر مسیر را در یک خط وارد کنید. اگر نشانی صفحه با یکی از این مسیرها شروع شود، ابزارک گفتگو نمایش داده نمی‌شود."
+
+msgid "Only the languages I choose"
+msgstr "فقط زبان‌هایی که انتخاب می‌کنم"
 
 msgid "Only where shortcode is used"
 msgstr "فقط با کد کوتاه"
@@ -1221,6 +1236,9 @@ msgstr "هاست اشتراکی با اجرای نشانی"
 
 msgid "days"
 msgstr "روز"
+
+msgid "main language, always included"
+msgstr "زبان اصلی، همیشه هست"
 
 msgid "ms"
 msgstr "میلی‌ثانیه"

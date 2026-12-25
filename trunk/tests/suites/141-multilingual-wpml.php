@@ -87,4 +87,14 @@ test_case('translated system pages, the page language and a changed language lis
     assert_false($c->sync_when_languages_changed());$GLOBALS['wm']['active']=array('en','fa');assert_true($c->sync_when_languages_changed());
 });
 
+test_case('chosen languages: WPML names them, the others are removed, a page without a language stays',function(){
+    $c=wm_reset(array('content_languages'=>'en,fa'));foreach(array(10,11,12,13) as $id)metisbot_test_wp_post($id,'page');
+    $GLOBALS['wm']['elements']=array('page:10'=>array('en',77),'page:11'=>array('fa',77),'page:12'=>array('pt-br',77));
+    add_filter('wpml_active_languages',function($v){$v['fa']['native_name']='فارسی';return $v;},11,1);
+    assert_same(array('en'=>'en','fa'=>'فارسی','pt-br'=>'pt-br'),MetisBot_AI_Languages::active_language_names());
+    ml_sync($c,array(10,11,12,13));
+    assert_same(array('wordpress.content.deleted 12','wordpress.content.updated 10','wordpress.content.updated 11','wordpress.content.updated 13'),array_keys(ml_queue()));
+    assert_same('wpml|en|en,fa,pt-br|en,fa',MetisBot_AI_Languages::signature());
+});
+
 exit(run_registered_tests());

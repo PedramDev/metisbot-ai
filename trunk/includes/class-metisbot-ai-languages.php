@@ -104,6 +104,50 @@ final class MetisBot_AI_Languages
         return in_array(self::default_language(), $active, true) && !in_array($translation['language'], $active, true);
     }
 
+    /**
+     * True when the owner chose which languages of posts and pages are learned and this post is in another one. A post
+     * without a language is always learned.
+     */
+    public static function is_in_unlearned_language($post_id)
+    {
+        $translation = self::post_translation($post_id);
+        if ($translation === null) {
+            return false;
+        }
+        $learned = self::learned_languages(self::saved_choice());
+        return $learned !== null && !in_array($translation['language'], $learned, true);
+    }
+
+    /**
+     * The languages of posts and pages that are learned under this setting, or null for all of them. The site's main
+     * language is always one of them, whatever it is now; when it is unknown nothing is left out.
+     */
+    public static function learned_languages($choice)
+    {
+        $choice = is_string($choice) ? array_filter(explode(',', $choice), 'strlen') : array();
+        $active = self::active_languages();
+        $main = self::default_language();
+        if (empty($choice) || !in_array($main, $active, true)) {
+            return null;
+        }
+        $choice[] = $main;
+        return array_values(array_intersect($active, $choice));
+    }
+
+    /** What is saved for the languages picked on the settings page: "fa,en", with the main language always in it. */
+    public static function choice_from_input($picked)
+    {
+        $picked = array_filter(is_array($picked) ? $picked : array(), 'is_string');
+        $picked[] = self::default_language();
+        return implode(',', array_intersect(self::active_languages(), $picked));
+    }
+
+    private static function saved_choice()
+    {
+        $options = MetisBot_AI_Storage::get_config(MetisBot_AI_Storage::CONNECTOR_OPTIONS_KEY, array());
+        return is_array($options) && isset($options['content_languages']) ? $options['content_languages'] : '';
+    }
+
     /** Language of the page being shown, for the widget, or ''. */
     public static function page_language()
     {
@@ -124,7 +168,8 @@ final class MetisBot_AI_Languages
 
     /**
      * What the site's language set-up is, as one string; '' on a single-language site. A change (plugin switched on or
-     * off, a language added or removed, another default language) means the whole site must be sent again.
+     * off, a language added or removed, another default language, other languages chosen for posts and pages) means the
+     * whole site must be sent again.
      */
     public static function signature()
     {
@@ -136,8 +181,14 @@ final class MetisBot_AI_Languages
         if (empty($active)) {
             return '';
         }
+        $learned = self::learned_languages(self::saved_choice());
         sort($active);
-        return $provider . '|' . self::default_language() . '|' . implode(',', $active);
+        $signature = $provider . '|' . self::default_language() . '|' . implode(',', $active);
+        if ($learned === null) {
+            return $signature;
+        }
+        sort($learned);
+        return $signature . '|' . implode(',', $learned);
     }
 
     /** Arguments that make a WP_Query or get_terms() read every language; unchanged without Polylang. */
@@ -284,7 +335,7 @@ final class MetisBot_AI_Languages
         );
     }
 
-    private static function default_language()
+    public static function default_language()
     {
         try {
             $provider = self::provider();
@@ -304,7 +355,18 @@ final class MetisBot_AI_Languages
     /** Codes of the languages visitors can open. */
     private static function active_languages()
     {
-        $codes = array();
+        return array_map('strval', array_keys(self::active_language_names()));
+    }
+
+    /** Active languages as code => the name the site gives them, in the site's order. */
+    public static function active_language_names()
+    {
+        $names = array();
+        $add = static function ($code, $name) use (&$names) {
+            if ($code !== '' && !isset($names[$code])) {
+                $names[$code] = is_string($name) && trim($name) !== '' ? trim($name) : $code;
+            }
+        };
         try {
             $provider = self::provider();
             if ($provider === self::POLYLANG) {
@@ -314,9 +376,9 @@ final class MetisBot_AI_Languages
                         if (isset($language->active) && $language->active === false) {
                             continue;
                         }
-                        $codes[] = self::code(isset($language->slug) ? $language->slug : '', isset($language->locale) ? $language->locale : '');
+                        $add(self::code(isset($language->slug) ? $language->slug : '', isset($language->locale) ? $language->locale : ''), isset($language->name) ? $language->name : '');
                     } else {
-                        $codes[] = self::code($language, '');
+                        $add(self::code($language, ''), '');
                     }
                 }
             } elseif ($provider === self::WPML) {
@@ -324,13 +386,13 @@ final class MetisBot_AI_Languages
                 $languages = apply_filters('wpml_active_languages', null, 'skip_missing=0');
                 foreach (is_array($languages) ? $languages : array() as $key => $language) {
                     $code = is_array($language) && isset($language['language_code']) ? $language['language_code'] : $key;
-                    $codes[] = self::code($code, '');
+                    $add(self::code($code, ''), is_array($language) && isset($language['native_name']) ? $language['native_name'] : '');
                 }
             }
         } catch (Throwable $e) {
             return array();
         }
-        return array_values(array_unique(array_filter($codes, 'strlen')));
+        return $names;
     }
 
     private static function with_wpml_language($code, $callback)

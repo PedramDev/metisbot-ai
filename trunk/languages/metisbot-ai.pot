@@ -29,6 +29,9 @@ msgstr ""
 msgid "A newer change replaces an older waiting event for the same product, post, or taxonomy."
 msgstr ""
 
+msgid "A post that exists only in a language you did not choose is not learned. Products are always sent in every language."
+msgstr ""
+
 msgid "A required configuration change could not be persisted."
 msgstr ""
 
@@ -51,6 +54,9 @@ msgid "After adding a real cron job, you may set DISABLE_WP_CRON to true in wp-c
 msgstr ""
 
 msgid "All currently eligible items have been queued or synchronized."
+msgstr ""
+
+msgid "All languages of the site"
 msgstr ""
 
 msgid "All public pages"
@@ -329,6 +335,9 @@ msgstr ""
 msgid "Failed deliveries"
 msgstr ""
 
+msgid "Fewer languages use less of your learning quota. The bot still answers in the visitor's language, but the link may be the main-language page."
+msgstr ""
+
 msgid "File version"
 msgstr ""
 
@@ -423,6 +432,9 @@ msgid "Keeps product updates moving even before the next WordPress cron run. Wor
 msgstr ""
 
 msgid "Language"
+msgstr ""
+
+msgid "Languages of posts and pages"
 msgstr ""
 
 msgid "Last 24 hours"
@@ -609,6 +621,9 @@ msgid "Oldest waiting item"
 msgstr ""
 
 msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
+msgstr ""
+
+msgid "Only the languages I choose"
 msgstr ""
 
 msgid "Only where shortcode is used"
@@ -1218,6 +1233,9 @@ msgid "cPanel / DirectAdmin with URL commands allowed"
 msgstr ""
 
 msgid "days"
+msgstr ""
+
+msgid "main language, always included"
 msgstr ""
 
 msgid "ms"

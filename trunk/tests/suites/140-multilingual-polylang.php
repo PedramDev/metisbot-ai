@@ -18,14 +18,14 @@ function pl_install(){
     function pll_default_language($field="slug"){return pll_field($GLOBALS["pl_default"],$field);}
     function pll_current_language($field="slug"){return pll_field($GLOBALS["pl_current"],$field);}
     function pll_translate_string($s,$lang){return $GLOBALS["pl_strings"][$lang][$s]??$s;}
-    function pll_languages_list($args=array()){$o=array();foreach($GLOBALS["pl_langs"] as $slug=>$l)$o[]=(($args["fields"]??"slug")==="")?(object)array("slug"=>$slug,"locale"=>$l["locale"],"active"=>$l["active"]):$slug;return $o;}
+    function pll_languages_list($args=array()){$o=array();foreach($GLOBALS["pl_langs"] as $slug=>$l)$o[]=(($args["fields"]??"slug")==="")?(object)array("slug"=>$slug,"locale"=>$l["locale"],"active"=>$l["active"],"name"=>$l["name"]??""):$slug;return $o;}
     ');
 }
-function pl_check(){if(!empty($GLOBALS['pl_throw']))throw new RuntimeException('Polylang failure');}
+function pl_check(){$on_read=$GLOBALS['pl_on_read']??null;$GLOBALS['pl_on_read']=null;if($on_read)$on_read();if(!empty($GLOBALS['pl_throw']))throw new RuntimeException('Polylang failure');}
 function pl_reset($over=array()){
     pl_install();$c=ml_reset($over);
     $GLOBALS['pl_langs']=array('fa'=>array('locale'=>'fa_IR','active'=>true),'en'=>array('locale'=>'en_US','active'=>true),'pt-br'=>array('locale'=>'pt_BR','active'=>true));
-    $GLOBALS['pl_default']='fa';$GLOBALS['pl_current']='fa';$GLOBALS['pl_posts']=array();$GLOBALS['pl_terms']=array();$GLOBALS['pl_strings']=array();$GLOBALS['pl_throw']=false;
+    $GLOBALS['pl_default']='fa';$GLOBALS['pl_current']='fa';$GLOBALS['pl_posts']=array();$GLOBALS['pl_terms']=array();$GLOBALS['pl_strings']=array();$GLOBALS['pl_throw']=false;$GLOBALS['pl_on_read']=null;
     MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::LANGUAGE_SIGNATURE_KEY,MetisBot_AI_Languages::signature());
     return $c;
 }
@@ -105,6 +105,112 @@ test_case('an unknown language list or a post without a language is never treate
     assert_false(MetisBot_AI_Languages::is_in_inactive_language(11));
     $GLOBALS['pl_langs']['fa']['active']=false;assert_false(MetisBot_AI_Languages::is_in_inactive_language(10),'the default language is missing from the list');
     $GLOBALS['pl_langs']=array();assert_false(MetisBot_AI_Languages::is_in_inactive_language(10));
+});
+
+/** Saves the WordPress tab the way the settings page does, then finishes a started synchronization over $ids. */
+function pl_save_tab($c,$input,$ids=array()){
+    $before=invoke_private($c,'get_options');
+    $after=invoke_private($c,'sanitize_options_for_tab',array($input+array('wordpress_sync_enabled'=>'1','wordpress_taxonomy_sync_enabled'=>'1'),$before,'wordpress'));
+    $starts=invoke_private($c,'should_start_initial_sync_after_settings_save',array($before,$after,'wordpress'));
+    assert_true(invoke_private($c,'persist_option_verified',array(MetisBot_AI_Connector::OPTION_NAME,$after,false)));
+    ml_clear_queue();if($starts)ml_sync($c,$ids);
+    return $starts;
+}
+function pl_choice($c){return invoke_private($c,'get_options')['content_languages'];}
+/** Five pages: a full group 10 fa, 11 en, 12 pt-br; 13 only in en; 14 without a language. */
+function pl_pages(){foreach(range(10,14) as $id)metisbot_test_wp_post($id,'page');$GLOBALS['pl_posts']=array(10=>array('fa','g'),11=>array('en','g'),12=>array('pt-br','g'),13=>array('en','h'));}
+
+test_case('choosing languages removes the others from the knowledge, keeps the main one and products, and can be taken back',function(){
+    $c=pl_reset();pl_pages();$ids=range(10,14);
+    assert_false(pl_save_tab($c,array('content_languages_mode'=>'all'),$ids),'the default is all languages');
+    assert_true(pl_save_tab($c,array('content_languages_mode'=>'chosen','content_languages'=>array('pt-br')),$ids));
+    assert_same('fa,pt-br',pl_choice($c));
+    assert_same(array('wordpress.content.deleted 11','wordpress.content.deleted 13','wordpress.content.updated 10','wordpress.content.updated 12','wordpress.content.updated 14'),array_keys(ml_queue()));
+    assert_false($c->sync_when_languages_changed(),'the save has covered it');
+    assert_false(pl_save_tab($c,array('content_languages_mode'=>'chosen','content_languages'=>array('pt-br')),$ids),'saved again unchanged');
+    ml_product(21,'Cup');$GLOBALS['pl_posts'][21]=array('en','p');ml_clear_queue();
+    assert_true(invoke_private($c,'enqueue_dedicated_product_event',array('product.updated',21,'test')));
+    assert_same(array('product.updated 21'),array_keys(ml_queue()),'a product is sent in every language');
+    assert_true(pl_save_tab($c,array('content_languages_mode'=>'all'),$ids));assert_same('',pl_choice($c));
+    foreach($ids as $id)assert_true(isset(ml_queue()['wordpress.content.updated '.$id]),(string)$id);
+});
+
+test_case('with a choice, a save, a new language or a term change never sends a post of another language',function(){
+    $c=pl_reset(array('content_languages'=>'fa'));pl_pages();
+    $c->handle_wordpress_content_transition('publish','publish',get_post(11));assert_same(array('wordpress.content.deleted 11'),array_keys(ml_queue()));
+    ml_clear_queue();$c->handle_wordpress_content_transition('publish','draft',get_post(13));assert_same(array(),ml_queue());
+    $c->handle_wordpress_content_transition('publish','draft',get_post(10));assert_same(array('wordpress.content.created 10'),array_keys(ml_queue()));
+    ml_clear_queue();metisbot_test_wp_post(15,'page');$c->remember_post_translation(15);$c->handle_wordpress_content_transition('publish','draft',get_post(15));
+    $GLOBALS['pl_posts'][15]=array('en','k');$c->handle_polylang_post_saved(15);$c->flush_deferred_wordpress_content();$c->flush_language_rebuilds();
+    assert_same(array('wordpress.content.deleted 15'),array_keys(ml_queue()),'sent without a language first, then removed: the last state wins');
+    ml_clear_queue();$c->schedule_product_terms_webhook(11,array(),array(),'category',false,array());assert_same(array(),ml_queue());
+});
+
+test_case('the main language is always learned, whichever it is, and an unknown set-up leaves nothing out',function(){
+    $c=pl_reset(array('content_languages'=>'pt-br'));pl_pages();
+    assert_false(MetisBot_AI_Languages::is_in_unlearned_language(10));assert_true(MetisBot_AI_Languages::is_in_unlearned_language(11));
+    $GLOBALS['pl_default']='en';assert_true($c->sync_when_languages_changed());
+    assert_false(MetisBot_AI_Languages::is_in_unlearned_language(11));assert_true(MetisBot_AI_Languages::is_in_unlearned_language(10));
+    $GLOBALS['pl_langs']['de']=array('locale'=>'de_DE','active'=>true);assert_same(array('en','pt-br'),MetisBot_AI_Languages::learned_languages('pt-br'),'a language added later is not learned by itself');
+    unset($GLOBALS['pl_langs']['en']);assert_null(MetisBot_AI_Languages::learned_languages('pt-br'));assert_false(MetisBot_AI_Languages::is_in_unlearned_language(10));
+    $GLOBALS['pl_langs']=array();assert_null(MetisBot_AI_Languages::learned_languages('pt-br'));
+    foreach(array('',null,array('fa'),7) as $bad)assert_null(MetisBot_AI_Languages::learned_languages($bad));
+    pl_reset();assert_same('fa',MetisBot_AI_Languages::choice_from_input('en'));assert_same('fa,en',MetisBot_AI_Languages::choice_from_input(array('en','xx',array('pt-br'),'<b>')));
+});
+
+test_case('a choice whose synchronization was not started (a crash after the save) is caught up by the cron',function(){
+    $c=pl_reset();pl_pages();$o=invoke_private($c,'get_options');$o['content_languages']='fa';
+    assert_true(invoke_private($c,'persist_option_verified',array(MetisBot_AI_Connector::OPTION_NAME,$o,false)));
+    assert_true($c->sync_when_languages_changed());assert_false($c->sync_when_languages_changed(),'only once');
+    $c=pl_reset(array('wordpress_sync_enabled'=>'0'));
+    assert_false(invoke_private($c,'should_start_initial_sync_after_settings_save',array(invoke_private($c,'get_options'),array_merge(invoke_private($c,'get_options'),array('content_languages'=>'fa')),'wordpress')),'posts are not synchronized');
+});
+
+test_case('a slice that was still sending the previous choice does not take the progress of the new run',function(){
+    $c=pl_reset();pl_pages();invoke_private($c,'start_initial_sync',array('product.updated'));
+    $old=MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY,array());
+    assert_false(invoke_private($c,'initial_sync_was_restarted',array($old)));
+    invoke_private($c,'start_initial_sync',array('product.updated'));wp_clear_scheduled_hook(MetisBot_AI_Connector::INITIAL_SYNC_HOOK);
+    assert_true(invoke_private($c,'initial_sync_was_restarted',array($old)));assert_true((bool)wp_next_scheduled(MetisBot_AI_Connector::INITIAL_SYNC_HOOK));
+    // The settings are saved while a slice is reading its page of posts.
+    $GLOBALS['wp_query_ids']=range(10,14);$page=function(){return MetisBot_AI_Storage::get_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY,array())['content_page'];};
+    $GLOBALS['pl_on_read']=function() use ($c){invoke_private($c,'start_initial_sync',array('product.updated'));};
+    $c->run_initial_sync_slice();assert_null($GLOBALS['pl_on_read']);assert_same(1,$page(),'the new run still begins at its first page');
+    $c->run_initial_sync_slice();assert_same(2,$page());
+    MetisBot_AI_Storage::set_state(MetisBot_AI_Storage::INITIAL_SYNC_STATE_KEY,array('content_page'=>3));
+    assert_false(invoke_private($c,'initial_sync_was_restarted',array(array('content_page'=>2))),'a run started by an older version');
+});
+
+test_case('the setting is shown only with more than one language, names them, and a hidden or locked row keeps the choice',function(){
+    $c=pl_reset(array('content_languages'=>'fa,en'));$GLOBALS['pl_langs']['en']['name']='English <b>';
+    assert_same('fa,en',invoke_private_static('MetisBot_AI_Languages','saved_choice'));
+    $new=array_keys(invoke_private_static('MetisBot_AI_Admin_Localization','ui_strings_v260')['en']);$texts=MetisBot_AI_Admin_Localization::catalog();
+    foreach(array('fa','ar','de','es','fr','nl','tr') as $l)foreach($new as $key)assert_true(isset($texts[$l][$key])&&$texts[$l][$key]!==$texts['en'][$key],$l.' '.$key);
+    ob_start();invoke_private($c,'render_content_languages_row',array(invoke_private($c,'get_options'),false));assert_contains('disabled',ob_get_clean(),'locked by the plan or the panel');
+    $html=function() use ($c){ob_start();invoke_private($c,'render_wordpress_tab',array(invoke_private($c,'get_options')));return ob_get_clean();};
+    $h=$html();assert_contains('content_languages_mode',$h);assert_contains('English &lt;b&gt;',$h);assert_not_contains('English <b>',$h);
+    assert_same(1,preg_match('/value="en"\s+checked/',$h));assert_not_contains('value="fa"',$h);
+    invoke_private($c,'persist_option_verified',array(MetisBot_AI_Connector::OPTION_NAME,array_merge(invoke_private($c,'get_options'),array('content_languages'=>'')),false));
+    assert_contains('value="all"',$html());
+    foreach(array(function(){$GLOBALS['pl_langs']=array('fa'=>$GLOBALS['pl_langs']['fa']);},function(){$GLOBALS['pl_langs']=array();}) as $change){$change();assert_not_contains('content_languages',$html());}
+    $c=pl_reset(array('content_languages'=>'fa,en'));pl_save_tab($c,array());assert_same('fa,en',pl_choice($c));
+    pl_save_tab($c,array('content_languages_mode'=>array('all')));assert_same('fa,en',pl_choice($c));
+    pl_save_tab($c,array('content_languages_mode'=>'chosen'));assert_same('fa',pl_choice($c),'nothing ticked: the main language only');
+});
+
+test_case('a new price, stock or variation of one translation sends the other translations as they are at the end',function(){
+    $c=pl_reset(array('webhook_event_price_changed'=>'1','webhook_event_stock_changed'=>'1'));
+    foreach(array('publish'=>true,'draft'=>false,'trash'=>false) as $status=>$sent)assert_same($sent,invoke_private($c,'is_synced_product_status',array($status)));
+    invoke_private($c,'remember_product_translations',array(20,'product.stock_changed'));$c->flush_product_translations();assert_same(array(),ml_queue(),'no translations');
+    foreach(array(20=>'fa',21=>'en',22=>'pt-br') as $id=>$l){ml_product($id,'Cup '.$l,array('price'=>'100'));$GLOBALS['pl_posts'][$id]=array($l,'p');}
+    metisbot_test_wp_post(22,'product','draft');
+    assert_true(invoke_private($c,'enqueue_dedicated_product_event',array('product.stock_changed',20,'woo-set-stock-hook')));
+    ml_product(21,'Cup en',array('price'=>'90'));$c->flush_product_translations();
+    $q=ml_queue();assert_same(array('product.stock_changed 20','product.stock_changed 21'),array_keys($q),'the draft is not published');
+    assert_same('90',(string)$q['product.stock_changed 21']['product']['price']);
+    ml_clear_queue();$c->flush_product_translations();assert_same(array(),ml_queue(),'once');
+    foreach(array(array('product.updated','woo'),array('product.stock_changed','initial-sync')) as $t){invoke_private($c,'enqueue_dedicated_product_event',array($t[0],20,$t[1]));}
+    ml_clear_queue();$c->flush_product_translations();assert_same(array(),ml_queue());
 });
 
 test_case('a failure inside Polylang never stops the save or the sync',function(){

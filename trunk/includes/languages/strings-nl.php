@@ -427,4 +427,10 @@ return array(
     'hc_ask_title' => 'Geen antwoord gevonden?',
     'hc_ask_detail' => 'Onze assistent antwoordt meteen en verbindt je zo nodig met ons team.',
     'hc_ask_bot' => 'Vraag het de bot',
+    'content_languages' => 'Talen van berichten en pagina\'s',
+    'content_languages_all' => 'Alle talen van de site',
+    'content_languages_chosen' => 'Alleen de talen die ik kies',
+    'content_languages_main' => 'hoofdtaal, altijd inbegrepen',
+    'content_languages_desc' => 'Minder talen gebruiken minder van je leerquotum. De bot antwoordt nog steeds in de taal van de bezoeker, maar de link kan naar de pagina in de hoofdtaal gaan.',
+    'content_languages_only' => 'Een bericht dat alleen bestaat in een taal die je niet hebt gekozen, wordt niet geleerd. Producten worden altijd in alle talen verzonden.',
 );

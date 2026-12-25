@@ -26,7 +26,7 @@ Main features:
 * Setup wizard with a one-time pairing code; no keys to copy.
 * Synchronization of published posts, pages, public custom post types and taxonomies. Password-protected posts are never sent. Block markup and shortcodes are removed, and Elementor pages are read from their builder data.
 * WooCommerce: simple, variable, grouped and external products with prices, stock, attributes and variations; order status in the chat after the customer proves the order with its email or phone number.
-* Multilingual sites (WPML, Polylang): the assistant answers from the visitor's language and links to that language's page.
+* Multilingual sites (WPML, Polylang): the assistant answers from the visitor's language and links to that language's page. You choose whether it learns your posts and pages in all languages or only in some.
 * You choose which product changes are sent: new products, details, price, stock, variations, taxonomies, related products and deletions.
 * Reliable delivery: a local latest-state queue, retries with backoff, a circuit breaker for outages, failed-delivery management and resumable initial synchronization in small batches.
 * Signed requests (HMAC with a one-time nonce). Tokens are never put in URLs.
@@ -115,6 +115,7 @@ Add a note to your site's privacy policy that the chat on your site is provided 
 = 2.6.0 =
 * Multilingual sites (WPML and Polylang): the plugin now tells MetisBot the language of every post, page, product and category and which of them are translations of each other, so the chat answers from the visitor's language and shows one product once, with the link of that language.
 * All languages are synchronized, whatever language the page or the background job runs in. When you add a language, switch one off or switch the multilingual plugin on or off, the site is synchronized again by itself, and content of a switched-off language leaves the assistant's knowledge.
+* New setting on the WordPress content tab: learn posts and pages in all languages, or only in the ones you choose (your main language is always included). Fewer languages use less of your learning quota.
 * The chat follows the language of the page, among the languages your bot has.
 * Nothing changes on sites with one language.
 
