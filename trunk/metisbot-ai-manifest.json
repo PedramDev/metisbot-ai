@@ -1,7 +1,7 @@
 {
     "version": "2.5.0",
     "algorithm": "sha256",
-    "generatedAt": "2026-12-23T05:19:18Z",
+    "generatedAt": "2026-12-25T21:38:12Z",
     "files": {
         "assets/admin.css": "8fa4e38094f86a3e18498697eb6287c9d7ca888d82e947025c95880f9fee8f36",
         "assets/admin.js": "2b3a1a8880b87eaf5939188780b7758695301eac9c04fbe610b7db03e3d9f765",
@@ -16,6 +16,7 @@
         "includes/class-metisbot-ai-help-sitemap.php": "5de0bc09ac1482782753e3421b703afa029dccc56000439a9e3ecc9081f525f9",
         "includes/class-metisbot-ai-lock.php": "3b4dfeff66aa5a91c8b257c2cc099151ea22ad4b448c4a8dd0a39cc83892e078",
         "includes/class-metisbot-ai-platform.php": "59a56989b181814c16aa3dab2ed6113ca7003467d455d27151d00c17e3b51bee",
+        "includes/class-metisbot-ai-restock-mail.php": "0c715bf68d43c2bbd0d60ab9ce9bf61daa2aa25cfba54c3d0a2dadcea2bbe4e9",
         "includes/class-metisbot-ai-runtime-diagnostics.php": "0be5f830c9cbbd15dec7520fef99d297997902a5b12bfa418143c2183aea7eac",
         "includes/class-metisbot-ai-storage.php": "4f71975ef1d7a5d124856fcf4cb336d21dad8b8795be68b79c12fd07fb83252c",
         "includes/class-metisbot-ai-webhook-store.php": "28114d70a7d97dc43cf11ed5ac240d13656cdf3a17b9daad5e31054f58e36e7c",
@@ -35,8 +36,8 @@
         "languages/metisbot-ai-fr_FR.po": "6ab4ea20388ab43eb37a657f568a22a967f120e2490cd0dd971d1d7868c18b93",
         "languages/metisbot-ai.pot": "2287c2ffcfdce581715828e79edee99f47f9d72ede535e5e2eb3a9e47931a43d",
         "license.txt": "966a87aa6b38a3cf92c80ca0fdd2acad9dec4c252c5d8862c421e64c11344e17",
-        "metisbot-ai.php": "87da40ff968953cad8eb6a790b88a7f9803c3bc5ac013c42557e2b7f352661c4",
-        "readme.txt": "2e7d62ea5013f332394c0c088ae2c2eccb4ee47b23deb4c02de89dd47d3a8892",
+        "metisbot-ai.php": "ea618c6bc8d1ea20ba2bff4ca4bf914c22e5f6e488692e64a24a11b4f3e219bb",
+        "readme.txt": "24050ae3b0ef4095866cf62ca29c8bca71652f7a10f4e5891734504d0aa286d4",
         "uninstall.php": "d88ab5e5877f416b00dcc74590cf09769ff2a797c824aaeb6d40d9fe3cec4d9a"
     }
 }
