@@ -427,4 +427,10 @@ return array(
     'hc_ask_title' => '¿No encontraste tu respuesta?',
     'hc_ask_detail' => 'Nuestro asistente responde ahora mismo y te pone en contacto con nuestro equipo si hace falta.',
     'hc_ask_bot' => 'Preguntar al bot',
+    'content_languages' => 'Idiomas de las entradas y páginas',
+    'content_languages_all' => 'Todos los idiomas del sitio',
+    'content_languages_chosen' => 'Solo los idiomas que elija',
+    'content_languages_main' => 'idioma principal, siempre incluido',
+    'content_languages_desc' => 'Menos idiomas consumen menos cuota de aprendizaje. El bot sigue respondiendo en el idioma del visitante, pero el enlace puede llevar a la página del idioma principal.',
+    'content_languages_only' => 'Una entrada que solo existe en un idioma no elegido no se aprende. Los productos se envían siempre en todos los idiomas.',
 );

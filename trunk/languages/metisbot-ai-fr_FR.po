@@ -1,6 +1,6 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: MetisBot AI Connector 2.5.0\n"
+"Project-Id-Version: MetisBot AI Connector 2.6.0\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -31,6 +31,9 @@ msgstr "Une fonctionnalité ne fonctionne que si le forfait, le panneau MetisBot
 msgid "A newer change replaces an older waiting event for the same product, post, or taxonomy."
 msgstr "Une modification plus récente remplace un ancien événement en attente pour le même produit, article ou taxonomie."
 
+msgid "A post that exists only in a language you did not choose is not learned. Products are always sent in every language."
+msgstr "Un article qui n’existe que dans une langue non choisie n’est pas appris. Les produits sont toujours envoyés dans toutes les langues."
+
 msgid "A required configuration change could not be persisted."
 msgstr "Une modification de configuration requise n’a pas pu être enregistrée."
 
@@ -54,6 +57,9 @@ msgstr "Après avoir ajouté une vraie tâche cron, vous pouvez définir DISABLE
 
 msgid "All currently eligible items have been queued or synchronized."
 msgstr "Tous les éléments actuellement éligibles ont été mis en file d’attente ou synchronisés."
+
+msgid "All languages of the site"
+msgstr "Toutes les langues du site"
 
 msgid "All public pages"
 msgstr "Toutes les pages publiques"
@@ -331,6 +337,9 @@ msgstr "Échec"
 msgid "Failed deliveries"
 msgstr "Livraisons en échec"
 
+msgid "Fewer languages use less of your learning quota. The bot still answers in the visitor's language, but the link may be the main-language page."
+msgstr "Moins de langues consomment moins de votre quota d’apprentissage. Le bot répond toujours dans la langue du visiteur, mais le lien peut mener à la page de la langue principale."
+
 msgid "File version"
 msgstr "Version du fichier"
 
@@ -426,6 +435,9 @@ msgstr "Assure l’envoi des mises à jour des produits même avant la prochaine
 
 msgid "Language"
 msgstr "Langue"
+
+msgid "Languages of posts and pages"
+msgstr "Langues des articles et des pages"
 
 msgid "Last 24 hours"
 msgstr "Dernières 24 heures"
@@ -612,6 +624,9 @@ msgstr "Plus ancien élément en attente"
 
 msgid "One path per line. The widget will not load when the current URL path starts with one of these values."
 msgstr "Un chemin par ligne. Le widget ne se chargera pas lorsque le chemin de l’URL actuelle commence par l’une de ces valeurs."
+
+msgid "Only the languages I choose"
+msgstr "Seulement les langues que je choisis"
 
 msgid "Only where shortcode is used"
 msgstr "Uniquement là où le shortcode est utilisé"
@@ -1221,6 +1236,9 @@ msgstr "cPanel / DirectAdmin avec commandes URL autorisées"
 
 msgid "days"
 msgstr "jours"
+
+msgid "main language, always included"
+msgstr "langue principale, toujours incluse"
 
 msgid "ms"
 msgstr "ms"

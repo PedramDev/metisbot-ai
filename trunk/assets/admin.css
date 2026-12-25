@@ -165,6 +165,11 @@
 .metisbot-ai-admin .button-primary { background:var(--mb-primary); border-color:var(--mb-primary); }
 .metisbot-ai-admin .button-primary:hover,
 .metisbot-ai-admin .button-primary:focus { background:var(--mb-primary-strong); border-color:var(--mb-primary-strong); }
+.metisbot-ai-admin .mb-languages { line-height:2.1; }
+.metisbot-ai-admin .mb-languages .mb-language-list { margin:6px 0 10px; padding:10px 14px; max-width:560px; border:1px solid #e2e4ea; border-radius:10px; background:var(--mb-surface-soft); }
+.metisbot-ai-admin .mb-languages .mb-language-list label { display:block; }
+.metisbot-ai-admin .mb-languages .description { max-width:620px; line-height:1.8; }
+.metisbot-ai-admin .mb-languages #mb-languages-all:checked ~ .mb-language-list { display:none; }
 @media (max-width: 960px) {
     .metisbot-ai-admin .mb-col-8,
     .metisbot-ai-admin .mb-col-6,

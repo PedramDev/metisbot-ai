@@ -427,4 +427,10 @@ return array(
     'hc_ask_title' => 'Cevabınızı bulamadınız mı?',
     'hc_ask_detail' => 'Asistanımız hemen yanıt verir ve gerekirse sizi ekibimize bağlar.',
     'hc_ask_bot' => 'Bota sor',
+    'content_languages' => 'Yazı ve sayfaların dilleri',
+    'content_languages_all' => 'Sitenin tüm dilleri',
+    'content_languages_chosen' => 'Yalnızca seçtiğim diller',
+    'content_languages_main' => 'ana dil, her zaman dahil',
+    'content_languages_desc' => 'Daha az dil, öğrenme kotanızdan daha az harcar. Bot yine ziyaretçinin dilinde yanıt verir, ancak bağlantı ana dildeki sayfaya gidebilir.',
+    'content_languages_only' => 'Yalnızca seçmediğiniz bir dilde bulunan yazı öğrenilmez. Ürünler her zaman tüm dillerde gönderilir.',
 );

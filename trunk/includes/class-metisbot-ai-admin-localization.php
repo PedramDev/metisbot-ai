@@ -55,7 +55,7 @@ final class MetisBot_AI_Admin_Localization
         }
 
         $strings = self::base_strings();
-        foreach (array(self::ui_strings_v180(), self::ui_strings_v190(), self::ui_strings_v193(), self::ui_strings_v199(), self::ui_strings_v240()) as $overrides) {
+        foreach (array(self::ui_strings_v180(), self::ui_strings_v190(), self::ui_strings_v193(), self::ui_strings_v199(), self::ui_strings_v240(), self::ui_strings_v260()) as $overrides) {
             foreach (array('en', 'fa', 'fr') as $language) {
                 if (!isset($strings[$language]) || !is_array($strings[$language])) {
                     $strings[$language] = array();
@@ -1476,6 +1476,29 @@ final class MetisBot_AI_Admin_Localization
                 'build_integrity_bad' => 'Les fichiers du plugin sont incorrects',
                 'build_integrity_reload' => 'Téléversez ou réinstallez cette version du plugin MetisBot afin que tous les fichiers proviennent du même paquet.',
                 'health_build_integrity' => 'Intégrité des fichiers du plugin',
+            ),
+        );
+    }
+
+    /** 2.6.0: the languages of posts and pages that are learned (WPML and Polylang sites). */
+    private static function ui_strings_v260()
+    {
+        return array(
+            'en' => array(
+                'content_languages' => 'Languages of posts and pages',
+                'content_languages_all' => 'All languages of the site',
+                'content_languages_chosen' => 'Only the languages I choose',
+                'content_languages_main' => 'main language, always included',
+                'content_languages_desc' => 'Fewer languages use less of your learning quota. The bot still answers in the visitor\'s language, but the link may be the main-language page.',
+                'content_languages_only' => 'A post that exists only in a language you did not choose is not learned. Products are always sent in every language.',
+            ),
+            'fa' => array(
+                'content_languages' => 'زبان نوشته‌ها و برگه‌ها',
+                'content_languages_all' => 'همهٔ زبان‌های سایت',
+                'content_languages_chosen' => 'فقط زبان‌هایی که انتخاب می‌کنم',
+                'content_languages_main' => 'زبان اصلی، همیشه هست',
+                'content_languages_desc' => 'زبان کمتر، سهمیهٔ یادگیری کمتری مصرف می‌کند. ربات باز هم به زبان بازدیدکننده جواب می‌دهد، ولی شاید لینک به صفحهٔ زبان اصلی برود.',
+                'content_languages_only' => 'نوشته‌ای که فقط در یک زبان انتخاب‌نشده وجود دارد یاد گرفته نمی‌شود. محصول‌ها همیشه در همهٔ زبان‌ها ارسال می‌شوند.',
             ),
         );
     }

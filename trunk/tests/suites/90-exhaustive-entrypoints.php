@@ -26,6 +26,7 @@ test_case('public connector entry point inventory is exact and review-gated', fu
         'rest_webhook_queue_status','rest_webhook_worker','rest_status','rest_health','rest_diagnostic','rest_products','rest_product','rest_order','rest_customer_orders',
         'handle_wordpress_content_transition','send_wordpress_content_deleted','handle_taxonomy_created','handle_taxonomy_updated',
         'handle_taxonomy_deleted','handle_taxonomy_meta_changed','run_taxonomy_fanout_slice','handle_url_configuration_changed','run_initial_sync_slice',
+        'sync_when_languages_changed','remember_post_translation','handle_polylang_post_saved','remember_polylang_relation','remember_polylang_group','handle_polylang_term_saved','handle_wpml_translation_update','flush_language_rebuilds','flush_product_translations',
         'schedule_product_created_webhook','schedule_product_updated_webhook','schedule_variation_updated_webhook','schedule_product_content_webhook',
         'schedule_product_meta_webhook','schedule_product_stock_webhook','schedule_product_terms_webhook','send_product_trashed_webhook','send_scheduled_product_webhook',
         'send_product_deleted_webhook','process_queued_http_job','run_webhook_worker','cleanup_webhook_logs','send_periodic_health_report',
@@ -47,6 +48,8 @@ test_case('constructor hook inventory is exact before WooCommerce dynamic hooks'
         'plugins_loaded','admin_enqueue_scripts','admin_menu','admin_init','admin_notices','wp_enqueue_scripts','script_loader_tag',
         'rest_api_init','cron_schedules','set_object_terms','transition_post_status','before_delete_post','created_term','edited_term','delete_term',
         'added_term_meta','updated_term_meta','deleted_term_meta','update_option_permalink_structure','update_option_home','update_option_siteurl',
+        // 2.6.0: translations (Polylang and WPML save the language after the post or term).
+        'pre_post_update','add_term_relationship','delete_term_relationships','edit_terms','pre_delete_term','pll_save_post','pll_save_term','wpml_translation_update',
         MetisBot_AI_Connector::INITIAL_SYNC_HOOK,MetisBot_AI_Connector::TAXONOMY_FANOUT_HOOK,MetisBot_AI_Connector::QUEUE_HOOK,
         MetisBot_AI_Connector::HEALTH_REPORT_HOOK,MetisBot_AI_Connector::WEBHOOK_WORKER_HOOK,MetisBot_AI_Connector::WEBHOOK_CLEANUP_HOOK,
         'init',

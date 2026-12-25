@@ -427,4 +427,10 @@ return array(
     'hc_ask_title' => 'Keine Antwort gefunden?',
     'hc_ask_detail' => 'Unser Assistent antwortet sofort und verbindet Sie bei Bedarf mit unserem Team.',
     'hc_ask_bot' => 'Den Bot fragen',
+    'content_languages' => 'Sprachen der Beiträge und Seiten',
+    'content_languages_all' => 'Alle Sprachen der Website',
+    'content_languages_chosen' => 'Nur die Sprachen, die ich auswähle',
+    'content_languages_main' => 'Hauptsprache, immer enthalten',
+    'content_languages_desc' => 'Weniger Sprachen verbrauchen weniger von deinem Lernkontingent. Der Bot antwortet weiterhin in der Sprache des Besuchers, der Link kann aber zur Seite in der Hauptsprache führen.',
+    'content_languages_only' => 'Ein Beitrag, den es nur in einer nicht ausgewählten Sprache gibt, wird nicht gelernt. Produkte werden immer in allen Sprachen gesendet.',
 );
