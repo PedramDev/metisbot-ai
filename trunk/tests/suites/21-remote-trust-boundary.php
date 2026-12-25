@@ -32,6 +32,7 @@ $policyMap=array(
  'taxonomy_changed_enabled'=>array('wooCommerceTaxonomyChangedEnabled','WooCommerceTaxonomyChangedEnabled'),
  'related_changed_enabled'=>array('relatedChangedEnabled','RelatedChangedEnabled'),
  'contact_orders_enabled'=>array('contactOrdersEnabled','ContactOrdersEnabled'),
+ 'chat_orders_enabled'=>array('chatOrdersEnabled','ChatOrdersEnabled'),
  'recognize_logged_in_users_enabled'=>array('recognizeLoggedInUsersEnabled','RecognizeLoggedInUsersEnabled'),
 );
 foreach($policyMap as $out=>$keys){
