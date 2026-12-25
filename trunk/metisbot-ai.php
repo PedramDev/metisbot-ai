@@ -40,6 +40,7 @@ require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-build-integ
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-admin-localization.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-webhook-store.php';
 require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-help-center.php';
+require_once METISBOT_AI_CONNECTOR_DIR . 'includes/class-metisbot-ai-restock-mail.php';
 
 add_action('before_woocommerce_init', function () {
     if (class_exists('\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil')) {
@@ -138,6 +139,8 @@ final class MetisBot_AI_Connector
         add_shortcode('metisbot_widget', array($this, 'shortcode_widget'));
         // 2.4.0: the bot's help center on this site's own domain ([metisbot_help], <page>/c/..., <page>/a/...).
         MetisBot_AI_Help_Center::register(array($this, 'help_center_options'));
+        // Back-in-stock mails MetisBot asks this shop to send (restock/status, restock/mail).
+        MetisBot_AI_Restock_Mail::register(array($this, 'rest_product_permission_check'));
 
         add_action('rest_api_init', array($this, 'register_rest_routes'));
 
